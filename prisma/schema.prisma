@@ -1,0 +1,74 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Venue {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  phone        String?
+  address      String?
+  passwordHash String
+  openHour     Int      @default(8)
+  closeHour    Int      @default(23)
+  slotMinutes  Int      @default(60)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  fields       Field[]
+}
+
+model Field {
+  id           String         @id @default(cuid())
+  venueId      String
+  name         String
+  sortOrder    Int
+  active       Boolean        @default(true)
+  venue        Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  bookings     Booking[]
+  weeklySeries WeeklySeries[]
+
+  @@index([venueId])
+}
+
+model Booking {
+  id              String  @id @default(cuid())
+  fieldId         String
+  date            String
+  startMinute     Int
+  endMinute       Int
+  customerName    String?
+  responsibleName String
+  customerPhone   String
+  notes           String?
+  status          String  @default("confirmed")
+  recurrence      String  @default("none")
+  seriesId        String?
+  field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([seriesId, date])
+  @@index([fieldId, date])
+  @@index([seriesId])
+}
+
+model WeeklySeries {
+  id              String  @id @default(cuid())
+  fieldId         String
+  weekday         Int
+  startDate       String
+  endDate         String?
+  startMinute     Int
+  endMinute       Int
+  customerName    String?
+  responsibleName String
+  customerPhone   String
+  notes           String?
+  active          Boolean @default(true)
+  field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@index([fieldId, weekday, active])
+}
