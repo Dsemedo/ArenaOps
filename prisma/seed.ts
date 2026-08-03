@@ -90,7 +90,6 @@ async function main() {
     },
   ];
 
-  const seriesRecords = [];
   for (const s of seriesDefs) {
     const start = nextWeekday(addDays(today, -21), s.weekday);
     const series = await prisma.weeklySeries.create({
@@ -108,12 +107,9 @@ async function main() {
         active: true,
       },
     });
-    seriesRecords.push(series);
 
-    // Materialize for today if weekday matches, plus a couple past/future occurrences
+    // Materialize past/present/future occurrences for the series
     for (let weekOffset = -2; weekOffset <= 2; weekOffset++) {
-      const d = addDays(nextWeekday(today, s.weekday), weekOffset * 7);
-      // adjust: nextWeekday from today, then offset
       const base = nextWeekday(today, s.weekday);
       const occurrence = addDays(base, weekOffset * 7);
       if (iso(occurrence) < series.startDate) continue;
