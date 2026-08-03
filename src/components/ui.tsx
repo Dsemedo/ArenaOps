@@ -141,3 +141,38 @@ export function Badge({
     </span>
   );
 }
+
+export function Brand({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
+  const sizes = {
+    sm: "text-xl",
+    md: "text-2xl",
+    lg: "text-4xl",
+  };
+  return (
+    <a
+      href="/"
+      className={`font-[family-name:var(--font-syne)] font-bold tracking-tight text-turf ${sizes[size]}`}
+    >
+      Marcô
+    </a>
+  );
+}
+
+export function Notice({
+  children,
+  tone = "info",
+}: {
+  children: ReactNode;
+  tone?: "info" | "error" | "success";
+}) {
+  const tones = {
+    info: "border-line bg-white/70 text-muted",
+    error: "border-danger/30 bg-danger/10 text-danger",
+    success: "border-turf/30 bg-turf/10 text-turf",
+  };
+  return (
+    <div className={`rounded-xl border px-3.5 py-2.5 text-sm ${tones[tone]}`}>
+      {children}
+    </div>
+  );
+}
