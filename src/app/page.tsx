@@ -10,21 +10,13 @@ export default function HomePage() {
 
       <div className="relative mx-auto flex min-h-dvh max-w-3xl flex-col px-6 pb-16 pt-8">
         <header className="flex items-center justify-between animate-fade-up">
-          <p className="font-display text-2xl font-bold tracking-tight text-turf">Marcô</p>
-          <div className="flex gap-2">
-            <Link
-              href="/entrar"
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-turf hover:bg-white/60"
-            >
-              Entrar
-            </Link>
-            <Link
-              href="/criar"
-              className="rounded-xl bg-turf px-3.5 py-2 text-sm font-semibold text-on-turf hover:bg-turf-deep"
-            >
-              Criar arena
-            </Link>
-          </div>
+          <p className="font-display text-2xl font-bold tracking-tight text-turf">ArenaOps</p>
+          <Link
+            href="/entrar"
+            className="rounded-xl bg-turf px-3.5 py-2 text-sm font-semibold text-on-turf hover:bg-turf-deep"
+          >
+            Entrar
+          </Link>
         </header>
 
         <section className="mt-auto flex flex-1 flex-col justify-center py-16">
@@ -32,43 +24,47 @@ export default function HomePage() {
             className="font-display text-5xl font-bold leading-[1.05] tracking-tight text-turf sm:text-6xl animate-fade-up"
             style={{ animationDelay: "80ms" }}
           >
-            Marcô
+            ArenaOps
           </p>
           <h1
             className="mt-5 max-w-xl font-display text-2xl font-semibold leading-snug text-ink sm:text-3xl animate-fade-up"
             style={{ animationDelay: "160ms" }}
           >
-            A agenda da sua society, só para quem manda no campo.
+            Operação da arena em um só painel.
           </h1>
           <p
-            className="mt-4 max-w-md text-base leading-relaxed text-muted animate-fade-up"
+            className="mt-4 max-w-lg text-base leading-relaxed text-muted animate-fade-up"
             style={{ animationDelay: "240ms" }}
           >
-            Marque horários, mensalistas e campos em um painel limpo — sem página pública de
-            reserva.
+            Organize o dia, os campos e os mensalistas com dono e equipe — sem página pública de
+            reserva, sem depender de planilha ou grupo no WhatsApp.
           </p>
           <div
             className="mt-8 flex flex-wrap gap-3 animate-fade-up"
             style={{ animationDelay: "320ms" }}
           >
-            <Link
-              href="/criar"
-              className="rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep hover:bg-lime-soft"
+            {/* TODO(futuro): abrir WhatsApp do fundador (onboarding assistido). Sem self-serve /criar. */}
+            <span
+              className="cursor-default rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep"
+              title="Em breve — fale conosso para ativar sua arena"
             >
-              Criar minha arena
-            </Link>
+              Começar com minha arena
+            </span>
             <Link
               href="/entrar"
               className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm font-semibold text-ink hover:bg-white"
             >
-              Já tenho arena
+              Acessar painel
             </Link>
           </div>
         </section>
 
         <footer className="text-xs text-muted animate-fade-in">
-          Demo: Bora Bola · slug <code className="text-turf">bora-bola</code> · senha{" "}
+          Demo:{" "}
+          <code className="text-turf">dono@borabola.com</code> /{" "}
           <code className="text-turf">admin123</code>
+          {" · "}
+          Admin: <code className="text-turf">admin@arenaops.app</code>
         </footer>
       </div>
     </main>

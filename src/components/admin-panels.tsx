@@ -1,18 +1,21 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
-import { minuteToTime, generateTimeOptions, computeFreeGaps } from "@/lib/time";
+import { minuteToTime, generateTimeOptions, computeFreeGaps, weekdayName } from "@/lib/time";
 import {
   addFieldAction,
   cancelBookingAction,
   createBookingAction,
   deleteFieldAction,
+  endWeeklySeriesAction,
   renameFieldAction,
   toggleFieldActiveAction,
+  updateBookingAction,
   updateVenueSettingsAction,
 } from "@/lib/actions";
+import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
+import type { BlockedMensalista } from "@/lib/weekly";
 
 export type FieldDTO = {
   id: string;
@@ -31,6 +34,7 @@ export type BookingDTO = {
   responsibleName: string;
   customerPhone: string;
   notes: string | null;
+  paymentMethod: string;
   status: string;
   recurrence: string;
   seriesId: string | null;
@@ -45,123 +49,39 @@ export type VenueDTO = {
   address: string | null;
   openHour: number;
   closeHour: number;
-  slotMinutes: number;
 };
 
 function MensalistaTag() {
   return <Badge tone="lime">Mensalista</Badge>;
 }
 
+function PaymentTag({ method }: { method: string }) {
+  if (!method || method === "unpaid") {
+    return <Badge tone="muted">A combinar</Badge>;
+  }
+  return <Badge tone="default">{paymentMethodLabel(method)}</Badge>;
+}
+
 function BookingTitle({ b }: { b: BookingDTO }) {
-  return (
-    <span className="font-medium text-ink">
-      {b.customerName || b.responsibleName}
-    </span>
-  );
+  return <span className="font-medium text-ink">{b.responsibleName}</span>;
 }
 
-/* ───────── Day Summary (grouped by field) ───────── */
+export type WeeklySeriesDTO = {
+  id: string;
+  fieldId: string;
+  fieldName: string;
+  weekday: number;
+  startMinute: number;
+  endMinute: number;
+  responsibleName: string;
+  customerPhone: string;
+  notes: string | null;
+  paymentMethod: string;
+  startDate: string;
+  endDate: string | null;
+};
 
-export function AdminDaySummary({
-  fields,
-  bookings,
-  slug,
-  date,
-}: {
-  fields: FieldDTO[];
-  bookings: BookingDTO[];
-  slug: string;
-  date: string;
-}) {
-  const [selected, setSelected] = useState<BookingDTO | null>(null);
-  const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
-  const confirmed = bookings.filter((b) => b.status === "confirmed");
-
-  return (
-    <div className="space-y-5 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-ink">Resumo do dia</h2>
-          <p className="text-sm text-muted">
-            {confirmed.length} {confirmed.length === 1 ? "marcação" : "marcações"} confirmadas
-          </p>
-        </div>
-        <Link
-          href={`/a/${slug}/admin?tab=agenda&date=${date}`}
-          className="text-sm font-semibold text-turf hover:underline"
-        >
-          Ver agenda →
-        </Link>
-      </div>
-
-      {activeFields.length === 0 && (
-        <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-muted">
-          Nenhum campo ativo.
-        </p>
-      )}
-
-      {activeFields.map((field) => {
-        const fieldBookings = confirmed
-          .filter((b) => b.fieldId === field.id)
-          .sort((a, b) => a.startMinute - b.startMinute);
-
-        return (
-          <section
-            key={field.id}
-            className="overflow-hidden rounded-2xl border border-line bg-white/60"
-          >
-            <header className="flex items-center gap-2 border-b border-line bg-white/80 px-4 py-3">
-              <span className="h-2.5 w-2.5 rounded-full bg-lime" aria-hidden />
-              <h3 className="font-display text-base font-bold text-ink">{field.name}</h3>
-              <span className="ml-auto text-xs font-medium text-muted">
-                {fieldBookings.length} {fieldBookings.length === 1 ? "jogo" : "jogos"}
-              </span>
-            </header>
-
-            {fieldBookings.length === 0 ? (
-              <p className="px-4 py-5 text-sm text-muted">Livre o dia todo.</p>
-            ) : (
-              <ul className="divide-y divide-line/80">
-                {fieldBookings.map((b) => (
-                  <li key={b.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(b)}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-lime-soft/40"
-                    >
-                      <span className="w-[5.5rem] shrink-0 font-sans text-sm font-semibold tabular-nums text-turf">
-                        {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-sm">
-                        <BookingTitle b={b} />
-                        {b.customerName && (
-                          <span className="block truncate text-xs text-muted">
-                            Resp.: {b.responsibleName}
-                          </span>
-                        )}
-                      </span>
-                      {b.recurrence === "weekly" && <MensalistaTag />}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-
-      {selected && (
-        <BookingDetailSheet
-          booking={selected}
-          slug={slug}
-          onClose={() => setSelected(null)}
-        />
-      )}
-    </div>
-  );
-}
-
-/* ───────── Agenda / Schedule ───────── */
+/* ───────── Dia (única vista operacional) ───────── */
 
 export function AdminSchedule({
   fields,
@@ -169,14 +89,19 @@ export function AdminSchedule({
   venue,
   slug,
   date,
+  blockedMensalistas = [],
+  canEditMensalistas = true,
 }: {
   fields: FieldDTO[];
   bookings: BookingDTO[];
   venue: VenueDTO;
   slug: string;
   date: string;
+  blockedMensalistas?: BlockedMensalista[];
+  canEditMensalistas?: boolean;
 }) {
   const [fieldFilter, setFieldFilter] = useState<string>("all");
+  const [bookedOnly, setBookedOnly] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [prefill, setPrefill] = useState<{
     fieldId?: string;
@@ -189,7 +114,6 @@ export function AdminSchedule({
   const confirmed = bookings.filter((b) => b.status === "confirmed");
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
-
   const visibleFields =
     fieldFilter === "all" ? activeFields : activeFields.filter((f) => f.id === fieldFilter);
 
@@ -200,15 +124,54 @@ export function AdminSchedule({
 
   return (
     <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-ink">Agenda</h2>
-          <p className="text-sm text-muted">Linha do tempo por campo</p>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-xl font-bold text-ink">Dia</h2>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setBookedOnly((v) => !v)}
+            aria-pressed={bookedOnly}
+          >
+            {bookedOnly ? "Ver livres" : "Só marcados"}
+          </Button>
+          <Button type="button" onClick={() => openMarcar()} variant="lime">
+            + Marcar
+          </Button>
         </div>
-        <Button type="button" onClick={() => openMarcar()} variant="lime">
-          + Marcar
-        </Button>
       </div>
+
+      {blockedMensalistas.length > 0 && (
+        <div
+          className="rounded-2xl border border-danger/25 bg-danger/5 px-4 py-3"
+          role="status"
+        >
+          <p className="text-sm font-semibold text-danger">
+            {blockedMensalistas.length === 1
+              ? "1 mensalista não entrou hoje"
+              : `${blockedMensalistas.length} mensalistas não entraram hoje`}
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {blockedMensalistas.map((b) => (
+              <li key={b.seriesId} className="text-sm text-ink">
+                <span className="font-medium">{b.responsibleName}</span>
+                <span className="text-muted">
+                  {" "}
+                  · {b.fieldName} · {minuteToTime(b.startMinute)}–
+                  {minuteToTime(b.endMinute)} — horário com{" "}
+                </span>
+                <span className="font-medium">{b.blockedByName}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {activeFields.length === 0 && (
+        <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-muted">
+          Nenhum campo ativo.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <FilterPill active={fieldFilter === "all"} onClick={() => setFieldFilter("all")}>
@@ -240,27 +203,37 @@ export function AdminSchedule({
               <header className="flex items-center gap-2 border-b border-line bg-white/80 px-4 py-3">
                 <span className="h-2.5 w-2.5 rounded-full bg-lime" aria-hidden />
                 <h3 className="font-display text-base font-bold text-ink">{field.name}</h3>
+                <span className="ml-auto text-xs font-medium text-muted">
+                  {fieldBookings.length} {fieldBookings.length === 1 ? "marcação" : "marcações"}
+                </span>
               </header>
 
               <div className="space-y-2 p-3">
-                {fieldBookings.length === 0 && gaps.length === 1 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openMarcar({
-                        fieldId: field.id,
-                        startMinute: gaps[0].startMinute,
-                        endMinute: Math.min(gaps[0].startMinute + 60, gaps[0].endMinute),
-                      })
-                    }
-                    className="w-full rounded-xl border border-dashed border-turf/30 bg-lime-soft/30 px-3 py-4 text-left text-sm text-muted hover:bg-lime-soft/60"
-                  >
-                    Livre · {minuteToTime(openM)}–{minuteToTime(closeM)} — tocar para marcar
-                  </button>
+                {fieldBookings.length === 0 ? (
+                  bookedOnly ? (
+                    <p className="px-1 py-3 text-sm text-muted">Livre o dia todo.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openMarcar({
+                          fieldId: field.id,
+                          startMinute: gaps[0]?.startMinute ?? openM,
+                          endMinute: Math.min(
+                            (gaps[0]?.startMinute ?? openM) + 60,
+                            gaps[0]?.endMinute ?? closeM,
+                          ),
+                        })
+                      }
+                      className="w-full rounded-xl border border-dashed border-turf/30 bg-lime-soft/30 px-3 py-4 text-left text-sm text-muted hover:bg-lime-soft/60"
+                    >
+                      Livre · {minuteToTime(openM)}–{minuteToTime(closeM)} — tocar para marcar
+                    </button>
+                  )
                 ) : (
                   <Timeline
                     bookings={fieldBookings}
-                    gaps={gaps}
+                    gaps={bookedOnly ? [] : gaps}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -286,6 +259,7 @@ export function AdminSchedule({
           defaultFieldId={prefill.fieldId || activeFields[0]?.id}
           defaultStart={prefill.startMinute}
           defaultEnd={prefill.endMinute}
+          canEditMensalistas={canEditMensalistas}
           onClose={() => setShowForm(false)}
         />
       )}
@@ -294,6 +268,9 @@ export function AdminSchedule({
         <BookingDetailSheet
           booking={selected}
           slug={slug}
+          fields={activeFields}
+          venue={venue}
+          canEditMensalistas={canEditMensalistas}
           onClose={() => setSelected(null)}
         />
       )}
@@ -314,10 +291,10 @@ function FilterPill({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${
+      className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${
         active
-          ? "bg-turf text-on-turf"
-          : "border border-line bg-white text-muted hover:bg-lime-soft/50"
+          ? "border-turf bg-turf text-on-turf"
+          : "border-line bg-white text-muted hover:bg-lime-soft/50"
       }`}
     >
       {children}
@@ -386,9 +363,9 @@ function Timeline({
                   {b.recurrence === "weekly" && <MensalistaTag />}
                 </span>
                 <span className="mt-0.5 block text-xs text-muted">{b.customerPhone}</span>
-                {b.notes && (
-                  <span className="mt-1 block truncate text-xs text-muted/80">{b.notes}</span>
-                )}
+                <span className="mt-1 block truncate text-xs text-muted/80">
+                  {b.notes?.trim() ? b.notes : "Sem observações"}
+                </span>
               </span>
             </button>
           </li>
@@ -408,6 +385,8 @@ function BookingFormSheet({
   defaultFieldId,
   defaultStart,
   defaultEnd,
+  booking,
+  canEditMensalistas = true,
   onClose,
 }: {
   slug: string;
@@ -417,8 +396,12 @@ function BookingFormSheet({
   defaultFieldId?: string;
   defaultStart?: number;
   defaultEnd?: number;
+  booking?: BookingDTO;
+  canEditMensalistas?: boolean;
   onClose: () => void;
 }) {
+  const editing = !!booking;
+  const isWeekly = !!booking && booking.recurrence === "weekly" && !!booking.seriesId;
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const times = useMemo(
@@ -426,9 +409,13 @@ function BookingFormSheet({
     [venue.openHour, venue.closeHour],
   );
 
-  const defaultStartStr = minuteToTime(defaultStart ?? venue.openHour * 60);
+  const defaultStartStr = minuteToTime(
+    booking?.startMinute ?? defaultStart ?? venue.openHour * 60,
+  );
   const defaultEndStr = minuteToTime(
-    defaultEnd ?? Math.min((defaultStart ?? venue.openHour * 60) + 60, venue.closeHour * 60),
+    booking?.endMinute ??
+      defaultEnd ??
+      Math.min((defaultStart ?? venue.openHour * 60) + 60, venue.closeHour * 60),
   );
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -442,9 +429,12 @@ function BookingFormSheet({
     fd.set("startMinute", String(sh * 60 + sm));
     fd.set("endMinute", String(eh * 60 + em));
     fd.set("date", date);
+    if (booking) fd.set("bookingId", booking.id);
 
     startTransition(async () => {
-      const result = await createBookingAction(slug, fd);
+      const result = editing
+        ? await updateBookingAction(slug, fd)
+        : await createBookingAction(slug, fd);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -454,9 +444,14 @@ function BookingFormSheet({
   }
 
   return (
-    <Sheet onClose={onClose} title="Marcar horário">
-      <form onSubmit={onSubmit} className="space-y-3">
-        <Select label="Campo" name="fieldId" defaultValue={defaultFieldId} required>
+    <Sheet onClose={onClose} title={editing ? "Editar marcação" : "Marcar horário"}>
+      <form onSubmit={onSubmit} className="space-y-2.5">
+        <Select
+          label="Campo"
+          name="fieldId"
+          defaultValue={booking?.fieldId ?? defaultFieldId}
+          required
+        >
           {fields.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name}
@@ -464,7 +459,7 @@ function BookingFormSheet({
           ))}
         </Select>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           <Select label="Início" name="startTime" defaultValue={defaultStartStr} required>
             {times.slice(0, -1).map((t) => (
               <option key={t} value={t}>
@@ -485,47 +480,81 @@ function BookingFormSheet({
           label="Responsável"
           name="responsibleName"
           required
+          defaultValue={booking?.responsibleName}
           placeholder="Nome de quem reservou"
         />
         <Input
           label="Telefone"
           name="customerPhone"
           required
+          defaultValue={booking?.customerPhone}
           placeholder="(11) 99999-0000"
           inputMode="tel"
         />
-        <Input
-          label="Nome do time / evento (opcional)"
-          name="customerName"
-          hint="Só para confronto ou campeonato"
-          placeholder="Ex: Vs. Unidos · Campeonato"
+        <Select
+          label="Forma de pagamento"
+          name="paymentMethod"
+          defaultValue={booking?.paymentMethod ?? "unpaid"}
+        >
+          {PAYMENT_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+        <Textarea
+          label="Observações (opcional)"
+          name="notes"
+          defaultValue={booking?.notes ?? undefined}
+          placeholder="Detalhes extras"
         />
-        <Textarea label="Observações (opcional)" name="notes" placeholder="Detalhes extras" />
 
-        <label className="flex items-start gap-3 rounded-xl border border-line bg-lime-soft/40 px-3 py-3">
-          <input
-            type="checkbox"
-            name="mensalista"
-            className="mt-1 h-4 w-4 rounded border-line accent-turf"
-          />
-          <span>
-            <span className="block text-sm font-semibold text-ink">Mensalista</span>
-            <span className="block text-xs text-muted">
-              Repete toda semana neste horário, sem data fim
+        {!editing && canEditMensalistas && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-line bg-lime-soft/40 px-3 py-2.5">
+            <input
+              type="checkbox"
+              name="mensalista"
+              className="mt-0.5 h-4 w-4 rounded border-line accent-turf"
+            />
+            <span>
+              <span className="block text-sm font-semibold text-ink">Mensalista</span>
+              <span className="block text-xs text-muted">
+                Repete toda semana neste horário
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
+
+        {editing && isWeekly && canEditMensalistas && (
+          <fieldset className="space-y-1.5 rounded-xl border border-line bg-white/70 px-3 py-2.5">
+            <legend className="px-1 text-sm font-semibold text-ink">Aplicar alteração</legend>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="radio"
+                name="scope"
+                value="this"
+                defaultChecked
+                className="accent-turf"
+              />
+              Só esta marcação
+            </label>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="radio" name="scope" value="future" className="accent-turf" />
+              Esta e as próximas
+            </label>
+          </fieldset>
+        )}
 
         {error && (
           <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
         )}
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex gap-2 pt-0.5">
           <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>
             Cancelar
           </Button>
           <Button type="submit" className="flex-1" disabled={pending}>
-            {pending ? "Salvando…" : "Confirmar"}
+            {pending ? "Salvando…" : editing ? "Salvar" : "Confirmar"}
           </Button>
         </div>
       </form>
@@ -538,55 +567,152 @@ function BookingFormSheet({
 function BookingDetailSheet({
   booking,
   slug,
+  fields,
+  venue,
+  canEditMensalistas = true,
   onClose,
 }: {
   booking: BookingDTO;
   slug: string;
+  fields: FieldDTO[];
+  venue: VenueDTO;
+  canEditMensalistas?: boolean;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [editing, setEditing] = useState(false);
+  const [confirmMode, setConfirmMode] = useState<"this" | "future" | null>(null);
   const isWeekly = booking.recurrence === "weekly" && !!booking.seriesId;
+  const fieldName =
+    booking.fieldName || fields.find((f) => f.id === booking.fieldId)?.name || "Campo";
 
-  function cancel(mode: "this" | "future") {
+  function runCancel(mode: "this" | "future") {
+    setError(null);
     startTransition(async () => {
       const result = await cancelBookingAction(slug, booking.id, mode);
       if (!result.ok) {
         setError(result.error);
+        setConfirmMode(null);
         return;
       }
       onClose();
     });
   }
 
+  if (editing) {
+    return (
+      <BookingFormSheet
+        slug={slug}
+        date={booking.date}
+        fields={fields}
+        venue={venue}
+        booking={booking}
+        canEditMensalistas={canEditMensalistas}
+        onClose={() => {
+          setEditing(false);
+          onClose();
+        }}
+      />
+    );
+  }
+
+  if (confirmMode) {
+    const endingSeries = confirmMode === "future";
+    return (
+      <Sheet
+        onClose={() => !pending && setConfirmMode(null)}
+        title={endingSeries ? "Encerrar mensalista?" : "Cancelar marcação?"}
+      >
+        <div className="space-y-3">
+          <p className="text-sm leading-relaxed text-ink">
+            {endingSeries ? (
+              <>
+                Vai cancelar <span className="font-semibold">{booking.responsibleName}</span> em{" "}
+                <span className="font-semibold">{fieldName}</span> (
+                {`${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}`}) nesta
+                data e nas próximas. O mensalista deixa de repetir.
+              </>
+            ) : isWeekly ? (
+              <>
+                Cancela só esta semana de{" "}
+                <span className="font-semibold">{booking.responsibleName}</span> em{" "}
+                <span className="font-semibold">{fieldName}</span> (
+                {`${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}`}). As
+                semanas seguintes continuam.
+              </>
+            ) : (
+              <>
+                Remove a marcação de{" "}
+                <span className="font-semibold">{booking.responsibleName}</span> em{" "}
+                <span className="font-semibold">{fieldName}</span> (
+                {`${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}`}).
+              </>
+            )}
+          </p>
+
+          {error && (
+            <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+          )}
+
+          <div className="flex gap-2 pt-0.5">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              disabled={pending}
+              onClick={() => setConfirmMode(null)}
+            >
+              Voltar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              className="flex-1"
+              disabled={pending}
+              onClick={() => runCancel(confirmMode)}
+            >
+              {pending ? "Cancelando…" : endingSeries ? "Encerrar" : "Confirmar cancelamento"}
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet onClose={onClose} title="Detalhe da marcação">
-      <div className="space-y-4">
-        <div className="rounded-xl border border-line bg-sand/80 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-display text-lg font-bold text-ink">
+      <div className="space-y-3">
+        <div className="rounded-xl border border-line bg-white/80 p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="font-display text-base font-bold text-ink">
               <BookingTitle b={booking} />
             </p>
             {isWeekly && <MensalistaTag />}
+            <PaymentTag method={booking.paymentMethod} />
           </div>
-          <p className="mt-2 font-sans text-base font-semibold tabular-nums text-turf">
+          <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
             {minuteToTime(booking.startMinute)} – {minuteToTime(booking.endMinute)}
           </p>
-          <dl className="mt-3 space-y-1.5 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted">Responsável</dt>
-              <dd className="font-medium text-ink">{booking.responsibleName}</dd>
+          <dl className="mt-2.5 space-y-1 text-sm">
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Campo</dt>
+              <dd className="font-medium text-ink">{fieldName}</dd>
             </div>
-            <div className="flex justify-between gap-4">
+            <div className="flex justify-between gap-3">
               <dt className="text-muted">Telefone</dt>
               <dd className="font-medium text-ink">{booking.customerPhone}</dd>
             </div>
-            {booking.notes && (
-              <div className="pt-1">
-                <dt className="text-muted">Observações</dt>
-                <dd className="mt-0.5 text-ink">{booking.notes}</dd>
-              </div>
-            )}
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Pagamento</dt>
+              <dd className="font-medium text-ink">{paymentMethodLabel(booking.paymentMethod)}</dd>
+            </div>
+            <div className="pt-0.5">
+              <dt className="text-muted">Observações</dt>
+              <dd className="mt-0.5 text-ink">
+                {booking.notes?.trim() ? booking.notes : "Sem observações"}
+              </dd>
+            </div>
           </dl>
         </div>
 
@@ -596,23 +722,34 @@ function BookingDetailSheet({
 
         <Button
           type="button"
-          variant="danger"
+          variant="primary"
           className="w-full"
           disabled={pending}
-          onClick={() => cancel("this")}
+          onClick={() => setEditing(true)}
         >
-          {isWeekly ? "Cancelar só esta semana" : "Cancelar marcação"}
+          Editar marcação
         </Button>
 
-        {isWeekly && (
-          <button
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          disabled={pending}
+          onClick={() => setConfirmMode("this")}
+        >
+          {isWeekly ? "Cancelar só esta semana…" : "Cancelar marcação…"}
+        </Button>
+
+        {isWeekly && canEditMensalistas && (
+          <Button
             type="button"
+            variant="ghost"
+            className="w-full text-danger hover:bg-danger/10 hover:text-danger"
             disabled={pending}
-            onClick={() => cancel("future")}
-            className="w-full text-center text-xs font-medium text-muted underline-offset-2 hover:text-danger hover:underline disabled:opacity-50"
+            onClick={() => setConfirmMode("future")}
           >
-            Cancelar este e as próximas
-          </button>
+            Encerrar mensalista…
+          </Button>
         )}
       </div>
     </Sheet>
@@ -629,22 +766,34 @@ function Sheet({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button
         type="button"
         className="absolute inset-0 bg-ink/40 animate-fade-in"
         aria-label="Fechar"
         onClick={onClose}
       />
-      <div className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-line bg-sand p-5 shadow-xl animate-sheet-up sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h3 className="font-display text-lg font-bold text-ink">{title}</h3>
+      <div className="relative z-10 max-h-[min(32rem,85dvh)] w-full max-w-sm overflow-y-auto rounded-2xl border border-line bg-sand p-4 shadow-xl animate-fade-up">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="font-display text-base font-bold text-ink">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full px-3 py-1 text-sm font-semibold text-muted hover:bg-white"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-white hover:text-ink"
+            aria-label="Fechar"
           >
-            Fechar
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden
+              className="h-5 w-5"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
         {children}
@@ -808,7 +957,7 @@ export function AdminSettings({
         <Input label="Nome" name="name" defaultValue={venue.name} required />
         <Input label="Telefone" name="phone" defaultValue={venue.phone || ""} />
         <Input label="Endereço" name="address" defaultValue={venue.address || ""} />
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Select label="Abre" name="openHour" defaultValue={String(venue.openHour)}>
             {Array.from({ length: 24 }, (_, h) => (
               <option key={h} value={h}>
@@ -820,13 +969,6 @@ export function AdminSettings({
             {Array.from({ length: 24 }, (_, h) => (
               <option key={h + 1} value={h + 1}>
                 {String(h + 1).padStart(2, "0")}:00
-              </option>
-            ))}
-          </Select>
-          <Select label="Slot" name="slotMinutes" defaultValue={String(venue.slotMinutes)}>
-            {[30, 45, 60, 90, 120].map((m) => (
-              <option key={m} value={m}>
-                {m} min
               </option>
             ))}
           </Select>
@@ -843,6 +985,137 @@ export function AdminSettings({
           {pending ? "Salvando…" : "Salvar"}
         </Button>
       </form>
+    </div>
+  );
+}
+
+export function AdminMensalistasPanel({
+  series,
+  slug,
+  canEdit = true,
+}: {
+  series: WeeklySeriesDTO[];
+  slug: string;
+  canEdit?: boolean;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  const sorted = useMemo(
+    () =>
+      [...series].sort(
+        (a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute || a.fieldName.localeCompare(b.fieldName),
+      ),
+    [series],
+  );
+
+  const confirming = sorted.find((s) => s.id === confirmId) || null;
+
+  function endSeries(seriesId: string) {
+    setError(null);
+    startTransition(async () => {
+      const result = await endWeeklySeriesAction(slug, seriesId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setConfirmId(null);
+    });
+  }
+
+  return (
+    <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
+      <div>
+        <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
+        <p className="text-sm text-muted">
+          Séries ativas que repetem toda semana.
+          {canEdit
+            ? " Novos mensalistas nascem ao marcar com a opção marcada."
+            : " Somente o dono pode criar ou encerrar mensalistas."}
+        </p>
+      </div>
+
+      {error && (
+        <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
+
+      {sorted.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
+          {canEdit
+            ? "Nenhum mensalista ativo. Na aba Dia, marque um horário e ative “Mensalista”."
+            : "Nenhum mensalista ativo."}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {sorted.map((s) => (
+            <li
+              key={s.id}
+              className="rounded-2xl border border-line bg-white/70 p-4"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-display text-base font-bold text-ink">{s.responsibleName}</p>
+                <MensalistaTag />
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                {`${weekdayName(s.weekday)}s`} · {minuteToTime(s.startMinute)}–
+                {minuteToTime(s.endMinute)} · {s.fieldName}
+              </p>
+              <p className="mt-0.5 text-xs text-muted">{s.customerPhone}</p>
+              <p className="mt-1 text-xs text-muted/80">
+                {s.notes?.trim() ? s.notes : "Sem observações"}
+              </p>
+              {canEdit && (
+                <div className="mt-3">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={() => setConfirmId(s.id)}
+                  >
+                    Encerrar…
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canEdit && confirming && (
+        <Sheet onClose={() => !pending && setConfirmId(null)} title="Encerrar mensalista?">
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed text-ink">
+              Encerra <span className="font-semibold">{confirming.responsibleName}</span> (
+              {`${weekdayName(confirming.weekday)}s`} · {confirming.fieldName} ·{" "}
+              {minuteToTime(confirming.startMinute)}–{minuteToTime(confirming.endMinute)}). Marcações
+              futuras desta série serão canceladas.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                disabled={pending}
+                onClick={() => setConfirmId(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                className="flex-1"
+                disabled={pending}
+                onClick={() => endSeries(confirming.id)}
+              >
+                {pending ? "Encerrando…" : "Encerrar"}
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

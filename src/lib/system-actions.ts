@@ -1,0 +1,234 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import bcrypt from "bcryptjs";
+import { prisma } from "./db";
+import { requireSystemAdmin } from "./auth";
+import {
+  createUserSchema,
+  createVenueSchema,
+  linkMemberSchema,
+  slugify,
+  venueRoleSchema,
+  venueSettingsSchema,
+} from "./validators";
+
+export async function systemCreateUserAction(formData: FormData) {
+  await requireSystemAdmin();
+
+  const parsed = createUserSchema.safeParse({
+    name: formData.get("name"),
+    email: String(formData.get("email") || "")
+      .trim()
+      .toLowerCase(),
+    password: formData.get("password"),
+    isSystemAdmin: formData.get("isSystemAdmin") === "on",
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  const exists = await prisma.user.findUnique({ where: { email: data.email } });
+  if (exists) return { ok: false as const, error: "E-mail já cadastrado" };
+
+  await prisma.user.create({
+    data: {
+      name: data.name,
+      email: data.email,
+      passwordHash: await bcrypt.hash(data.password, 10),
+      isSystemAdmin: data.isSystemAdmin,
+    },
+  });
+
+  revalidatePath("/sistema");
+  return { ok: true as const };
+}
+
+export async function systemCreateVenueAction(formData: FormData) {
+  await requireSystemAdmin();
+
+  const parsed = createVenueSchema.safeParse({
+    name: formData.get("name"),
+    slug: formData.get("slug") || slugify(String(formData.get("name") || "")),
+    fieldsCount: formData.get("fieldsCount") || "2",
+    openHour: formData.get("openHour") || "8",
+    closeHour: formData.get("closeHour") || "23",
+    phone: formData.get("phone") || undefined,
+    address: formData.get("address") || undefined,
+    ownerName: formData.get("ownerName"),
+    ownerEmail: String(formData.get("ownerEmail") || "")
+      .trim()
+      .toLowerCase(),
+    ownerPassword: formData.get("ownerPassword") || "admin123",
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.closeHour <= data.openHour) {
+    return { ok: false as const, error: "Fechamento deve ser após abertura" };
+  }
+
+  const slugTaken = await prisma.venue.findUnique({ where: { slug: data.slug } });
+  if (slugTaken) return { ok: false as const, error: "Slug já em uso" };
+
+  let user = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        name: data.ownerName,
+        email: data.ownerEmail,
+        passwordHash: await bcrypt.hash(data.ownerPassword, 10),
+      },
+    });
+  }
+
+  const fields = Array.from({ length: data.fieldsCount }, (_, i) => ({
+    name: data.fieldsCount === 1 ? "Campo 1" : `Campo ${i + 1}`,
+    sortOrder: i,
+  }));
+
+  const venue = await prisma.venue.create({
+    data: {
+      name: data.name,
+      slug: data.slug,
+      phone: data.phone || null,
+      address: data.address || null,
+      openHour: data.openHour,
+      closeHour: data.closeHour,
+      fields: { create: fields },
+      members: {
+        create: {
+          userId: user.id,
+          role: "owner",
+        },
+      },
+    },
+  });
+
+  revalidatePath("/sistema");
+  return { ok: true as const, slug: venue.slug };
+}
+
+export async function systemUpdateVenueAction(venueId: string, formData: FormData) {
+  await requireSystemAdmin();
+
+  const parsed = venueSettingsSchema.safeParse({
+    name: formData.get("name"),
+    phone: formData.get("phone") || undefined,
+    address: formData.get("address") || undefined,
+    openHour: formData.get("openHour"),
+    closeHour: formData.get("closeHour"),
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.closeHour <= data.openHour) {
+    return { ok: false as const, error: "Fechamento deve ser após abertura" };
+  }
+
+  await prisma.venue.update({
+    where: { id: venueId },
+    data: {
+      name: data.name,
+      phone: data.phone || null,
+      address: data.address || null,
+      openHour: data.openHour,
+      closeHour: data.closeHour,
+    },
+  });
+
+  revalidatePath("/sistema");
+  revalidatePath(`/sistema/arenas/${venueId}`);
+  return { ok: true as const };
+}
+
+export async function systemLinkMemberAction(formData: FormData) {
+  await requireSystemAdmin();
+
+  const parsed = linkMemberSchema.safeParse({
+    venueId: formData.get("venueId"),
+    email: String(formData.get("email") || "")
+      .trim()
+      .toLowerCase(),
+    name: formData.get("name") || undefined,
+    password: formData.get("password") || undefined,
+    role: formData.get("role"),
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  const venue = await prisma.venue.findUnique({ where: { id: data.venueId } });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  let user = await prisma.user.findUnique({ where: { email: data.email } });
+  if (!user) {
+    if (!data.name || !data.password) {
+      return {
+        ok: false as const,
+        error: "Usuário novo: informe nome e senha para criar a conta",
+      };
+    }
+    user = await prisma.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        passwordHash: await bcrypt.hash(data.password, 10),
+      },
+    });
+  }
+
+  const existing = await prisma.venueMember.findUnique({
+    where: { userId_venueId: { userId: user.id, venueId: venue.id } },
+  });
+  if (existing) {
+    await prisma.venueMember.update({
+      where: { id: existing.id },
+      data: { role: data.role },
+    });
+  } else {
+    await prisma.venueMember.create({
+      data: {
+        userId: user.id,
+        venueId: venue.id,
+        role: data.role,
+      },
+    });
+  }
+
+  revalidatePath(`/sistema/arenas/${venue.id}`);
+  revalidatePath("/sistema");
+  return { ok: true as const };
+}
+
+export async function systemUpdateMemberRoleAction(memberId: string, role: string) {
+  await requireSystemAdmin();
+  const parsed = venueRoleSchema.safeParse(role);
+  if (!parsed.success) return { ok: false as const, error: "Papel inválido" };
+
+  const member = await prisma.venueMember.update({
+    where: { id: memberId },
+    data: { role: parsed.data },
+  });
+
+  revalidatePath(`/sistema/arenas/${member.venueId}`);
+  return { ok: true as const };
+}
+
+export async function systemRemoveMemberAction(memberId: string) {
+  await requireSystemAdmin();
+  const member = await prisma.venueMember.delete({ where: { id: memberId } });
+  revalidatePath(`/sistema/arenas/${member.venueId}`);
+  revalidatePath("/sistema");
+  return { ok: true as const };
+}

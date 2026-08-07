@@ -99,7 +99,7 @@ export function Textarea({
       {label && <span className="text-sm font-medium text-ink">{label}</span>}
       <textarea
         {...props}
-        className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-turf focus:ring-2 focus:ring-turf/20 min-h-[80px]"
+        className="w-full rounded-xl border border-line bg-white px-3.5 py-2 text-sm text-ink outline-none transition focus:border-turf focus:ring-2 focus:ring-turf/20 min-h-[56px]"
       />
       {hint && <span className="block text-xs text-muted">{hint}</span>}
     </label>
@@ -153,7 +153,7 @@ export function Brand({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
       href="/"
       className={`font-[family-name:var(--font-syne)] font-bold tracking-tight text-turf ${sizes[size]}`}
     >
-      Marcô
+      ArenaOps
     </a>
   );
 }

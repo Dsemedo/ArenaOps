@@ -1,19 +1,44 @@
-import Link from "next/link";
+"use client";
+
+import { useCallback, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import {
   AdminConfigPanel,
-  AdminDaySummary,
+  AdminMensalistasPanel,
   AdminSchedule,
   type BookingDTO,
   type FieldDTO,
   type VenueDTO,
+  type WeeklySeriesDTO,
 } from "./admin-panels";
+import type { BlockedMensalista } from "@/lib/weekly";
 
-const TABS = [
-  { id: null as string | null, label: "Resumo", key: "resumo" },
-  { id: "agenda", label: "Agenda", key: "agenda" },
-  { id: "config", label: "Campos e config", key: "config" },
-] as const;
+type TabId = "dia" | "mensalistas" | "config";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "dia", label: "Dia" },
+  { id: "mensalistas", label: "Mensalistas" },
+  { id: "config", label: "Campos e config" },
+];
+
+function normalizeTab(tab: string | null): TabId {
+  if (tab === "mensalistas" || tab === "config") return tab;
+  // Legacy URLs: resumo / agenda → dia
+  return "dia";
+}
+
+function syncTabInUrl(tab: TabId, date: string) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("date", date);
+  if (tab === "dia") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", tab);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}?${url.searchParams.toString()}`,
+  );
+}
 
 export function AdminDayBoard({
   slug,
@@ -22,6 +47,10 @@ export function AdminDayBoard({
   venue,
   fields,
   bookings,
+  weeklySeries,
+  blockedMensalistas,
+  canConfigure = true,
+  canEditMensalistas = true,
 }: {
   slug: string;
   date: string;
@@ -29,25 +58,39 @@ export function AdminDayBoard({
   venue: VenueDTO;
   fields: FieldDTO[];
   bookings: BookingDTO[];
+  weeklySeries: WeeklySeriesDTO[];
+  blockedMensalistas: BlockedMensalista[];
+  canConfigure?: boolean;
+  canEditMensalistas?: boolean;
 }) {
-  const activeTab = tab === "agenda" || tab === "config" ? tab : null;
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const normalized = normalizeTab(tab);
+    if (normalized === "config" && !canConfigure) return "dia";
+    return normalized;
+  });
+  const [isDatePending, startDateTransition] = useTransition();
 
-  function tabHref(t: string | null) {
-    const params = new URLSearchParams();
-    params.set("date", date);
-    if (t) params.set("tab", t);
-    return `/a/${slug}/admin?${params.toString()}`;
-  }
+  const selectTab = useCallback(
+    (next: TabId) => {
+      if (next === "config" && !canConfigure) return;
+      setActiveTab(next);
+      syncTabInUrl(next, date);
+    },
+    [canConfigure, date],
+  );
+
+  const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 transition-opacity ${isDatePending ? "opacity-70" : "opacity-100"}`}>
       <nav className="flex flex-wrap gap-2" aria-label="Seções do painel">
-        {TABS.map((t) => {
+        {visibleTabs.map((t) => {
           const isActive = activeTab === t.id;
           return (
-            <Link
-              key={t.key}
-              href={tabHref(t.id)}
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => selectTab(t.id)}
               className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
                 isActive
                   ? "bg-turf text-on-turf"
@@ -55,26 +98,39 @@ export function AdminDayBoard({
               }`}
             >
               {t.label}
-            </Link>
+            </button>
           );
         })}
       </nav>
 
-      {activeTab !== "config" && <DateNav slug={slug} date={date} tab={activeTab} />}
-
-      {activeTab === null && (
-        <AdminDaySummary fields={fields} bookings={bookings} slug={slug} date={date} />
+      {activeTab === "dia" && (
+        <DateNav
+          slug={slug}
+          date={date}
+          tab={null}
+          startDateTransition={startDateTransition}
+        />
       )}
-      {activeTab === "agenda" && (
+
+      {activeTab === "dia" && (
         <AdminSchedule
           fields={fields}
           bookings={bookings}
           venue={venue}
           slug={slug}
           date={date}
+          blockedMensalistas={blockedMensalistas}
+          canEditMensalistas={canEditMensalistas}
         />
       )}
-      {activeTab === "config" && (
+      {activeTab === "mensalistas" && (
+        <AdminMensalistasPanel
+          series={weeklySeries}
+          slug={slug}
+          canEdit={canEditMensalistas}
+        />
+      )}
+      {activeTab === "config" && canConfigure && (
         <AdminConfigPanel fields={fields} venue={venue} slug={slug} />
       )}
     </div>

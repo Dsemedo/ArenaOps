@@ -15,8 +15,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Marcô — Agenda da sua society",
-  description: "Painel do dono para marcar horários nos campos da arena. Sem reserva pública.",
+  title: "ArenaOps — Operação da arena em um só painel",
+  description:
+    "Painel para dono e equipe: horários, campos e mensalistas. Sem reserva pública.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

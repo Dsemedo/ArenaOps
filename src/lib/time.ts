@@ -7,7 +7,8 @@ export function todayISO(): string {
 
 export function formatDateLabel(dateISO: string): string {
   const d = parseISO(dateISO);
-  return format(d, "EEEE, d 'de' MMMM", { locale: ptBR });
+  const label = format(d, "EEEE, dd/MM", { locale: ptBR });
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function formatShortDate(dateISO: string): string {

@@ -1,7 +1,7 @@
 import { prisma } from "./db";
 import { rangesOverlap } from "./time";
 
-export type CreateBookingInput = {
+export type BookingFields = {
   fieldId: string;
   date: string;
   startMinute: number;
@@ -10,17 +10,19 @@ export type CreateBookingInput = {
   responsibleName: string;
   customerPhone: string;
   notes?: string | null;
+  paymentMethod?: string;
   recurrence?: "none" | "weekly";
   seriesId?: string | null;
   status?: string;
 };
 
-const MAX_RETRIES = 5;
+export type CreateBookingInput = BookingFields;
 
-async function lockFieldRow(fieldId: string) {
-  // SQLite: SELECT ... forces a write lock when inside a deferred/immediate transaction
-  await prisma.$queryRawUnsafe(`SELECT id FROM Field WHERE id = ?`, fieldId);
-}
+export type UpdateBookingInput = BookingFields & {
+  bookingId: string;
+};
+
+const MAX_RETRIES = 5;
 
 export async function createBookingAtomic(input: CreateBookingInput) {
   if (input.endMinute <= input.startMinute) {
@@ -31,7 +33,7 @@ export async function createBookingAtomic(input: CreateBookingInput) {
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
-        await tx.$queryRawUnsafe(`SELECT id FROM Field WHERE id = ?`, input.fieldId);
+        await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${input.fieldId} FOR UPDATE`;
 
         const existing = await tx.booking.findMany({
           where: {
@@ -65,6 +67,7 @@ export async function createBookingAtomic(input: CreateBookingInput) {
             responsibleName: input.responsibleName,
             customerPhone: input.customerPhone,
             notes: input.notes || null,
+            paymentMethod: input.paymentMethod || "unpaid",
             recurrence: input.recurrence || "none",
             seriesId: input.seriesId || null,
             status: input.status || "confirmed",
@@ -75,7 +78,6 @@ export async function createBookingAtomic(input: CreateBookingInput) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === "CONFLICT") throw err;
-      // retry on SQLITE_BUSY / lock contention
       if (attempt < MAX_RETRIES - 1) {
         await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
         continue;
@@ -85,4 +87,64 @@ export async function createBookingAtomic(input: CreateBookingInput) {
   throw lastError instanceof Error ? lastError : new Error("Falha ao criar reserva");
 }
 
-export { lockFieldRow };
+export async function updateBookingAtomic(input: UpdateBookingInput) {
+  if (input.endMinute <= input.startMinute) {
+    throw new Error("Horário inválido: fim deve ser depois do início");
+  }
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const current = await tx.booking.findUnique({ where: { id: input.bookingId } });
+        if (!current || current.status !== "confirmed") {
+          throw new Error("Reserva não encontrada");
+        }
+
+        const lockFieldIds = Array.from(new Set([current.fieldId, input.fieldId]));
+        for (const fieldId of lockFieldIds) {
+          await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${fieldId} FOR UPDATE`;
+        }
+
+        const existing = await tx.booking.findMany({
+          where: {
+            fieldId: input.fieldId,
+            date: current.date,
+            status: "confirmed",
+            NOT: { id: input.bookingId },
+          },
+        });
+
+        const conflict = existing.find((b) =>
+          rangesOverlap(input.startMinute, input.endMinute, b.startMinute, b.endMinute),
+        );
+        if (conflict) {
+          throw new Error("CONFLICT");
+        }
+
+        return tx.booking.update({
+          where: { id: input.bookingId },
+          data: {
+            fieldId: input.fieldId,
+            startMinute: input.startMinute,
+            endMinute: input.endMinute,
+            customerName: input.customerName || null,
+            responsibleName: input.responsibleName,
+            customerPhone: input.customerPhone,
+            notes: input.notes || null,
+            paymentMethod: input.paymentMethod || "unpaid",
+          },
+        });
+      });
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "CONFLICT" || msg === "Reserva não encontrada") throw err;
+      if (attempt < MAX_RETRIES - 1) {
+        await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+        continue;
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Falha ao atualizar reserva");
+}

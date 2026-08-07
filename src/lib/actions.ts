@@ -8,18 +8,22 @@ import {
   createVenueSchema,
   fieldSchema,
   slugify,
+  updateBookingSchema,
   venueSettingsSchema,
 } from "./validators";
-import { createBookingAtomic } from "./bookings";
+import { createBookingAtomic, updateBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
-import { getAdminSession } from "./auth";
-import { createSessionToken, getSessionCookieName, sessionCookieOptions } from "./auth";
+import {
+  USER_COOKIE,
+  createUserSessionToken,
+  requireVenueAccess,
+  sessionCookieOptions,
+  type VenueRole,
+} from "./auth";
 import { cookies } from "next/headers";
 
-async function assertAdmin(slug: string) {
-  const session = await getAdminSession(slug);
-  if (!session) throw new Error("Não autorizado");
-  return session;
+async function assertVenue(slug: string, minimum: VenueRole = "manager") {
+  return requireVenueAccess(slug, minimum);
 }
 
 export async function createVenueAction(formData: FormData) {
@@ -29,9 +33,13 @@ export async function createVenueAction(formData: FormData) {
     fieldsCount: formData.get("fieldsCount"),
     openHour: formData.get("openHour"),
     closeHour: formData.get("closeHour"),
-    password: formData.get("password"),
     phone: formData.get("phone") || undefined,
     address: formData.get("address") || undefined,
+    ownerName: formData.get("ownerName"),
+    ownerEmail: String(formData.get("ownerEmail") || "")
+      .trim()
+      .toLowerCase(),
+    ownerPassword: formData.get("ownerPassword"),
   });
 
   if (!parsed.success) {
@@ -48,34 +56,58 @@ export async function createVenueAction(formData: FormData) {
     return { ok: false as const, error: "Este slug já está em uso" };
   }
 
-  const passwordHash = await bcrypt.hash(data.password, 10);
+  const emailTaken = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+  if (emailTaken) {
+    return {
+      ok: false as const,
+      error: "Este e-mail já tem conta. Entre com ele ou use outro e-mail.",
+    };
+  }
+
+  const passwordHash = await bcrypt.hash(data.ownerPassword, 10);
   const fields = Array.from({ length: data.fieldsCount }, (_, i) => ({
     name: data.fieldsCount === 1 ? "Campo 1" : `Campo ${i + 1}`,
     sortOrder: i,
   }));
 
-  const venue = await prisma.venue.create({
-    data: {
-      name: data.name,
-      slug: data.slug,
-      phone: data.phone || null,
-      address: data.address || null,
-      passwordHash,
-      openHour: data.openHour,
-      closeHour: data.closeHour,
-      fields: { create: fields },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        name: data.ownerName,
+        email: data.ownerEmail,
+        passwordHash,
+      },
+    });
+
+    const venue = await tx.venue.create({
+      data: {
+        name: data.name,
+        slug: data.slug,
+        phone: data.phone || null,
+        address: data.address || null,
+        openHour: data.openHour,
+        closeHour: data.closeHour,
+        fields: { create: fields },
+        members: {
+          create: {
+            userId: user.id,
+            role: "owner",
+          },
+        },
+      },
+    });
+
+    return { user, venue };
   });
 
-  const token = createSessionToken(venue.id, venue.slug);
   const jar = await cookies();
-  jar.set(getSessionCookieName(venue.slug), token, sessionCookieOptions());
+  jar.set(USER_COOKIE, createUserSessionToken(result.user.id), sessionCookieOptions());
 
-  return { ok: true as const, slug: venue.slug };
+  return { ok: true as const, slug: result.venue.slug };
 }
 
 export async function createBookingAction(slug: string, formData: FormData) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "manager");
 
   const parsed = bookingSchema.safeParse({
     fieldId: formData.get("fieldId"),
@@ -86,6 +118,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
     responsibleName: formData.get("responsibleName"),
     customerPhone: formData.get("customerPhone"),
     notes: formData.get("notes") || undefined,
+    paymentMethod: formData.get("paymentMethod") || "unpaid",
     mensalista: formData.get("mensalista") === "on" || formData.get("mensalista") === "true",
   });
 
@@ -94,6 +127,9 @@ export async function createBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
+  if (data.mensalista) {
+    await assertVenue(slug, "owner");
+  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -129,6 +165,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
           responsibleName: data.responsibleName,
           customerPhone: data.customerPhone,
           notes: data.notes || null,
+          paymentMethod: data.paymentMethod,
           active: true,
         },
       });
@@ -142,6 +179,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
         responsibleName: data.responsibleName,
         customerPhone: data.customerPhone,
         notes: data.notes,
+        paymentMethod: data.paymentMethod,
         recurrence: "weekly",
         seriesId: series.id,
       });
@@ -155,6 +193,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
         responsibleName: data.responsibleName,
         customerPhone: data.customerPhone,
         notes: data.notes,
+        paymentMethod: data.paymentMethod,
         recurrence: "none",
       });
     }
@@ -170,12 +209,129 @@ export async function createBookingAction(slug: string, formData: FormData) {
   return { ok: true as const };
 }
 
+export async function updateBookingAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "manager");
+
+  const parsed = updateBookingSchema.safeParse({
+    bookingId: formData.get("bookingId"),
+    fieldId: formData.get("fieldId"),
+    startMinute: formData.get("startMinute"),
+    endMinute: formData.get("endMinute"),
+    customerName: formData.get("customerName") || undefined,
+    responsibleName: formData.get("responsibleName"),
+    customerPhone: formData.get("customerPhone"),
+    notes: formData.get("notes") || undefined,
+    paymentMethod: formData.get("paymentMethod") || "unpaid",
+    scope: formData.get("scope") || "this",
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.scope === "future") {
+    await assertVenue(slug, "owner");
+  }
+  if (data.endMinute <= data.startMinute) {
+    return { ok: false as const, error: "Fim deve ser depois do início" };
+  }
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: data.bookingId },
+    include: { field: true },
+  });
+  if (!booking || booking.status !== "confirmed") {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { id: booking.field.venueId },
+    include: { fields: true },
+  });
+  if (!venue || venue.slug !== slug) {
+    return { ok: false as const, error: "Não autorizado" };
+  }
+
+  const field = venue.fields.find((f) => f.id === data.fieldId);
+  if (!field) return { ok: false as const, error: "Campo inválido" };
+
+  const openM = venue.openHour * 60;
+  const closeM = venue.closeHour * 60;
+  if (data.startMinute < openM || data.endMinute > closeM) {
+    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  }
+
+  try {
+    await updateBookingAtomic({
+      bookingId: data.bookingId,
+      fieldId: data.fieldId,
+      date: booking.date,
+      startMinute: data.startMinute,
+      endMinute: data.endMinute,
+      customerName: booking.customerName,
+      responsibleName: data.responsibleName,
+      customerPhone: data.customerPhone,
+      notes: data.notes,
+      paymentMethod: data.paymentMethod,
+    });
+
+    if (data.scope === "future" && booking.seriesId) {
+      await prisma.weeklySeries.update({
+        where: { id: booking.seriesId },
+        data: {
+          fieldId: data.fieldId,
+          startMinute: data.startMinute,
+          endMinute: data.endMinute,
+          customerName: booking.customerName,
+          responsibleName: data.responsibleName,
+          customerPhone: data.customerPhone,
+          notes: data.notes || null,
+          paymentMethod: data.paymentMethod,
+        },
+      });
+
+      const future = await prisma.booking.findMany({
+        where: {
+          seriesId: booking.seriesId,
+          date: { gt: booking.date },
+          status: "confirmed",
+        },
+      });
+
+      for (const fb of future) {
+        await updateBookingAtomic({
+          bookingId: fb.id,
+          fieldId: data.fieldId,
+          date: fb.date,
+          startMinute: data.startMinute,
+          endMinute: data.endMinute,
+          customerName: booking.customerName,
+          responsibleName: data.responsibleName,
+          customerPhone: data.customerPhone,
+          notes: data.notes,
+          paymentMethod: data.paymentMethod,
+        });
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg === "CONFLICT") {
+      return { ok: false as const, error: "Horário já ocupado neste campo" };
+    }
+    return { ok: false as const, error: msg || "Erro ao atualizar" };
+  }
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
 export async function cancelBookingAction(
   slug: string,
   bookingId: string,
   mode: "this" | "future",
 ) {
-  await assertAdmin(slug);
+  await assertVenue(slug, mode === "future" ? "owner" : "manager");
 
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
@@ -212,8 +368,44 @@ export async function cancelBookingAction(
   return { ok: true as const };
 }
 
+/** Encerra a série do mensalista a partir de hoje (não cria mais marcações). */
+export async function endWeeklySeriesAction(slug: string, seriesId: string) {
+  await assertVenue(slug, "owner");
+
+  const series = await prisma.weeklySeries.findUnique({
+    where: { id: seriesId },
+    include: { field: true },
+  });
+  if (!series) return { ok: false as const, error: "Mensalista não encontrado" };
+
+  const venue = await prisma.venue.findUnique({ where: { id: series.field.venueId } });
+  if (!venue || venue.slug !== slug) {
+    return { ok: false as const, error: "Não autorizado" };
+  }
+
+  const { todayISO } = await import("./time");
+  const today = todayISO();
+
+  await prisma.weeklySeries.update({
+    where: { id: seriesId },
+    data: { active: false, endDate: today },
+  });
+
+  await prisma.booking.updateMany({
+    where: {
+      seriesId,
+      date: { gte: today },
+      status: "confirmed",
+    },
+    data: { status: "cancelled" },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
 export async function updateVenueSettingsAction(slug: string, formData: FormData) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "owner");
 
   const parsed = venueSettingsSchema.safeParse({
     name: formData.get("name"),
@@ -221,7 +413,6 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
     address: formData.get("address") || undefined,
     openHour: formData.get("openHour"),
     closeHour: formData.get("closeHour"),
-    slotMinutes: formData.get("slotMinutes"),
   });
 
   if (!parsed.success) {
@@ -241,7 +432,6 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
       address: data.address || null,
       openHour: data.openHour,
       closeHour: data.closeHour,
-      slotMinutes: data.slotMinutes,
     },
   });
 
@@ -250,7 +440,7 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
 }
 
 export async function addFieldAction(slug: string, formData: FormData) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "owner");
   const parsed = fieldSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) {
     return { ok: false as const, error: "Nome do campo obrigatório" };
@@ -277,7 +467,7 @@ export async function addFieldAction(slug: string, formData: FormData) {
 }
 
 export async function toggleFieldActiveAction(slug: string, fieldId: string, active: boolean) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "owner");
   const venue = await prisma.venue.findUnique({
     where: { slug },
     include: { fields: true },
@@ -292,7 +482,7 @@ export async function toggleFieldActiveAction(slug: string, fieldId: string, act
 }
 
 export async function renameFieldAction(slug: string, fieldId: string, formData: FormData) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "owner");
   const parsed = fieldSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) {
     return { ok: false as const, error: "Nome inválido" };
@@ -313,7 +503,7 @@ export async function renameFieldAction(slug: string, fieldId: string, formData:
 }
 
 export async function deleteFieldAction(slug: string, fieldId: string) {
-  await assertAdmin(slug);
+  await assertVenue(slug, "owner");
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
@@ -337,10 +527,10 @@ export async function deleteFieldAction(slug: string, fieldId: string) {
   return { ok: true as const };
 }
 
-export async function logoutAction(slug: string) {
+export async function logoutAction(_slug?: string) {
   const jar = await cookies();
-  jar.delete(getSessionCookieName(slug));
-  revalidatePath(`/a/${slug}/admin`);
+  jar.delete(USER_COOKIE);
+  revalidatePath("/");
 }
 
 export async function ensureDayAction(slug: string, date: string) {

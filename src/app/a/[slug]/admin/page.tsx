@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { getAdminSession } from "@/lib/auth";
-import { ensureWeeklyBookingsForDate } from "@/lib/weekly";
+import { getVenueAccess, roleLabel } from "@/lib/auth";
+import {
+  ensureWeeklyBookingsForDate,
+  getBlockedMensalistasForDate,
+} from "@/lib/weekly";
 import { todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
@@ -23,23 +26,35 @@ export default async function AdminPage({
     where: { slug },
     include: { fields: { orderBy: { sortOrder: "asc" } } },
   });
+
   if (!venue) redirect("/");
 
-  const session = await getAdminSession(slug);
-  if (!session) {
-    redirect(`/a/${slug}/admin/login`);
-  }
+  const access = await getVenueAccess(slug);
+  if (!access) redirect(`/entrar?redirectTo=/a/${slug}/admin`);
 
   await ensureWeeklyBookingsForDate(venue.id, date);
 
-  const bookings = await prisma.booking.findMany({
-    where: {
-      date,
-      fieldId: { in: venue.fields.map((f) => f.id) },
-      status: "confirmed",
-    },
-    orderBy: { startMinute: "asc" },
-  });
+  const fieldIds = venue.fields.map((f) => f.id);
+  const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
+
+  const [bookings, blockedMensalistas, weeklySeriesRows] = await Promise.all([
+    prisma.booking.findMany({
+      where: {
+        date,
+        fieldId: { in: fieldIds },
+        status: "confirmed",
+      },
+      orderBy: { startMinute: "asc" },
+    }),
+    getBlockedMensalistasForDate(venue.id, date),
+    prisma.weeklySeries.findMany({
+      where: {
+        fieldId: { in: fieldIds },
+        active: true,
+      },
+      orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+    }),
+  ]);
 
   const venueDTO = {
     id: venue.id,
@@ -49,7 +64,6 @@ export default async function AdminPage({
     address: venue.address,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
-    slotMinutes: venue.slotMinutes,
   };
 
   const fieldsDTO = venue.fields.map((f) => ({
@@ -69,29 +83,51 @@ export default async function AdminPage({
     responsibleName: b.responsibleName,
     customerPhone: b.customerPhone,
     notes: b.notes,
+    paymentMethod: b.paymentMethod,
     status: b.status,
     recurrence: b.recurrence,
     seriesId: b.seriesId,
-    fieldName: venue.fields.find((f) => f.id === b.fieldId)?.name,
+    fieldName: fieldNameById.get(b.fieldId),
   }));
+
+  const weeklySeriesDTO = weeklySeriesRows.map((s) => ({
+    id: s.id,
+    fieldId: s.fieldId,
+    fieldName: fieldNameById.get(s.fieldId) || "Campo",
+    weekday: s.weekday,
+    startMinute: s.startMinute,
+    endMinute: s.endMinute,
+    responsibleName: s.responsibleName,
+    customerPhone: s.customerPhone,
+    notes: s.notes,
+    paymentMethod: s.paymentMethod,
+    startDate: s.startDate,
+    endDate: s.endDate,
+  }));
+
+  const canConfigure = access.role === "owner";
+  const canEditMensalistas = access.role === "owner";
 
   async function doLogout() {
     "use server";
-    await logoutAction(slug);
-    redirect(`/a/${slug}/admin/login`);
+    await logoutAction();
+    redirect("/entrar");
   }
 
   return (
     <main className="mx-auto min-h-dvh max-w-3xl px-4 pb-20 pt-6 sm:px-6">
       <header className="mb-6 flex items-start justify-between gap-3 animate-fade-up">
         <div>
-          <Link href="/" className="font-display text-sm font-bold text-turf">
-            Marcô
+          <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
+            ArenaOps
           </Link>
           <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
             {venue.name}
           </h1>
-          {venue.address && <p className="mt-0.5 text-xs text-muted">{venue.address}</p>}
+          <p className="mt-0.5 text-xs text-muted">
+            {roleLabel(access.role)}
+            {venue.address ? ` · ${venue.address}` : ""}
+          </p>
         </div>
         <form action={doLogout}>
           <button
@@ -110,6 +146,10 @@ export default async function AdminPage({
         venue={venueDTO}
         fields={fieldsDTO}
         bookings={bookingsDTO}
+        weeklySeries={weeklySeriesDTO}
+        blockedMensalistas={blockedMensalistas}
+        canConfigure={canConfigure}
+        canEditMensalistas={canEditMensalistas}
       />
     </main>
   );

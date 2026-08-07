@@ -1,12 +1,16 @@
-# Marcô
+# ArenaOps
 
-Agenda do dono para society / arenas — multi-tenant, sem reserva pública.
+Operação da arena para society — multi-tenant, sem reserva pública. Usuários por arena (dono / gerente) e admin do sistema.
 
 ## Stack
 
-Next.js (App Router) · TypeScript · Prisma 5 · SQLite · Tailwind 4 · bcryptjs · zod · date-fns
+Next.js (App Router) · TypeScript · Prisma 5 · PostgreSQL (Neon) · Tailwind 4 · bcryptjs · zod · date-fns
 
-## Setup
+## Setup local
+
+1. Copie `.env.example` → `.env` e preencha `DATABASE_URL`, `DIRECT_URL` e `SESSION_SECRET`.
+2. Para HTTP local, descomente `COOKIE_INSECURE="1"`.
+3. Instale e suba o banco:
 
 ```bash
 pnpm install
@@ -16,10 +20,10 @@ pnpm dev
 
 ## Demo
 
-- Arena: **Bora Bola**
-- Slug: `bora-bola`
-- Senha: `admin123`
-- Painel: `/a/bora-bola/admin`
+- Admin do sistema: **admin@arenaops.app** / `admin123` → `/sistema`
+- Dono Bora Bola: **dono@borabola.com** / `admin123` → `/a/bora-bola/admin`
+- Gerente: **gerente@borabola.com** / `admin123` (sem Campos e config)
+- Login: `/entrar`
 
 ## Scripts
 
@@ -27,3 +31,8 @@ pnpm dev
 - `pnpm db:seed` — seed Bora Bola
 - `pnpm db:setup` — push + seed
 - `pnpm build` / `pnpm start`
+
+## Produção (Vercel)
+
+Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`.  
+Não defina `COOKIE_INSECURE` em produção (HTTPS).

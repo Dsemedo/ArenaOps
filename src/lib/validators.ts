@@ -6,21 +6,23 @@ export const slugSchema = z
   .max(48)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug inválido");
 
+export const emailSchema = z.string().email("E-mail inválido").max(120);
+
 export const createVenueSchema = z.object({
   name: z.string().min(2, "Nome obrigatório").max(80),
   slug: slugSchema,
   fieldsCount: z.coerce.number().int().min(1).max(12),
   openHour: z.coerce.number().int().min(0).max(23),
   closeHour: z.coerce.number().int().min(1).max(24),
-  password: z.string().min(6, "Senha com pelo menos 6 caracteres"),
   phone: z.string().optional(),
   address: z.string().optional(),
+  ownerName: z.string().min(2, "Nome do dono obrigatório").max(80),
+  ownerEmail: emailSchema,
+  ownerPassword: z.string().min(6, "Senha com pelo menos 6 caracteres"),
 });
 
 export const loginSchema = z.object({
-  mode: z.enum(["owner", "arena"]).default("owner"),
-  nameOrSlug: z.string().min(1, "Informe o nome ou slug"),
-  slug: z.string().optional(),
+  email: emailSchema,
   password: z.string().min(1, "Informe a senha"),
 });
 
@@ -33,8 +35,16 @@ export const bookingSchema = z.object({
   responsibleName: z.string().min(2, "Responsável obrigatório"),
   customerPhone: z.string().min(8, "Telefone obrigatório"),
   notes: z.string().optional(),
+  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
   mensalista: z.coerce.boolean().optional().default(false),
 });
+
+export const updateBookingSchema = bookingSchema
+  .omit({ mensalista: true, date: true })
+  .extend({
+    bookingId: z.string().min(1),
+    scope: z.enum(["this", "future"]).default("this"),
+  });
 
 export const venueSettingsSchema = z.object({
   name: z.string().min(2).max(80),
@@ -42,11 +52,27 @@ export const venueSettingsSchema = z.object({
   address: z.string().optional(),
   openHour: z.coerce.number().int().min(0).max(23),
   closeHour: z.coerce.number().int().min(1).max(24),
-  slotMinutes: z.coerce.number().int().min(15).max(180),
 });
 
 export const fieldSchema = z.object({
   name: z.string().min(1).max(60),
+});
+
+export const venueRoleSchema = z.enum(["owner", "manager"]);
+
+export const createUserSchema = z.object({
+  name: z.string().min(2).max(80),
+  email: emailSchema,
+  password: z.string().min(6, "Senha com pelo menos 6 caracteres"),
+  isSystemAdmin: z.coerce.boolean().optional().default(false),
+});
+
+export const linkMemberSchema = z.object({
+  venueId: z.string().min(1),
+  email: emailSchema,
+  name: z.string().min(2).max(80).optional(),
+  password: z.string().min(6).optional(),
+  role: venueRoleSchema,
 });
 
 export function slugify(input: string): string {

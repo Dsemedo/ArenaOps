@@ -1,7 +1,14 @@
 import { Suspense } from "react";
-import { OwnerLoginForm } from "@/components/login-form";
+import { UserLoginForm } from "@/components/login-form";
 
-export default function EntrarPage() {
+export default async function EntrarPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ redirectTo?: string }>;
+}) {
+  const sp = await searchParams;
+  const redirectTo = sp.redirectTo?.startsWith("/") ? sp.redirectTo : undefined;
+
   return (
     <Suspense
       fallback={
@@ -10,7 +17,7 @@ export default function EntrarPage() {
         </main>
       }
     >
-      <OwnerLoginForm />
+      <UserLoginForm redirectTo={redirectTo} />
     </Suspense>
   );
 }

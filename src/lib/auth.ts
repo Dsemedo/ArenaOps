@@ -1,38 +1,52 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
+import { prisma } from "./db";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+export const USER_COOKIE = "arenaops_user";
 
-function getSecret() {
-  return process.env.SESSION_SECRET || "marcao-dev-secret-change-in-production";
+export type VenueRole = "owner" | "manager";
+
+const ROLE_RANK: Record<VenueRole, number> = {
+  manager: 1,
+  owner: 2,
+};
+
+export function isVenueRole(value: string): value is VenueRole {
+  return value === "owner" || value === "manager";
 }
 
-function cookieName(slug: string) {
-  return `marcao_admin_${slug}`;
+export function roleLabel(role: VenueRole): string {
+  return role === "owner" ? "Dono do campo" : "Gerente do campo";
+}
+
+export function roleAtLeast(role: VenueRole, minimum: VenueRole): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[minimum];
+}
+
+function getSecret() {
+  return process.env.SESSION_SECRET || "arenaops-dev-secret-change-in-production";
 }
 
 function sign(payload: string) {
   return createHmac("sha256", getSecret()).update(payload).digest("base64url");
 }
 
-export type SessionPayload = {
-  slug: string;
-  venueId: string;
+export type UserSessionPayload = {
+  userId: string;
   exp: number;
 };
 
-export function createSessionToken(venueId: string, slug: string): string {
-  const payload: SessionPayload = {
-    slug,
-    venueId,
+export function createUserSessionToken(userId: string): string {
+  const payload: UserSessionPayload = {
+    userId,
     exp: Date.now() + SESSION_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = sign(body);
-  return `${body}.${sig}`;
+  return `${body}.${sign(body)}`;
 }
 
-export function verifySessionToken(token: string): SessionPayload | null {
+export function verifyUserSessionToken(token: string): UserSessionPayload | null {
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
   const expected = sign(body);
@@ -44,9 +58,8 @@ export function verifySessionToken(token: string): SessionPayload | null {
     return null;
   }
   try {
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as SessionPayload;
-    if (!payload.exp || payload.exp < Date.now()) return null;
-    if (!payload.slug || !payload.venueId) return null;
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as UserSessionPayload;
+    if (!payload.exp || payload.exp < Date.now() || !payload.userId) return null;
     return payload;
   } catch {
     return null;
@@ -64,23 +77,96 @@ export function sessionCookieOptions() {
   };
 }
 
-export function getSessionCookieName(slug: string) {
-  return cookieName(slug);
-}
-
-export async function getAdminSession(slug: string): Promise<SessionPayload | null> {
+export async function getUserSession(): Promise<UserSessionPayload | null> {
   const jar = await cookies();
-  const raw = jar.get(cookieName(slug))?.value;
+  const raw = jar.get(USER_COOKIE)?.value;
   if (!raw) return null;
-  const payload = verifySessionToken(raw);
-  if (!payload || payload.slug !== slug) return null;
-  return payload;
+  return verifyUserSessionToken(raw);
 }
 
-export async function requireAdminSession(slug: string): Promise<SessionPayload> {
-  const session = await getAdminSession(slug);
-  if (!session) {
-    throw new Error("UNAUTHORIZED");
+export async function getCurrentUser() {
+  const session = await getUserSession();
+  if (!session) return null;
+  return prisma.user.findUnique({
+    where: { id: session.userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      isSystemAdmin: true,
+    },
+  });
+}
+
+export async function requireUser() {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("Não autorizado");
+  return user;
+}
+
+export async function requireSystemAdmin() {
+  const user = await requireUser();
+  if (!user.isSystemAdmin) throw new Error("Não autorizado");
+  return user;
+}
+
+export type VenueAccess = {
+  userId: string;
+  venueId: string;
+  slug: string;
+  role: VenueRole;
+  isSystemAdmin: boolean;
+};
+
+/** System admin may access any venue as owner-equivalent. */
+export async function getVenueAccess(slug: string): Promise<VenueAccess | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    select: { id: true, slug: true },
+  });
+  if (!venue) return null;
+
+  if (user.isSystemAdmin) {
+    return {
+      userId: user.id,
+      venueId: venue.id,
+      slug: venue.slug,
+      role: "owner",
+      isSystemAdmin: true,
+    };
   }
-  return session;
+
+  const membership = await prisma.venueMember.findUnique({
+    where: {
+      userId_venueId: { userId: user.id, venueId: venue.id },
+    },
+  });
+  if (!membership || !isVenueRole(membership.role)) return null;
+
+  return {
+    userId: user.id,
+    venueId: venue.id,
+    slug: venue.slug,
+    role: membership.role,
+    isSystemAdmin: false,
+  };
+}
+
+export async function requireVenueAccess(
+  slug: string,
+  minimum: VenueRole = "manager",
+): Promise<VenueAccess> {
+  const access = await getVenueAccess(slug);
+  if (!access || !roleAtLeast(access.role, minimum)) {
+    throw new Error("Não autorizado");
+  }
+  return access;
+}
+
+/** @deprecated Use getVenueAccess — kept name for gradual migration */
+export async function getAdminSession(slug: string) {
+  return getVenueAccess(slug);
 }

@@ -29,7 +29,6 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files
-.env
 .env*.local
 
 # vercel
@@ -42,3 +41,12 @@ next-env.d.ts
 # prisma
 prisma/dev.db
 prisma/dev.db-journal
+
+.projects/cache
+.projects/vault
+.projects/state.test.json
+.projects/state.local.test.json
+.env
+.env.*
+!.env.example
+.env*

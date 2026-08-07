@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+.vercel-env-secret.txt
+scripts/push-vercel-env.js
+prisma/dev.db
+prisma/dev.db-journal

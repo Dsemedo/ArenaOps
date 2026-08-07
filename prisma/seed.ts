@@ -16,10 +16,37 @@ function nextWeekday(from: Date, weekday: Day): Date {
 async function main() {
   await prisma.booking.deleteMany();
   await prisma.weeklySeries.deleteMany();
+  await prisma.venueMember.deleteMany();
   await prisma.field.deleteMany();
   await prisma.venue.deleteMany();
+  await prisma.user.deleteMany();
 
   const passwordHash = await bcrypt.hash("admin123", 10);
+
+  const [admin, dono, gerente] = await Promise.all([
+    prisma.user.create({
+      data: {
+        name: "Admin ArenaOps",
+        email: "admin@arenaops.app",
+        passwordHash,
+        isSystemAdmin: true,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Dono Bora Bola",
+        email: "dono@borabola.com",
+        passwordHash,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Gerente Bora Bola",
+        email: "gerente@borabola.com",
+        passwordHash,
+      },
+    }),
+  ]);
 
   const venue = await prisma.venue.create({
     data: {
@@ -27,7 +54,6 @@ async function main() {
       slug: "bora-bola",
       phone: "(11) 98888-7700",
       address: "Rua das Palmeiras, 120 — Zona Sul",
-      passwordHash,
       openHour: 8,
       closeHour: 23,
       slotMinutes: 60,
@@ -36,6 +62,12 @@ async function main() {
           { name: "Campo de Baixo", sortOrder: 0 },
           { name: "Campo 2", sortOrder: 1 },
           { name: "Campo 3", sortOrder: 2 },
+        ],
+      },
+      members: {
+        create: [
+          { userId: dono.id, role: "owner" },
+          { userId: gerente.id, role: "manager" },
         ],
       },
     },
@@ -278,7 +310,9 @@ async function main() {
   }
 
   console.log(`Seeded venue "${venue.name}" (${venue.slug}) with ${venue.fields.length} fields`);
-  console.log(`Password: admin123`);
+  console.log(`Admin sistema: admin@arenaops.app / admin123`);
+  console.log(`Dono: dono@borabola.com / admin123`);
+  console.log(`Gerente: gerente@borabola.com / admin123`);
   console.log(`Today bookings around ${todayISO}`);
 }
 

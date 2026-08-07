@@ -3,23 +3,51 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  name          String
+  passwordHash  String
+  isSystemAdmin Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  memberships   VenueMember[]
+}
+
+model VenueMember {
+  id        String   @id @default(cuid())
+  userId    String
+  venueId   String
+  role      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, venueId])
+  @@index([venueId])
+  @@index([userId])
 }
 
 model Venue {
-  id           String   @id @default(cuid())
+  id           String        @id @default(cuid())
   name         String
-  slug         String   @unique
+  slug         String        @unique
   phone        String?
   address      String?
-  passwordHash String
-  openHour     Int      @default(8)
-  closeHour    Int      @default(23)
-  slotMinutes  Int      @default(60)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  /// Legacy shared password — no longer used for login
+  passwordHash String?
+  openHour     Int           @default(8)
+  closeHour    Int           @default(23)
+  slotMinutes  Int           @default(60)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
   fields       Field[]
+  members      VenueMember[]
 }
 
 model Field {
@@ -45,6 +73,7 @@ model Booking {
   responsibleName String
   customerPhone   String
   notes           String?
+  paymentMethod   String  @default("unpaid")
   status          String  @default("confirmed")
   recurrence      String  @default("none")
   seriesId        String?
@@ -67,6 +96,7 @@ model WeeklySeries {
   responsibleName String
   customerPhone   String
   notes           String?
+  paymentMethod   String  @default("unpaid")
   active          Boolean @default(true)
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 
