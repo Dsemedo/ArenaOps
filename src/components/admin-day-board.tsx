@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import {
@@ -15,15 +16,14 @@ import type { BlockedMensalista } from "@/lib/weekly";
 
 type TabId = "dia" | "mensalistas" | "config";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "dia", label: "Dia" },
-  { id: "mensalistas", label: "Mensalistas" },
-  { id: "config", label: "Campos e config" },
+const TABS: { id: TabId; label: string; hint?: string }[] = [
+  { id: "dia", label: "Dia", hint: "Agenda do dia" },
+  { id: "mensalistas", label: "Mensalistas", hint: "Séries semanais" },
+  { id: "config", label: "Campos e config", hint: "Arena e campos" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
   if (tab === "mensalistas" || tab === "config") return tab;
-  // Legacy URLs: resumo / agenda → dia
   return "dia";
 }
 
@@ -40,6 +40,55 @@ function syncTabInUrl(tab: TabId, date: string) {
   );
 }
 
+function NavButton({
+  label,
+  hint,
+  active,
+  onClick,
+  variant,
+}: {
+  label: string;
+  hint?: string;
+  active: boolean;
+  onClick: () => void;
+  variant: "pill" | "sidebar";
+}) {
+  if (variant === "pill") {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+          active
+            ? "bg-turf text-on-turf"
+            : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
+        }`}
+      >
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full rounded-xl px-3 py-2.5 text-left transition ${
+        active
+          ? "bg-turf text-on-turf"
+          : "text-ink hover:bg-lime-soft/50"
+      }`}
+    >
+      <span className="block text-sm font-semibold">{label}</span>
+      {hint && (
+        <span className={`mt-0.5 block text-xs ${active ? "text-on-turf/80" : "text-muted"}`}>
+          {hint}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function AdminDayBoard({
   slug,
   date,
@@ -51,6 +100,9 @@ export function AdminDayBoard({
   blockedMensalistas,
   canConfigure = true,
   canEditMensalistas = true,
+  venueName,
+  roleLine,
+  logoutAction,
 }: {
   slug: string;
   date: string;
@@ -62,6 +114,9 @@ export function AdminDayBoard({
   blockedMensalistas: BlockedMensalista[];
   canConfigure?: boolean;
   canEditMensalistas?: boolean;
+  venueName: string;
+  roleLine: string;
+  logoutAction: () => Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const normalized = normalizeTab(tab);
@@ -81,28 +136,8 @@ export function AdminDayBoard({
 
   const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
 
-  return (
+  const content = (
     <div className={`space-y-5 transition-opacity ${isDatePending ? "opacity-70" : "opacity-100"}`}>
-      <nav className="flex flex-wrap gap-2" aria-label="Seções do painel">
-        {visibleTabs.map((t) => {
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => selectTab(t.id)}
-              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                isActive
-                  ? "bg-turf text-on-turf"
-                  : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </nav>
-
       {activeTab === "dia" && (
         <DateNav
           slug={slug}
@@ -133,6 +168,87 @@ export function AdminDayBoard({
       {activeTab === "config" && canConfigure && (
         <AdminConfigPanel fields={fields} venue={venue} slug={slug} />
       )}
+    </div>
+  );
+
+  return (
+    <div className="min-h-dvh lg:flex">
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-white/70 px-3 py-5 lg:flex xl:w-64">
+        <div className="px-2">
+          <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
+            ArenaOps
+          </Link>
+          <h1 className="mt-2 font-display text-lg font-bold leading-snug text-ink">{venueName}</h1>
+          <p className="mt-0.5 text-xs text-muted">{roleLine}</p>
+        </div>
+
+        <nav className="mt-6 flex flex-1 flex-col gap-1" aria-label="Seções do painel">
+          <p className="mb-1 px-2 text-[0.65rem] font-semibold uppercase tracking-wide text-muted">
+            Operação
+          </p>
+          {visibleTabs.map((t) => (
+            <NavButton
+              key={t.id}
+              label={t.label}
+              hint={t.hint}
+              active={activeTab === t.id}
+              onClick={() => selectTab(t.id)}
+              variant="sidebar"
+            />
+          ))}
+        </nav>
+
+        <form action={logoutAction} className="mt-auto px-1 pt-4">
+          <button
+            type="submit"
+            className="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink"
+          >
+            Sair
+          </button>
+        </form>
+      </aside>
+
+      {/* Main column */}
+      <div className="min-w-0 flex-1">
+        <div className="mx-auto w-full max-w-3xl px-4 pb-20 pt-6 sm:px-6 lg:max-w-4xl lg:pb-10 lg:pt-8">
+          {/* Mobile header */}
+          <header className="mb-6 flex items-start justify-between gap-3 animate-fade-up lg:hidden">
+            <div>
+              <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
+                ArenaOps
+              </Link>
+              <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
+                {venueName}
+              </h1>
+              <p className="mt-0.5 text-xs text-muted">{roleLine}</p>
+            </div>
+            <form action={logoutAction}>
+              <button
+                type="submit"
+                className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+              >
+                Sair
+              </button>
+            </form>
+          </header>
+
+          {/* Mobile pills */}
+          <nav className="mb-5 flex flex-wrap gap-2 lg:hidden" aria-label="Seções do painel">
+            {visibleTabs.map((t) => (
+              <NavButton
+                key={t.id}
+                label={t.label}
+                active={activeTab === t.id}
+                onClick={() => selectTab(t.id)}
+                variant="pill"
+              />
+            ))}
+          </nav>
+
+          {content}
+        </div>
+      </div>
     </div>
   );
 }

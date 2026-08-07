@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getVenueAccess, roleLabel } from "@/lib/auth";
@@ -115,42 +114,20 @@ export default async function AdminPage({
   }
 
   return (
-    <main className="mx-auto min-h-dvh max-w-3xl px-4 pb-20 pt-6 sm:px-6">
-      <header className="mb-6 flex items-start justify-between gap-3 animate-fade-up">
-        <div>
-          <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
-            ArenaOps
-          </Link>
-          <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
-            {venue.name}
-          </h1>
-          <p className="mt-0.5 text-xs text-muted">
-            {roleLabel(access.role)}
-            {venue.address ? ` · ${venue.address}` : ""}
-          </p>
-        </div>
-        <form action={doLogout}>
-          <button
-            type="submit"
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
-          >
-            Sair
-          </button>
-        </form>
-      </header>
-
-      <AdminDayBoard
-        slug={slug}
-        date={date}
-        tab={tab}
-        venue={venueDTO}
-        fields={fieldsDTO}
-        bookings={bookingsDTO}
-        weeklySeries={weeklySeriesDTO}
-        blockedMensalistas={blockedMensalistas}
-        canConfigure={canConfigure}
-        canEditMensalistas={canEditMensalistas}
-      />
-    </main>
+    <AdminDayBoard
+      slug={slug}
+      date={date}
+      tab={tab}
+      venue={venueDTO}
+      fields={fieldsDTO}
+      bookings={bookingsDTO}
+      weeklySeries={weeklySeriesDTO}
+      blockedMensalistas={blockedMensalistas}
+      canConfigure={canConfigure}
+      canEditMensalistas={canEditMensalistas}
+      venueName={venue.name}
+      roleLine={`${roleLabel(access.role)}${venue.address ? ` · ${venue.address}` : ""}`}
+      logoutAction={doLogout}
+    />
   );
 }
