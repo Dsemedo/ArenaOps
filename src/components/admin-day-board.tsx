@@ -16,10 +16,10 @@ import type { BlockedMensalista } from "@/lib/weekly";
 
 type TabId = "dia" | "mensalistas" | "config";
 
-const TABS: { id: TabId; label: string; hint?: string }[] = [
-  { id: "dia", label: "Dia", hint: "Agenda do dia" },
-  { id: "mensalistas", label: "Mensalistas", hint: "Séries semanais" },
-  { id: "config", label: "Campos e config", hint: "Arena e campos" },
+const TABS: { id: TabId; label: string; shortLabel: string; hint?: string }[] = [
+  { id: "dia", label: "Dia", shortLabel: "Dia", hint: "Agenda do dia" },
+  { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", hint: "Séries semanais" },
+  { id: "config", label: "Campos e config", shortLabel: "Config", hint: "Arena e campos" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
@@ -42,12 +42,14 @@ function syncTabInUrl(tab: TabId, date: string) {
 
 function NavButton({
   label,
+  shortLabel,
   hint,
   active,
   onClick,
   variant,
 }: {
   label: string;
+  shortLabel?: string;
   hint?: string;
   active: boolean;
   onClick: () => void;
@@ -58,13 +60,14 @@ function NavButton({
       <button
         type="button"
         onClick={onClick}
-        className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+        className={`rounded-full px-3 py-1.5 text-sm font-semibold transition sm:px-4 sm:py-2 ${
           active
             ? "bg-turf text-on-turf"
             : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
         }`}
       >
-        {label}
+        <span className="sm:hidden">{shortLabel || label}</span>
+        <span className="hidden sm:inline">{label}</span>
       </button>
     );
   }
@@ -137,7 +140,7 @@ export function AdminDayBoard({
   const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
 
   const content = (
-    <div className={`space-y-5 transition-opacity ${isDatePending ? "opacity-70" : "opacity-100"}`}>
+    <div className={`space-y-3 transition-opacity sm:space-y-5 ${isDatePending ? "opacity-70" : "opacity-100"}`}>
       {activeTab === "dia" && (
         <DateNav
           slug={slug}
@@ -211,17 +214,14 @@ export function AdminDayBoard({
 
       {/* Main column */}
       <div className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-3xl px-4 pb-20 pt-6 sm:px-6 lg:max-w-4xl lg:pb-10 lg:pt-8">
+        <div className="mx-auto w-full max-w-3xl px-4 pb-20 pt-4 sm:px-6 sm:pt-6 lg:max-w-4xl lg:pb-10 lg:pt-8">
           {/* Mobile header */}
-          <header className="mb-6 flex items-start justify-between gap-3 animate-fade-up lg:hidden">
-            <div>
-              <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
+          <header className="mb-3 flex items-center justify-between gap-3 animate-fade-up lg:hidden">
+            <div className="min-w-0">
+              <Link href="/minhas-arenas" className="font-display text-xs font-bold text-turf">
                 ArenaOps
               </Link>
-              <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
-                {venueName}
-              </h1>
-              <p className="mt-0.5 text-xs text-muted">{roleLine}</p>
+              <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
             </div>
             <form action={logoutAction}>
               <button
@@ -234,11 +234,12 @@ export function AdminDayBoard({
           </header>
 
           {/* Mobile pills */}
-          <nav className="mb-5 flex flex-wrap gap-2 lg:hidden" aria-label="Seções do painel">
+          <nav className="mb-3 flex gap-2 overflow-x-auto pb-0.5 lg:hidden" aria-label="Seções do painel">
             {visibleTabs.map((t) => (
               <NavButton
                 key={t.id}
                 label={t.label}
+                shortLabel={t.shortLabel}
                 active={activeTab === t.id}
                 onClick={() => selectTab(t.id)}
                 variant="pill"

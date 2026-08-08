@@ -11,6 +11,12 @@ export function formatDateLabel(dateISO: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+export function formatCompactDateLabel(dateISO: string): string {
+  const d = parseISO(dateISO);
+  const label = format(d, "EEE, dd/MM", { locale: ptBR });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export function formatShortDate(dateISO: string): string {
   const d = parseISO(dateISO);
   return format(d, "dd/MM", { locale: ptBR });

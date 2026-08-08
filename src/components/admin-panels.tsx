@@ -101,7 +101,7 @@ export function AdminSchedule({
   canEditMensalistas?: boolean;
 }) {
   const [fieldFilter, setFieldFilter] = useState<string>("all");
-  const [bookedOnly, setBookedOnly] = useState(false);
+  const [bookedOnly, setBookedOnly] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [prefill, setPrefill] = useState<{
     fieldId?: string;
@@ -109,6 +109,7 @@ export function AdminSchedule({
     endMinute?: number;
   }>({});
   const [selected, setSelected] = useState<BookingDTO | null>(null);
+  const [blockedOpen, setBlockedOpen] = useState(false);
 
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const confirmed = bookings.filter((b) => b.status === "confirmed");
@@ -123,35 +124,43 @@ export function AdminSchedule({
   }
 
   return (
-    <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-bold text-ink">Dia</h2>
-        <div className="flex shrink-0 items-center gap-2">
+    <div className="space-y-3 animate-fade-up sm:space-y-4" style={{ animationDelay: "60ms" }}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="hidden font-display text-xl font-bold text-ink sm:block">Dia</h2>
+        <div className="flex w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
           <Button
             type="button"
             variant="secondary"
             onClick={() => setBookedOnly((v) => !v)}
             aria-pressed={bookedOnly}
+            className="flex-1 sm:flex-none"
           >
             {bookedOnly ? "Ver livres" : "Só marcados"}
           </Button>
-          <Button type="button" onClick={() => openMarcar()} variant="lime">
+          <Button type="button" onClick={() => openMarcar()} variant="lime" className="flex-1 sm:flex-none">
             + Marcar
           </Button>
         </div>
       </div>
 
       {blockedMensalistas.length > 0 && (
-        <div
-          className="rounded-2xl border border-danger/25 bg-danger/5 px-4 py-3"
-          role="status"
-        >
-          <p className="text-sm font-semibold text-danger">
-            {blockedMensalistas.length === 1
-              ? "1 mensalista não entrou hoje"
-              : `${blockedMensalistas.length} mensalistas não entraram hoje`}
-          </p>
-          <ul className="mt-2 space-y-1.5">
+        <div className="rounded-2xl border border-danger/25 bg-danger/5 px-3 py-2.5 sm:px-4 sm:py-3" role="status">
+          <button
+            type="button"
+            onClick={() => setBlockedOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left sm:pointer-events-none"
+            aria-expanded={blockedOpen}
+          >
+            <p className="text-sm font-semibold text-danger">
+              {blockedMensalistas.length === 1
+                ? "1 mensalista não entrou hoje"
+                : `${blockedMensalistas.length} mensalistas não entraram hoje`}
+            </p>
+            <span className="text-xs font-semibold text-danger sm:hidden" aria-hidden>
+              {blockedOpen ? "−" : "+"}
+            </span>
+          </button>
+          <ul className={`mt-2 space-y-1.5 ${blockedOpen ? "block" : "hidden sm:block"}`}>
             {blockedMensalistas.map((b) => (
               <li key={b.seriesId} className="text-sm text-ink">
                 <span className="font-medium">{b.responsibleName}</span>
@@ -173,22 +182,24 @@ export function AdminSchedule({
         </p>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <FilterPill active={fieldFilter === "all"} onClick={() => setFieldFilter("all")}>
-          Todos
-        </FilterPill>
-        {activeFields.map((f) => (
-          <FilterPill
-            key={f.id}
-            active={fieldFilter === f.id}
-            onClick={() => setFieldFilter(f.id)}
-          >
-            {f.name}
+      {activeFields.length > 1 && (
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+          <FilterPill active={fieldFilter === "all"} onClick={() => setFieldFilter("all")}>
+            Todos
           </FilterPill>
-        ))}
-      </div>
+          {activeFields.map((f) => (
+            <FilterPill
+              key={f.id}
+              active={fieldFilter === f.id}
+              onClick={() => setFieldFilter(f.id)}
+            >
+              {f.name}
+            </FilterPill>
+          ))}
+        </div>
+      )}
 
-      <div className="space-y-4">
+      <div className="space-y-3 sm:space-y-4">
         {visibleFields.map((field) => {
           const fieldBookings = confirmed
             .filter((b) => b.fieldId === field.id)
@@ -200,18 +211,22 @@ export function AdminSchedule({
               key={field.id}
               className="overflow-hidden rounded-2xl border border-line bg-white/60"
             >
-              <header className="flex items-center gap-2 border-b border-line bg-white/80 px-4 py-3">
-                <span className="h-2.5 w-2.5 rounded-full bg-lime" aria-hidden />
-                <h3 className="font-display text-base font-bold text-ink">{field.name}</h3>
+              <header className="flex items-center gap-2 border-b border-line bg-white/80 px-3 py-2.5 sm:px-4 sm:py-3">
+                <span className="h-2 w-2 rounded-full bg-lime sm:h-2.5 sm:w-2.5" aria-hidden />
+                <h3 className="font-display text-sm font-bold text-ink sm:text-base">{field.name}</h3>
                 <span className="ml-auto text-xs font-medium text-muted">
-                  {fieldBookings.length} {fieldBookings.length === 1 ? "marcação" : "marcações"}
+                  {fieldBookings.length}
+                  <span className="hidden sm:inline">
+                    {" "}
+                    {fieldBookings.length === 1 ? "marcação" : "marcações"}
+                  </span>
                 </span>
               </header>
 
-              <div className="space-y-2 p-3">
+              <div className="space-y-1.5 p-2 sm:space-y-2 sm:p-3">
                 {fieldBookings.length === 0 ? (
                   bookedOnly ? (
-                    <p className="px-1 py-3 text-sm text-muted">Livre o dia todo.</p>
+                    <p className="px-1 py-2 text-sm text-muted sm:py-3">Livre o dia todo.</p>
                   ) : (
                     <button
                       type="button"
@@ -225,7 +240,7 @@ export function AdminSchedule({
                           ),
                         })
                       }
-                      className="w-full rounded-xl border border-dashed border-turf/30 bg-lime-soft/30 px-3 py-4 text-left text-sm text-muted hover:bg-lime-soft/60"
+                      className="w-full rounded-xl border border-dashed border-turf/30 bg-lime-soft/30 px-3 py-3 text-left text-sm text-muted hover:bg-lime-soft/60 sm:py-4"
                     >
                       Livre · {minuteToTime(openM)}–{minuteToTime(closeM)} — tocar para marcar
                     </button>
@@ -291,7 +306,7 @@ function FilterPill({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${
+      className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${
         active
           ? "border-turf bg-turf text-on-turf"
           : "border-line bg-white text-muted hover:bg-lime-soft/50"
@@ -325,7 +340,7 @@ function Timeline({
   ].sort((a, b) => a.start - b.start);
 
   return (
-    <ul className="space-y-2">
+    <ul className="space-y-1.5 sm:space-y-2">
       {items.map((item) => {
         if (item.kind === "gap") {
           return (
@@ -333,7 +348,7 @@ function Timeline({
               <button
                 type="button"
                 onClick={() => onGapClick(item.gap)}
-                className="w-full rounded-xl border border-dashed border-line bg-sand/80 px-3 py-2.5 text-left text-xs text-muted hover:border-turf/40 hover:bg-lime-soft/40"
+                className="w-full rounded-xl border border-dashed border-line bg-sand/80 px-3 py-2 text-left text-xs text-muted hover:border-turf/40 hover:bg-lime-soft/40"
               >
                 Livre ·{" "}
                 <span className="tabular-nums font-medium">
@@ -349,23 +364,30 @@ function Timeline({
             <button
               type="button"
               onClick={() => onBookingClick(b)}
-              className="flex w-full items-start gap-3 rounded-xl border border-turf/15 bg-white px-3 py-3 text-left shadow-sm transition hover:border-turf/40"
+              className="flex w-full items-center gap-3 rounded-xl border border-turf/15 bg-white px-3 py-2.5 text-left transition hover:border-turf/40 sm:items-start sm:py-3 sm:shadow-sm"
             >
-              <span className="w-[5.5rem] shrink-0 font-sans text-sm font-bold tabular-nums text-turf">
-                {minuteToTime(b.startMinute)}
-                <span className="block text-xs font-medium text-muted">
-                  {minuteToTime(b.endMinute)}
+              <span className="shrink-0 font-sans text-sm font-bold tabular-nums text-turf">
+                <span className="sm:hidden">
+                  {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
+                </span>
+                <span className="hidden w-[5.5rem] sm:block">
+                  {minuteToTime(b.startMinute)}
+                  <span className="block text-xs font-medium text-muted">
+                    {minuteToTime(b.endMinute)}
+                  </span>
                 </span>
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2">
+                <span className="flex flex-wrap items-center gap-1.5">
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                 </span>
-                <span className="mt-0.5 block text-xs text-muted">{b.customerPhone}</span>
-                <span className="mt-1 block truncate text-xs text-muted/80">
-                  {b.notes?.trim() ? b.notes : "Sem observações"}
-                </span>
+                {(b.customerPhone || b.notes?.trim()) && (
+                  <span className="mt-0.5 hidden text-xs text-muted sm:block">
+                    {b.customerPhone}
+                    {b.notes?.trim() ? ` · ${b.notes}` : ""}
+                  </span>
+                )}
               </span>
             </button>
           </li>

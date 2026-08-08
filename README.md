@@ -18,21 +18,18 @@ pnpm db:setup
 pnpm dev
 ```
 
-## Demo
-
-- Admin do sistema: **admin@arenaops.app** / `admin123` → `/sistema`
-- Dono Bora Bola: **dono@borabola.com** / `admin123` → `/a/bora-bola/admin`
-- Gerente: **gerente@borabola.com** / `admin123` (sem Campos e config)
-- Login: `/entrar`
+Login em `/entrar`.
 
 ## Scripts
 
 - `pnpm db:push` — sync schema
-- `pnpm db:seed` — seed Bora Bola
+- `pnpm db:seed` — seed de dados locais
 - `pnpm db:setup` — push + seed
 - `pnpm build` / `pnpm start`
 
 ## Produção (Vercel)
+
+App: **https://arenaops-dsemedos-projects.vercel.app**
 
 Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`.  
 Não defina `COOKIE_INSECURE` em produção (HTTPS).

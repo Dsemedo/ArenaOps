@@ -15,7 +15,7 @@ import {
   startOfWeek,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { addDaysISO, formatDateLabel, formatShortDate, todayISO } from "@/lib/time";
+import { addDaysISO, formatCompactDateLabel, formatDateLabel, formatShortDate, todayISO } from "@/lib/time";
 
 const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
 
@@ -72,44 +72,55 @@ export function DateNav({
     };
   }, [open]);
 
+  const isToday = date === today;
+
   return (
     <div
       ref={rootRef}
-      className="relative z-20 flex items-center justify-between gap-1 rounded-2xl border border-line bg-white/70 px-1.5 py-2.5 sm:gap-3 sm:px-3 animate-fade-up"
+      className="relative z-20 flex items-stretch justify-between gap-1 overflow-visible rounded-2xl border border-line bg-white/70 px-1 py-2 sm:gap-3 sm:px-3 sm:py-2.5 animate-fade-up"
     >
       <button
         type="button"
         onClick={() => navigate(prev)}
-        className="shrink-0 rounded-xl px-2 py-2 text-sm font-semibold text-turf hover:bg-lime-soft/70 sm:px-3"
+        className="shrink-0 self-center rounded-xl px-2.5 py-2 text-sm font-semibold text-turf hover:bg-lime-soft/70 sm:px-3"
         aria-label="Dia anterior"
       >
         <span className="sm:hidden">←</span>
         <span className="hidden sm:inline">← {formatShortDate(prev)}</span>
       </button>
 
-      <div className="relative min-w-0 flex-1 px-1 text-center">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
+      <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center px-1 text-center">
+        <div
+          role="button"
+          tabIndex={0}
           aria-expanded={open}
-          className="mx-auto w-full max-w-full rounded-xl px-1 py-1 transition hover:bg-lime-soft/60 active:scale-[0.99] sm:px-2"
+          aria-label="Escolher data"
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setOpen((v) => !v);
+            }
+          }}
+          className="w-full cursor-pointer rounded-xl px-1 py-1.5 transition hover:bg-lime-soft/60 active:scale-[0.99] sm:px-2"
         >
-          <p className="font-display text-base font-bold leading-snug text-ink sm:text-lg">
-            {formatDateLabel(date)}
-          </p>
-          <p className="text-[11px] font-medium text-muted">Toque para escolher a data</p>
-        </button>
+          <span
+            className="text-sm font-bold text-ink sm:text-lg"
+            style={{ display: "block", lineHeight: 1.4, paddingBottom: "0.15em" }}
+          >
+            <span className="sm:hidden">{formatCompactDateLabel(date)}</span>
+            <span className="hidden sm:inline">{formatDateLabel(date)}</span>
+          </span>
+        </div>
 
-        {date !== today && !open && (
-          <div>
-            <button
-              type="button"
-              onClick={() => navigate(today)}
-              className="mt-0.5 inline-block text-[11px] font-semibold text-turf hover:underline"
-            >
-              Ir para hoje
-            </button>
-          </div>
+        {!isToday && !open && (
+          <button
+            type="button"
+            onClick={() => navigate(today)}
+            className="mb-0.5 text-[11px] font-semibold text-turf hover:underline"
+          >
+            Ir para hoje
+          </button>
         )}
 
         {open && (
@@ -125,7 +136,7 @@ export function DateNav({
       <button
         type="button"
         onClick={() => navigate(next)}
-        className="shrink-0 rounded-xl px-2 py-2 text-sm font-semibold text-turf hover:bg-lime-soft/70 sm:px-3"
+        className="shrink-0 self-center rounded-xl px-2.5 py-2 text-sm font-semibold text-turf hover:bg-lime-soft/70 sm:px-3"
         aria-label="Próximo dia"
       >
         <span className="sm:hidden">→</span>

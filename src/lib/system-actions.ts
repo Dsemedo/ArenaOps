@@ -111,7 +111,8 @@ export async function systemCreateVenueAction(formData: FormData) {
   });
 
   revalidatePath("/sistema");
-  return { ok: true as const, slug: venue.slug };
+  revalidatePath(`/sistema/arenas/${venue.id}`);
+  return { ok: true as const, id: venue.id, slug: venue.slug };
 }
 
 export async function systemUpdateVenueAction(venueId: string, formData: FormData) {
@@ -222,6 +223,7 @@ export async function systemUpdateMemberRoleAction(memberId: string, role: strin
   });
 
   revalidatePath(`/sistema/arenas/${member.venueId}`);
+  revalidatePath("/sistema");
   return { ok: true as const };
 }
 
