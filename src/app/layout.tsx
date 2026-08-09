@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope, Syne } from "next/font/google";
+import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
 const syne = Syne({
@@ -18,12 +19,29 @@ export const metadata: Metadata = {
   title: "ArenaOps — Operação da arena em um só painel",
   description:
     "Painel para dono e equipe: horários, campos e mensalistas. Sem reserva pública.",
+  applicationName: "ArenaOps",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "ArenaOps",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1b4d36",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR">
       <body className={`${syne.variable} ${manrope.variable} field-atmosphere antialiased`}>
+        <PwaRegister />
         {children}
       </body>
     </html>

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Brand, Button, Input, Notice } from "@/components/ui";
+import { PwaInstallHint } from "@/components/pwa-install-hint";
 
 export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
   const search = useSearchParams();
@@ -42,6 +43,9 @@ export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
         <p className="mt-4 text-sm text-muted">
           Ainda não tem acesso? Fale com quem administra o ArenaOps para vincular sua conta.
         </p>
+        <div className="mt-3">
+          <PwaInstallHint />
+        </div>
       </div>
     </main>
   );
