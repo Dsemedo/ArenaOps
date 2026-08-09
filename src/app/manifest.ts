@@ -15,19 +15,19 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["business", "productivity"],
     icons: [
       {
-        src: "/icons/icon-192",
+        src: "/icons/icon-192?v=2",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512",
+        src: "/icons/icon-512?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512",
+        src: "/icons/icon-maskable?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
