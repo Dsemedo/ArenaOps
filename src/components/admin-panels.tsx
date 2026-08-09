@@ -1104,8 +1104,10 @@ export function AdminMensalistasPanel({
       <div>
         <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
         <p className="text-sm text-muted">
-          Séries ativas que repetem toda semana. Novos mensalistas nascem ao marcar com a opção
-          marcada.
+          Séries ativas que repetem toda semana.
+          {canEdit
+            ? " Novos mensalistas nascem ao marcar com a opção marcada."
+            : " Somente o dono pode criar, editar ou encerrar mensalistas."}
         </p>
       </div>
 
@@ -1117,7 +1119,9 @@ export function AdminMensalistasPanel({
 
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
-          Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”.
+          {canEdit
+            ? "Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”."
+            : "Nenhum mensalista ativo."}
         </p>
       ) : (
         <ul className="space-y-3">

@@ -105,8 +105,7 @@ export default async function AdminPage({
   }));
 
   const canConfigure = access.role === "owner";
-  // Dono e gerente gerem mensalistas; só config fica restrita ao dono.
-  const canEditMensalistas = true;
+  const canEditMensalistas = access.role === "owner";
 
   async function doLogout() {
     "use server";

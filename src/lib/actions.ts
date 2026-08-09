@@ -128,6 +128,9 @@ export async function createBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
+  if (data.mensalista) {
+    await assertVenue(slug, "owner");
+  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -228,6 +231,9 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
+  if (data.scope === "future") {
+    await assertVenue(slug, "owner");
+  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -326,7 +332,7 @@ export async function cancelBookingAction(
   bookingId: string,
   mode: "this" | "future",
 ) {
-  await assertVenue(slug, "manager");
+  await assertVenue(slug, mode === "future" ? "owner" : "manager");
 
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
@@ -365,7 +371,7 @@ export async function cancelBookingAction(
 
 /** Encerra a série do mensalista a partir de hoje (não cria mais marcações). */
 export async function endWeeklySeriesAction(slug: string, seriesId: string) {
-  await assertVenue(slug, "manager");
+  await assertVenue(slug, "owner");
 
   const series = await prisma.weeklySeries.findUnique({
     where: { id: seriesId },
@@ -401,7 +407,7 @@ export async function endWeeklySeriesAction(slug: string, seriesId: string) {
 
 /** Atualiza a série do mensalista e as marcações futuras confirmadas. */
 export async function updateWeeklySeriesAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "manager");
+  await assertVenue(slug, "owner");
 
   const parsed = updateWeeklySeriesSchema.safeParse({
     seriesId: formData.get("seriesId"),
