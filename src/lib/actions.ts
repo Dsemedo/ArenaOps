@@ -9,6 +9,7 @@ import {
   fieldSchema,
   slugify,
   updateBookingSchema,
+  updateWeeklySeriesSchema,
   venueSettingsSchema,
 } from "./validators";
 import { createBookingAtomic, updateBookingAtomic } from "./bookings";
@@ -127,9 +128,6 @@ export async function createBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
-  if (data.mensalista) {
-    await assertVenue(slug, "owner");
-  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -230,9 +228,6 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
-  if (data.scope === "future") {
-    await assertVenue(slug, "owner");
-  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -331,7 +326,7 @@ export async function cancelBookingAction(
   bookingId: string,
   mode: "this" | "future",
 ) {
-  await assertVenue(slug, mode === "future" ? "owner" : "manager");
+  await assertVenue(slug, "manager");
 
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
@@ -370,7 +365,7 @@ export async function cancelBookingAction(
 
 /** Encerra a série do mensalista a partir de hoje (não cria mais marcações). */
 export async function endWeeklySeriesAction(slug: string, seriesId: string) {
-  await assertVenue(slug, "owner");
+  await assertVenue(slug, "manager");
 
   const series = await prisma.weeklySeries.findUnique({
     where: { id: seriesId },
@@ -399,6 +394,120 @@ export async function endWeeklySeriesAction(slug: string, seriesId: string) {
     },
     data: { status: "cancelled" },
   });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Atualiza a série do mensalista e as marcações futuras confirmadas. */
+export async function updateWeeklySeriesAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "manager");
+
+  const parsed = updateWeeklySeriesSchema.safeParse({
+    seriesId: formData.get("seriesId"),
+    fieldId: formData.get("fieldId"),
+    weekday: formData.get("weekday"),
+    startMinute: formData.get("startMinute"),
+    endMinute: formData.get("endMinute"),
+    responsibleName: formData.get("responsibleName"),
+    customerPhone: formData.get("customerPhone"),
+    notes: formData.get("notes") || undefined,
+    paymentMethod: formData.get("paymentMethod") || "unpaid",
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.endMinute <= data.startMinute) {
+    return { ok: false as const, error: "Fim deve ser depois do início" };
+  }
+
+  const series = await prisma.weeklySeries.findUnique({
+    where: { id: data.seriesId },
+    include: { field: true },
+  });
+  if (!series || !series.active) {
+    return { ok: false as const, error: "Mensalista não encontrado" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { id: series.field.venueId },
+    include: { fields: true },
+  });
+  if (!venue || venue.slug !== slug) {
+    return { ok: false as const, error: "Não autorizado" };
+  }
+
+  const field = venue.fields.find((f) => f.id === data.fieldId);
+  if (!field) return { ok: false as const, error: "Campo inválido" };
+
+  const openM = venue.openHour * 60;
+  const closeM = venue.closeHour * 60;
+  if (data.startMinute < openM || data.endMinute > closeM) {
+    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  }
+
+  const { todayISO } = await import("./time");
+  const today = todayISO();
+  const weekdayChanged = data.weekday !== series.weekday;
+
+  try {
+    await prisma.weeklySeries.update({
+      where: { id: data.seriesId },
+      data: {
+        fieldId: data.fieldId,
+        weekday: data.weekday,
+        startMinute: data.startMinute,
+        endMinute: data.endMinute,
+        responsibleName: data.responsibleName,
+        customerPhone: data.customerPhone,
+        notes: data.notes || null,
+        paymentMethod: data.paymentMethod,
+      },
+    });
+
+    if (weekdayChanged) {
+      await prisma.booking.updateMany({
+        where: {
+          seriesId: data.seriesId,
+          date: { gte: today },
+          status: "confirmed",
+        },
+        data: { status: "cancelled" },
+      });
+    } else {
+      const future = await prisma.booking.findMany({
+        where: {
+          seriesId: data.seriesId,
+          date: { gte: today },
+          status: "confirmed",
+        },
+      });
+
+      for (const fb of future) {
+        await updateBookingAtomic({
+          bookingId: fb.id,
+          fieldId: data.fieldId,
+          date: fb.date,
+          startMinute: data.startMinute,
+          endMinute: data.endMinute,
+          customerName: series.customerName,
+          responsibleName: data.responsibleName,
+          customerPhone: data.customerPhone,
+          notes: data.notes,
+          paymentMethod: data.paymentMethod,
+        });
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg === "CONFLICT") {
+      return { ok: false as const, error: "Horário já ocupado neste campo" };
+    }
+    return { ok: false as const, error: msg || "Erro ao atualizar" };
+  }
 
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };

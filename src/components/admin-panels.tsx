@@ -1,8 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
-import { minuteToTime, generateTimeOptions, computeFreeGaps, weekdayName } from "@/lib/time";
+import {
+  minuteToTime,
+  timeToMinute,
+  generateTimeOptions,
+  computeFreeGaps,
+  weekdayName,
+} from "@/lib/time";
 import {
   addFieldAction,
   cancelBookingAction,
@@ -13,6 +19,7 @@ import {
   toggleFieldActiveAction,
   updateBookingAction,
   updateVenueSettingsAction,
+  updateWeeklySeriesAction,
 } from "@/lib/actions";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import type { BlockedMensalista } from "@/lib/weekly";
@@ -1011,18 +1018,43 @@ export function AdminSettings({
   );
 }
 
+const WEEKDAYS = [
+  { value: 0, label: "Domingo" },
+  { value: 1, label: "Segunda" },
+  { value: 2, label: "Terça" },
+  { value: 3, label: "Quarta" },
+  { value: 4, label: "Quinta" },
+  { value: 5, label: "Sexta" },
+  { value: 6, label: "Sábado" },
+];
+
 export function AdminMensalistasPanel({
   series,
   slug,
+  fields,
+  venue,
   canEdit = true,
 }: {
   series: WeeklySeriesDTO[];
   slug: string;
+  fields: FieldDTO[];
+  venue: VenueDTO;
   canEdit?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const activeFields = useMemo(
+    () => fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder),
+    [fields],
+  );
+
+  const times = useMemo(
+    () => generateTimeOptions(venue.openHour, venue.closeHour, 15),
+    [venue.openHour, venue.closeHour],
+  );
 
   const sorted = useMemo(
     () =>
@@ -1033,6 +1065,7 @@ export function AdminMensalistasPanel({
   );
 
   const confirming = sorted.find((s) => s.id === confirmId) || null;
+  const editing = sorted.find((s) => s.id === editingId) || null;
 
   function endSeries(seriesId: string) {
     setError(null);
@@ -1046,15 +1079,33 @@ export function AdminMensalistasPanel({
     });
   }
 
+  function saveSeries(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editing) return;
+    const fd = new FormData(e.currentTarget);
+    fd.set("seriesId", editing.id);
+    fd.set("startMinute", String(timeToMinute(String(fd.get("startTime") || "00:00"))));
+    fd.set("endMinute", String(timeToMinute(String(fd.get("endTime") || "00:00"))));
+    fd.delete("startTime");
+    fd.delete("endTime");
+    setError(null);
+    startTransition(async () => {
+      const result = await updateWeeklySeriesAction(slug, fd);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setEditingId(null);
+    });
+  }
+
   return (
     <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
       <div>
         <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
         <p className="text-sm text-muted">
-          Séries ativas que repetem toda semana.
-          {canEdit
-            ? " Novos mensalistas nascem ao marcar com a opção marcada."
-            : " Somente o dono pode criar ou encerrar mensalistas."}
+          Séries ativas que repetem toda semana. Novos mensalistas nascem ao marcar com a opção
+          marcada.
         </p>
       </div>
 
@@ -1066,9 +1117,7 @@ export function AdminMensalistasPanel({
 
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
-          {canEdit
-            ? "Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”."
-            : "Nenhum mensalista ativo."}
+          Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”.
         </p>
       ) : (
         <ul className="space-y-3">
@@ -1090,7 +1139,18 @@ export function AdminMensalistasPanel({
                 {s.notes?.trim() ? s.notes : "Sem observações"}
               </p>
               {canEdit && (
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={pending}
+                    onClick={() => {
+                      setError(null);
+                      setEditingId(s.id);
+                    }}
+                  >
+                    Editar…
+                  </Button>
                   <Button
                     type="button"
                     variant="secondary"
@@ -1104,6 +1164,100 @@ export function AdminMensalistasPanel({
             </li>
           ))}
         </ul>
+      )}
+
+      {canEdit && editing && (
+        <Sheet onClose={() => !pending && setEditingId(null)} title="Editar mensalista">
+          <form onSubmit={saveSeries} className="space-y-2.5">
+            <Input
+              label="Responsável"
+              name="responsibleName"
+              required
+              defaultValue={editing.responsibleName}
+            />
+            <Input
+              label="Telefone"
+              name="customerPhone"
+              required
+              defaultValue={editing.customerPhone}
+              inputMode="tel"
+            />
+            <Select label="Campo" name="fieldId" defaultValue={editing.fieldId} required>
+              {activeFields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </Select>
+            <Select label="Dia da semana" name="weekday" defaultValue={String(editing.weekday)} required>
+              {WEEKDAYS.map((d) => (
+                <option key={d.value} value={d.value}>
+                  {d.label}
+                </option>
+              ))}
+            </Select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Select
+                label="Início"
+                name="startTime"
+                defaultValue={minuteToTime(editing.startMinute)}
+                required
+              >
+                {times.slice(0, -1).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Fim"
+                name="endTime"
+                defaultValue={minuteToTime(editing.endMinute)}
+                required
+              >
+                {times.slice(1).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <Select
+              label="Forma de pagamento"
+              name="paymentMethod"
+              defaultValue={editing.paymentMethod || "unpaid"}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+            <Textarea
+              label="Observações (opcional)"
+              name="notes"
+              defaultValue={editing.notes ?? undefined}
+            />
+            <p className="text-xs text-muted">
+              A alteração vale para as marcações futuras desta série. Se mudar o dia da semana, as
+              próximas datas são recriadas no novo dia.
+            </p>
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                disabled={pending}
+                onClick={() => setEditingId(null)}
+              >
+                Voltar
+              </Button>
+              <Button type="submit" className="flex-1" disabled={pending}>
+                {pending ? "Salvando…" : "Salvar"}
+              </Button>
+            </div>
+          </form>
+        </Sheet>
       )}
 
       {canEdit && confirming && (

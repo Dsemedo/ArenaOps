@@ -46,6 +46,18 @@ export const updateBookingSchema = bookingSchema
     scope: z.enum(["this", "future"]).default("this"),
   });
 
+export const updateWeeklySeriesSchema = z.object({
+  seriesId: z.string().min(1),
+  fieldId: z.string().min(1),
+  weekday: z.coerce.number().int().min(0).max(6),
+  startMinute: z.coerce.number().int().min(0).max(24 * 60),
+  endMinute: z.coerce.number().int().min(0).max(24 * 60),
+  responsibleName: z.string().min(2, "Responsável obrigatório"),
+  customerPhone: z.string().min(8, "Telefone obrigatório"),
+  notes: z.string().optional(),
+  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
+});
+
 export const venueSettingsSchema = z.object({
   name: z.string().min(2).max(80),
   phone: z.string().optional(),

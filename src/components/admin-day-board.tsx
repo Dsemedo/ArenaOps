@@ -165,6 +165,8 @@ export function AdminDayBoard({
         <AdminMensalistasPanel
           series={weeklySeries}
           slug={slug}
+          fields={fields}
+          venue={venue}
           canEdit={canEditMensalistas}
         />
       )}
