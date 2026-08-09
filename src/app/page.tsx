@@ -1,5 +1,12 @@
 import Link from "next/link";
 
+const FOUNDER_WHATSAPP = (process.env.NEXT_PUBLIC_FOUNDER_WHATSAPP || "").replace(/\D/g, "");
+const WHATSAPP_HREF = FOUNDER_WHATSAPP
+  ? `https://wa.me/${FOUNDER_WHATSAPP}?text=${encodeURIComponent(
+      "Olá, tenho interesse em saber mais como funciona o ArenaOps",
+    )}`
+  : null;
+
 export default function HomePage() {
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -43,13 +50,23 @@ export default function HomePage() {
             className="mt-8 flex flex-wrap gap-3 animate-fade-up"
             style={{ animationDelay: "320ms" }}
           >
-            {/* TODO(futuro): abrir WhatsApp do fundador (onboarding assistido). Sem self-serve /criar. */}
-            <span
-              className="cursor-default rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep"
-              title="Em breve — fale conosso para ativar sua arena"
-            >
-              Começar com minha arena
-            </span>
+            {WHATSAPP_HREF ? (
+              <a
+                href={WHATSAPP_HREF}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep hover:brightness-95"
+              >
+                Começar com minha arena
+              </a>
+            ) : (
+              <span
+                className="cursor-default rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep"
+                title="Configure NEXT_PUBLIC_FOUNDER_WHATSAPP"
+              >
+                Começar com minha arena
+              </span>
+            )}
             <Link
               href="/entrar"
               className="rounded-xl border border-line bg-white/70 px-5 py-3 text-sm font-semibold text-ink hover:bg-white"

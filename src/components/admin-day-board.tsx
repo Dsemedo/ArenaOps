@@ -17,9 +17,9 @@ import type { BlockedMensalista } from "@/lib/weekly";
 type TabId = "dia" | "mensalistas" | "config";
 
 const TABS: { id: TabId; label: string; shortLabel: string; hint?: string }[] = [
-  { id: "dia", label: "Dia", shortLabel: "Dia", hint: "Agenda do dia" },
+  { id: "dia", label: "Agenda", shortLabel: "Agenda", hint: "Horários e marcações" },
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", hint: "Séries semanais" },
-  { id: "config", label: "Campos e config", shortLabel: "Config", hint: "Arena e campos" },
+  { id: "config", label: "Configurações", shortLabel: "Configurações", hint: "Arena e campos" },
 ];
 
 function normalizeTab(tab: string | null): TabId {

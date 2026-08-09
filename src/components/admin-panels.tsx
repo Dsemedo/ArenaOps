@@ -81,7 +81,7 @@ export type WeeklySeriesDTO = {
   endDate: string | null;
 };
 
-/* ───────── Dia (única vista operacional) ───────── */
+/* ───────── Agenda (única vista operacional) ───────── */
 
 export function AdminSchedule({
   fields,
@@ -126,7 +126,7 @@ export function AdminSchedule({
   return (
     <div className="space-y-3 animate-fade-up sm:space-y-4" style={{ animationDelay: "60ms" }}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="hidden font-display text-xl font-bold text-ink sm:block">Dia</h2>
+        <h2 className="hidden font-display text-xl font-bold text-ink sm:block">Agenda</h2>
         <div className="flex w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
           <Button
             type="button"
@@ -1067,7 +1067,7 @@ export function AdminMensalistasPanel({
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
           {canEdit
-            ? "Nenhum mensalista ativo. Na aba Dia, marque um horário e ative “Mensalista”."
+            ? "Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”."
             : "Nenhum mensalista ativo."}
         </p>
       ) : (
