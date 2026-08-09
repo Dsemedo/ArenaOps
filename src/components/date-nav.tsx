@@ -77,7 +77,7 @@ export function DateNav({
   return (
     <div
       ref={rootRef}
-      className="relative z-20 flex items-stretch justify-between gap-1 overflow-visible rounded-2xl border border-line bg-white/70 px-1 py-2 sm:gap-3 sm:px-3 sm:py-2.5 animate-fade-up"
+      className="relative flex items-stretch justify-between gap-1 overflow-visible rounded-2xl border border-line bg-white/70 px-1 py-2 sm:gap-3 sm:px-3 sm:py-2.5 animate-fade-up"
     >
       <button
         type="button"
@@ -172,7 +172,7 @@ function DatePickerPopover({
     <div
       role="dialog"
       aria-label="Escolher data"
-      className="absolute left-1/2 top-full z-30 mt-2 w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
+      className="absolute left-1/2 top-full z-40 mt-2 w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
     >
       <div className="mb-2 flex items-center justify-between gap-1">
         <button
