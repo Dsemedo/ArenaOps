@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   addMonths,
   eachDayOfInterval,
@@ -33,6 +34,8 @@ export function DateNav({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const prev = addDaysISO(date, -1);
   const next = addDaysISO(date, 1);
   const today = todayISO();
@@ -59,7 +62,10 @@ export function DateNav({
   useEffect(() => {
     if (!open) return;
     function onPointerDown(e: PointerEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
@@ -91,6 +97,7 @@ export function DateNav({
 
       <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center px-1 text-center">
         <div
+          ref={triggerRef}
           role="button"
           tabIndex={0}
           aria-expanded={open}
@@ -125,6 +132,8 @@ export function DateNav({
 
         {open && (
           <DatePickerPopover
+            popoverRef={popoverRef}
+            anchorRef={triggerRef}
             selected={date}
             today={today}
             onSelect={goTo}
@@ -147,11 +156,15 @@ export function DateNav({
 }
 
 function DatePickerPopover({
+  popoverRef,
+  anchorRef,
   selected,
   today,
   onSelect,
   onClose,
 }: {
+  popoverRef: React.RefObject<HTMLDivElement | null>;
+  anchorRef: React.RefObject<HTMLDivElement | null>;
   selected: string;
   today: string;
   onSelect: (dateISO: string) => void;
@@ -159,6 +172,8 @@ function DatePickerPopover({
 }) {
   const selectedDate = parseISO(selected);
   const [month, setMonth] = useState(() => startOfMonth(selectedDate));
+  const [mounted, setMounted] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
 
   const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(month), { weekStartsOn: 0 });
@@ -168,11 +183,32 @@ function DatePickerPopover({
 
   const monthLabel = format(month, "MMM yyyy", { locale: ptBR });
 
-  return (
+  useEffect(() => {
+    setMounted(true);
+    function updatePosition() {
+      const el = anchorRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setPos({ top: r.bottom + 8, left: r.left + r.width / 2 });
+    }
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [anchorRef]);
+
+  if (!mounted) return null;
+
+  return createPortal(
     <div
+      ref={popoverRef}
       role="dialog"
       aria-label="Escolher data"
-      className="absolute left-1/2 top-full z-40 mt-2 w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
+      style={{ top: pos.top, left: pos.left }}
+      className="fixed z-[90] w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
     >
       <div className="mb-2 flex items-center justify-between gap-1">
         <button
@@ -245,6 +281,7 @@ function DatePickerPopover({
           Fechar
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
