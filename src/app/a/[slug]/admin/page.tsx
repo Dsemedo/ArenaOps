@@ -125,8 +125,11 @@ export default async function AdminPage({
       blockedMensalistas={blockedMensalistas}
       canConfigure={canConfigure}
       canEditMensalistas={canEditMensalistas}
+      isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
-      roleLine={`${roleLabel(access.role)}${venue.address ? ` · ${venue.address}` : ""}`}
+      roleLine={`${
+        access.isSystemAdmin ? "Admin do sistema" : roleLabel(access.role)
+      }${venue.address ? ` · ${venue.address}` : ""}`}
       logoutAction={doLogout}
     />
   );

@@ -304,6 +304,7 @@ export function AdminSchedule({
                   <Timeline
                     bookings={fieldBookings}
                     gaps={bookedOnly ? [] : gaps}
+                    venueName={venue.name}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -375,11 +376,13 @@ function FilterPill({
 function Timeline({
   bookings,
   gaps,
+  venueName,
   onBookingClick,
   onGapClick,
 }: {
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
+  venueName: string;
   onBookingClick: (b: BookingDTO) => void;
   onGapClick: (g: { startMinute: number; endMinute: number }) => void;
 }) {
@@ -414,7 +417,7 @@ function Timeline({
           );
         }
         const b = item.booking;
-        const waMessage = `Olá ${b.responsibleName}! Aqui é da arena — sobre seu horário ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}.`;
+        const waMessage = `Olá ${b.responsibleName}! Aqui é da Arena ${venueName} — sobre seu horário ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}.`;
         return (
           <li key={b.id} className="flex gap-1.5">
             <button
@@ -808,7 +811,7 @@ function BookingDetailSheet({
         <WhatsAppLink
           phone={booking.customerPhone}
           label={booking.responsibleName}
-          message={`Olá ${booking.responsibleName}! Aqui é da arena — sobre seu horário ${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}.`}
+          message={`Olá ${booking.responsibleName}! Aqui é da Arena ${venue.name} — sobre seu horário ${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}.`}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
         />
 

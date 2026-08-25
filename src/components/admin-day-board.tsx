@@ -104,6 +104,7 @@ export function AdminDayBoard({
   blockedMensalistas,
   canConfigure = false,
   canEditMensalistas = false,
+  isSystemAdmin = false,
   venueName,
   roleLine,
   logoutAction,
@@ -118,10 +119,12 @@ export function AdminDayBoard({
   blockedMensalistas: BlockedMensalista[];
   canConfigure?: boolean;
   canEditMensalistas?: boolean;
+  isSystemAdmin?: boolean;
   venueName: string;
   roleLine: string;
   logoutAction: () => Promise<void>;
 }) {
+  const homeHref = isSystemAdmin ? "/sistema" : "/minhas-arenas";
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const normalized = normalizeTab(tab);
     if (normalized === "config" && !canConfigure) return "dia";
@@ -182,7 +185,7 @@ export function AdminDayBoard({
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-white/70 px-3 py-5 lg:flex xl:w-64">
         <div className="px-2">
-          <Link href="/minhas-arenas" className="font-display text-sm font-bold text-turf">
+          <Link href={homeHref} className="font-display text-sm font-bold text-turf">
             ArenaOps
           </Link>
           <h1 className="mt-2 font-display text-lg font-bold leading-snug text-ink">{venueName}</h1>
@@ -206,6 +209,21 @@ export function AdminDayBoard({
         </nav>
 
         <div className="mt-auto space-y-1 px-1 pt-4">
+          {isSystemAdmin ? (
+            <Link
+              href="/sistema"
+              className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink"
+            >
+              Admin do sistema
+            </Link>
+          ) : (
+            <Link
+              href="/minhas-arenas"
+              className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink"
+            >
+              Minhas arenas
+            </Link>
+          )}
           <ChangePasswordButton variant="sidebar" />
           <form action={logoutAction}>
             <button
@@ -224,10 +242,18 @@ export function AdminDayBoard({
           {/* Mobile header */}
           <header className="mb-3 flex items-center justify-between gap-3 animate-fade-up lg:hidden">
             <div className="min-w-0">
-              <Link href="/minhas-arenas" className="font-display text-xs font-bold text-turf">
+              <Link href={homeHref} className="font-display text-xs font-bold text-turf">
                 ArenaOps
               </Link>
               <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
+              {isSystemAdmin ? (
+                <Link
+                  href="/sistema"
+                  className="mt-0.5 inline-block text-xs font-semibold text-muted hover:text-turf"
+                >
+                  Admin do sistema
+                </Link>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <ChangePasswordButton />
