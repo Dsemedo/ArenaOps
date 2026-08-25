@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "./db";
 import { appBaseUrl, passwordResetEmail, sendEmail } from "./email";
+import { PRODUCTION_APP_URL } from "./site";
 import { forgotPasswordSchema, resetPasswordSchema } from "./validators";
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;

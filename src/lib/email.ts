@@ -1,3 +1,5 @@
+import { PRODUCTION_APP_URL } from "./site";
+
 type SendEmailInput = {
   to: string;
   subject: string;
@@ -6,8 +8,10 @@ type SendEmailInput = {
 };
 
 export function appBaseUrl(): string {
-  const raw = process.env.APP_URL?.trim() || "http://localhost:3000";
-  return raw.replace(/\/+$/, "");
+  const raw = process.env.APP_URL?.trim();
+  if (raw) return raw.replace(/\/+$/, "");
+  if (process.env.NODE_ENV === "production") return PRODUCTION_APP_URL;
+  return "http://localhost:3000";
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<{ ok: true } | { ok: false; error: string }> {

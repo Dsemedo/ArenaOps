@@ -29,7 +29,7 @@ Login em `/entrar`.
 
 ## Produção (Vercel)
 
-App: **https://arenaops-dsemedos-projects.vercel.app**
+App: **https://arenaops-projects.vercel.app**
 
-Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`.  
+Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`, `APP_URL` (ex.: `https://arenaops-projects.vercel.app`), `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_FOUNDER_WHATSAPP`.  
 Não defina `COOKIE_INSECURE` em produção (HTTPS).

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope, Syne } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
+import { PRODUCTION_APP_URL } from "@/lib/site";
 import "./globals.css";
 
 const syne = Syne({
@@ -16,6 +17,7 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_URL?.trim() || PRODUCTION_APP_URL),
   title: "ArenaOps — Operação da arena em um só painel",
   description:
     "Painel para dono e equipe: horários, campos e mensalistas. Sem reserva pública.",
