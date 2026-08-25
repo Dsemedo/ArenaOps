@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
+import { PhoneInput } from "./phone-input";
 import {
   minuteToTime,
   timeToMinute,
@@ -14,6 +15,7 @@ import {
   addFieldAction,
   cancelBookingAction,
   createBookingAction,
+  createWeeklySeriesAction,
   deleteFieldAction,
   endWeeklySeriesAction,
   renameFieldAction,
@@ -595,13 +597,11 @@ function BookingFormSheet({
           defaultValue={booking?.responsibleName}
           placeholder="Nome de quem reservou"
         />
-        <Input
+        <PhoneInput
           label="Telefone"
           name="customerPhone"
           required
           defaultValue={booking?.customerPhone}
-          placeholder="(11) 99999-0000"
-          inputMode="tel"
         />
         <Select
           label="Forma de pagamento"
@@ -1147,6 +1147,7 @@ export function AdminMensalistasPanel({
   const [pending, startTransition] = useTransition();
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const activeFields = useMemo(
     () => fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -1168,6 +1169,9 @@ export function AdminMensalistasPanel({
 
   const confirming = sorted.find((s) => s.id === confirmId) || null;
   const editing = sorted.find((s) => s.id === editingId) || null;
+  const defaultStart = minuteToTime(venue.openHour * 60);
+  const defaultEnd = minuteToTime(Math.min((venue.openHour + 1) * 60, venue.closeHour * 60));
+  const defaultWeekday = String(new Date().getDay());
 
   function endSeries(seriesId: string) {
     setError(null);
@@ -1201,16 +1205,49 @@ export function AdminMensalistasPanel({
     });
   }
 
+  function createSeries(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    fd.set("startMinute", String(timeToMinute(String(fd.get("startTime") || "00:00"))));
+    fd.set("endMinute", String(timeToMinute(String(fd.get("endTime") || "00:00"))));
+    fd.delete("startTime");
+    fd.delete("endTime");
+    setError(null);
+    startTransition(async () => {
+      const result = await createWeeklySeriesAction(slug, fd);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setCreating(false);
+    });
+  }
+
   return (
     <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <div>
-        <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
-        <p className="text-sm text-muted">
-          Séries ativas que repetem toda semana.
-          {canEdit
-            ? " Novos mensalistas nascem ao marcar com a opção marcada."
-            : " Visualização — só o dono cria, edita ou encerra mensalistas."}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
+          <p className="text-sm text-muted">
+            Séries ativas que repetem toda semana.
+            {canEdit
+              ? " Cadastre aqui ou marque na Agenda com a opção Mensalista."
+              : " Visualização — só o dono cria, edita ou encerra mensalistas."}
+          </p>
+        </div>
+        {canEdit ? (
+          <Button
+            type="button"
+            variant="lime"
+            disabled={pending || activeFields.length === 0}
+            onClick={() => {
+              setError(null);
+              setCreating(true);
+            }}
+          >
+            + Mensalista
+          </Button>
+        ) : null}
       </div>
 
       {error && (
@@ -1222,7 +1259,7 @@ export function AdminMensalistasPanel({
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
           {canEdit
-            ? "Nenhum mensalista ativo. Na Agenda, marque um horário e ative “Mensalista”."
+            ? "Nenhum mensalista ativo. Use “+ Mensalista” para cadastrar."
             : "Nenhum mensalista ativo."}
         </p>
       ) : (
@@ -1272,6 +1309,71 @@ export function AdminMensalistasPanel({
         </ul>
       )}
 
+      {canEdit && creating && (
+        <Sheet onClose={() => !pending && setCreating(false)} title="Novo mensalista">
+          <form onSubmit={createSeries} className="space-y-2.5">
+            <Input label="Responsável" name="responsibleName" required autoFocus />
+            <PhoneInput label="Telefone" name="customerPhone" required />
+            <Select label="Campo" name="fieldId" defaultValue={activeFields[0]?.id} required>
+              {activeFields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </Select>
+            <Select label="Dia da semana" name="weekday" defaultValue={defaultWeekday} required>
+              {WEEKDAYS.map((d) => (
+                <option key={d.value} value={d.value}>
+                  {d.label}
+                </option>
+              ))}
+            </Select>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Select label="Início" name="startTime" defaultValue={defaultStart} required>
+                {times.slice(0, -1).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </Select>
+              <Select label="Fim" name="endTime" defaultValue={defaultEnd} required>
+                {times.slice(1).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <Select label="Forma de pagamento" name="paymentMethod" defaultValue="unpaid">
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+            <Textarea label="Observações (opcional)" name="notes" />
+            <p className="text-xs text-muted">
+              A série começa a valer a partir de hoje. Se o dia da semana for hoje e o horário
+              estiver livre, a marcação já entra na Agenda.
+            </p>
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                disabled={pending}
+                onClick={() => setCreating(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" className="flex-1" disabled={pending}>
+                {pending ? "Salvando…" : "Cadastrar"}
+              </Button>
+            </div>
+          </form>
+        </Sheet>
+      )}
+
       {canEdit && editing && (
         <Sheet onClose={() => !pending && setEditingId(null)} title="Editar mensalista">
           <form onSubmit={saveSeries} className="space-y-2.5">
@@ -1281,12 +1383,11 @@ export function AdminMensalistasPanel({
               required
               defaultValue={editing.responsibleName}
             />
-            <Input
+            <PhoneInput
               label="Telefone"
               name="customerPhone"
               required
               defaultValue={editing.customerPhone}
-              inputMode="tel"
             />
             <Select label="Campo" name="fieldId" defaultValue={editing.fieldId} required>
               {activeFields.map((f) => (

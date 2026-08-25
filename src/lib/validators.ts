@@ -92,6 +92,8 @@ export const updateWeeklySeriesSchema = z.object({
   paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
 });
 
+export const createWeeklySeriesSchema = updateWeeklySeriesSchema.omit({ seriesId: true });
+
 export const venueSettingsSchema = z.object({
   name: z.string().min(2).max(80),
   phone: z.string().max(40).optional(),

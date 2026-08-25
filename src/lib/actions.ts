@@ -6,6 +6,7 @@ import { prisma } from "./db";
 import {
   bookingSchema,
   changePasswordSchema,
+  createWeeklySeriesSchema,
   fieldSchema,
   updateBookingSchema,
   updateWeeklySeriesSchema,
@@ -312,6 +313,71 @@ export async function endWeeklySeriesAction(slug: string, seriesId: string) {
     },
     data: { status: "cancelled" },
   });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Cria mensalista pela aba Mensalistas (sem depender da Agenda). */
+export async function createWeeklySeriesAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+
+  const parsed = createWeeklySeriesSchema.safeParse({
+    fieldId: formData.get("fieldId"),
+    weekday: formData.get("weekday"),
+    startMinute: formData.get("startMinute"),
+    endMinute: formData.get("endMinute"),
+    responsibleName: formData.get("responsibleName"),
+    customerPhone: formData.get("customerPhone"),
+    notes: formData.get("notes") || undefined,
+    paymentMethod: formData.get("paymentMethod") || "unpaid",
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.endMinute <= data.startMinute) {
+    return { ok: false as const, error: "Fim deve ser depois do início" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    include: { fields: true },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  const field = venue.fields.find((f) => f.id === data.fieldId);
+  if (!field) return { ok: false as const, error: "Campo inválido" };
+
+  const openM = venue.openHour * 60;
+  const closeM = venue.closeHour * 60;
+  if (data.startMinute < openM || data.endMinute > closeM) {
+    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  }
+
+  const { todayISO } = await import("./time");
+  const today = todayISO();
+
+  await prisma.weeklySeries.create({
+    data: {
+      fieldId: data.fieldId,
+      weekday: data.weekday,
+      startDate: today,
+      endDate: null,
+      startMinute: data.startMinute,
+      endMinute: data.endMinute,
+      responsibleName: data.responsibleName,
+      customerPhone: data.customerPhone,
+      notes: data.notes || null,
+      paymentMethod: data.paymentMethod,
+      active: true,
+    },
+  });
+
+  // Se hoje for o dia da série e o slot estiver livre, materializa a marcação.
+  await ensureWeeklyBookingsForDate(venue.id, today);
 
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
