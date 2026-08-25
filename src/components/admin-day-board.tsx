@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
 import {
@@ -16,6 +17,9 @@ import {
 import type { BlockedMensalista } from "@/lib/weekly";
 
 type TabId = "dia" | "mensalistas" | "config";
+
+/** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
+const AGENDA_POLL_MS = 2 * 60 * 1000;
 
 const TABS: { id: TabId; label: string; shortLabel: string; hint?: string }[] = [
   { id: "dia", label: "Agenda", shortLabel: "Agenda", hint: "Horários e marcações" },
@@ -124,6 +128,7 @@ export function AdminDayBoard({
   roleLine: string;
   logoutAction: () => Promise<void>;
 }) {
+  const router = useRouter();
   const homeHref = isSystemAdmin ? "/sistema" : "/minhas-arenas";
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const normalized = normalizeTab(tab);
@@ -140,6 +145,17 @@ export function AdminDayBoard({
     },
     [canConfigure, date],
   );
+
+  useEffect(() => {
+    if (activeTab !== "dia") return;
+
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      router.refresh();
+    }, AGENDA_POLL_MS);
+
+    return () => window.clearInterval(id);
+  }, [activeTab, router]);
 
   const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
 
