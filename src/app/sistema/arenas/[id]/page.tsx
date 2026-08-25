@@ -65,12 +65,6 @@ export default async function SistemaArenaDetailPage({
           </nav>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/minhas-arenas"
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-turf hover:bg-white/70"
-          >
-            Minhas arenas
-          </Link>
           <form action={doLogout}>
             <button
               type="submit"

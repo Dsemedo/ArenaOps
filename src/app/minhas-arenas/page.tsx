@@ -4,12 +4,13 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { roleLabel, type VenueRole, isVenueRole } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions";
-import { Brand, Button } from "@/components/ui";
+import { Brand } from "@/components/ui";
 import { ChangePasswordButton } from "@/components/change-password";
 
 export default async function MinhasArenasPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar");
+  if (user.isSystemAdmin) redirect("/sistema");
 
   const memberships = await prisma.venueMember.findMany({
     where: { userId: user.id },
@@ -29,10 +30,7 @@ export default async function MinhasArenasPage() {
         <div>
           <Brand size="sm" />
           <h1 className="mt-6 font-display text-3xl font-bold text-ink">Minhas arenas</h1>
-          <p className="mt-1 text-sm text-muted">
-            Olá, {user.name}
-            {user.isSystemAdmin ? " · Admin do sistema" : ""}
-          </p>
+          <p className="mt-1 text-sm text-muted">Olá, {user.name}</p>
         </div>
         <div className="flex flex-col items-end gap-1">
           <ChangePasswordButton />
@@ -47,18 +45,8 @@ export default async function MinhasArenasPage() {
         </div>
       </div>
 
-      {user.isSystemAdmin && (
-        <Link
-          href="/sistema"
-          className="mt-6 flex items-center justify-between rounded-2xl border border-turf/20 bg-turf/5 px-4 py-3 text-sm font-semibold text-turf hover:bg-turf/10"
-        >
-          Painel do sistema
-          <span aria-hidden>→</span>
-        </Link>
-      )}
-
       <ul className="mt-6 space-y-3">
-        {memberships.length === 0 && !user.isSystemAdmin ? (
+        {memberships.length === 0 ? (
           <li className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
             Você ainda não está vinculado a nenhuma arena. Peça ao admin do sistema para criar o
             vínculo.
@@ -82,16 +70,6 @@ export default async function MinhasArenasPage() {
           );
         })}
       </ul>
-
-      {user.isSystemAdmin ? (
-        <div className="mt-8">
-          <Link href="/sistema">
-            <Button variant="lime" className="w-full">
-              Criar ou gerenciar arenas no sistema
-            </Button>
-          </Link>
-        </div>
-      ) : null}
     </main>
   );
 }

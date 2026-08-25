@@ -43,12 +43,6 @@ export default async function SistemaPage() {
           <p className="mt-1 text-sm text-muted">Admin · {user.name}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/minhas-arenas"
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-turf hover:bg-white/70"
-          >
-            Minhas arenas
-          </Link>
           <ChangePasswordButton />
           <form action={doLogout}>
             <button
