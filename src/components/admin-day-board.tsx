@@ -107,6 +107,7 @@ export function AdminDayBoard({
   weeklySeries,
   blockedMensalistas,
   canConfigure = false,
+  canManageBookings = false,
   canEditMensalistas = false,
   isSystemAdmin = false,
   venueName,
@@ -122,6 +123,7 @@ export function AdminDayBoard({
   weeklySeries: WeeklySeriesDTO[];
   blockedMensalistas: BlockedMensalista[];
   canConfigure?: boolean;
+  canManageBookings?: boolean;
   canEditMensalistas?: boolean;
   isSystemAdmin?: boolean;
   venueName: string;
@@ -178,6 +180,7 @@ export function AdminDayBoard({
           slug={slug}
           date={date}
           blockedMensalistas={blockedMensalistas}
+          canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
         />
       )}

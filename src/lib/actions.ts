@@ -26,7 +26,7 @@ async function assertVenue(slug: string, minimum: VenueRole = "manager") {
 }
 
 export async function createBookingAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "manager");
+  await assertVenue(slug, "owner");
 
   const parsed = bookingSchema.safeParse({
     fieldId: formData.get("fieldId"),
@@ -46,9 +46,6 @@ export async function createBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
-  if (data.mensalista) {
-    await assertVenue(slug, "owner");
-  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -129,7 +126,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
 }
 
 export async function updateBookingAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "manager");
+  await assertVenue(slug, "owner");
 
   const parsed = updateBookingSchema.safeParse({
     bookingId: formData.get("bookingId"),
@@ -149,9 +146,6 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
-  if (data.scope === "future") {
-    await assertVenue(slug, "owner");
-  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -250,7 +244,7 @@ export async function cancelBookingAction(
   bookingId: string,
   mode: "this" | "future",
 ) {
-  await assertVenue(slug, mode === "future" ? "owner" : "manager");
+  await assertVenue(slug, "owner");
 
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },

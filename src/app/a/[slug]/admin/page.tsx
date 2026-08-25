@@ -105,6 +105,7 @@ export default async function AdminPage({
   }));
 
   const canConfigure = access.role === "owner";
+  const canManageBookings = access.role === "owner";
   const canEditMensalistas = access.role === "owner";
 
   async function doLogout() {
@@ -124,6 +125,7 @@ export default async function AdminPage({
       weeklySeries={weeklySeriesDTO}
       blockedMensalistas={blockedMensalistas}
       canConfigure={canConfigure}
+      canManageBookings={canManageBookings}
       canEditMensalistas={canEditMensalistas}
       isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
