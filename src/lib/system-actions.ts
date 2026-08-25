@@ -6,9 +6,9 @@ import { prisma } from "./db";
 import { requireSystemAdmin } from "./auth";
 import {
   createUserSchema,
-  createVenueSchema,
   linkMemberSchema,
   slugify,
+  systemCreateVenueSchema,
   venueRoleSchema,
   venueSettingsSchema,
 } from "./validators";
@@ -49,7 +49,8 @@ export async function systemCreateUserAction(formData: FormData) {
 export async function systemCreateVenueAction(formData: FormData) {
   await requireSystemAdmin();
 
-  const parsed = createVenueSchema.safeParse({
+  const passwordRaw = String(formData.get("ownerPassword") || "");
+  const parsed = systemCreateVenueSchema.safeParse({
     name: formData.get("name"),
     slug: formData.get("slug") || slugify(String(formData.get("name") || "")),
     fieldsCount: formData.get("fieldsCount") || "2",
@@ -61,7 +62,7 @@ export async function systemCreateVenueAction(formData: FormData) {
     ownerEmail: String(formData.get("ownerEmail") || "")
       .trim()
       .toLowerCase(),
-    ownerPassword: formData.get("ownerPassword") || "admin123",
+    ownerPassword: passwordRaw || undefined,
   });
 
   if (!parsed.success) {
@@ -78,6 +79,12 @@ export async function systemCreateVenueAction(formData: FormData) {
 
   let user = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
   if (!user) {
+    if (!data.ownerPassword || data.ownerPassword.length < 6) {
+      return {
+        ok: false as const,
+        error: "Conta nova: informe senha do dono com pelo menos 6 caracteres",
+      };
+    }
     user = await prisma.user.create({
       data: {
         name: data.ownerName,

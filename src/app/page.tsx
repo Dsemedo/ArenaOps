@@ -77,11 +77,7 @@ export default function HomePage() {
         </section>
 
         <footer className="text-xs text-muted animate-fade-in">
-          Demo:{" "}
-          <code className="text-turf">dono@borabola.com</code> /{" "}
-          <code className="text-turf">admin123</code>
-          {" · "}
-          Admin: <code className="text-turf">admin@arenaops.app</code>
+          Operação da arena — acesso por convite.
         </footer>
       </div>
     </main>

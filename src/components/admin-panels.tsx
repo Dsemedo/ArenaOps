@@ -145,7 +145,7 @@ export function AdminSchedule({
   slug,
   date,
   blockedMensalistas = [],
-  canEditMensalistas = true,
+  canEditMensalistas = false,
 }: {
   fields: FieldDTO[];
   bookings: BookingDTO[];
@@ -471,7 +471,7 @@ function BookingFormSheet({
   defaultStart,
   defaultEnd,
   booking,
-  canEditMensalistas = true,
+  canEditMensalistas = false,
   onClose,
 }: {
   slug: string;
@@ -654,7 +654,7 @@ function BookingDetailSheet({
   slug,
   fields,
   venue,
-  canEditMensalistas = true,
+  canEditMensalistas = false,
   onClose,
 }: {
   booking: BookingDTO;
@@ -1102,7 +1102,7 @@ export function AdminMensalistasPanel({
   slug,
   fields,
   venue,
-  canEdit = true,
+  canEdit = false,
 }: {
   series: WeeklySeriesDTO[];
   slug: string;

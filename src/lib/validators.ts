@@ -14,11 +14,19 @@ export const createVenueSchema = z.object({
   fieldsCount: z.coerce.number().int().min(1).max(12),
   openHour: z.coerce.number().int().min(0).max(23),
   closeHour: z.coerce.number().int().min(1).max(24),
-  phone: z.string().optional(),
-  address: z.string().optional(),
+  phone: z.string().max(40).optional(),
+  address: z.string().max(200).optional(),
   ownerName: z.string().min(2, "Nome do dono obrigatório").max(80),
   ownerEmail: emailSchema,
   ownerPassword: z.string().min(6, "Senha com pelo menos 6 caracteres"),
+});
+
+/** System admin may omit password when linking an existing owner email. */
+export const systemCreateVenueSchema = createVenueSchema.extend({
+  ownerPassword: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().min(6, "Senha com pelo menos 6 caracteres").optional(),
+  ),
 });
 
 export const loginSchema = z.object({
@@ -37,15 +45,30 @@ export const changePasswordSchema = z
     path: ["confirmPassword"],
   });
 
+export const forgotPasswordSchema = z.object({
+  email: emailSchema,
+});
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().min(20, "Link inválido").max(200),
+    newPassword: z.string().min(6, "Nova senha com pelo menos 6 caracteres"),
+    confirmPassword: z.string().min(1, "Confirme a nova senha"),
+  })
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    message: "A confirmação não confere com a nova senha",
+    path: ["confirmPassword"],
+  });
+
 export const bookingSchema = z.object({
-  fieldId: z.string().min(1),
+  fieldId: z.string().min(1).max(64),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
-  customerName: z.string().optional(),
-  responsibleName: z.string().min(2, "Responsável obrigatório"),
-  customerPhone: z.string().min(8, "Telefone obrigatório"),
-  notes: z.string().optional(),
+  customerName: z.string().max(120).optional(),
+  responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
+  customerPhone: z.string().min(8, "Telefone obrigatório").max(40),
+  notes: z.string().max(500).optional(),
   paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
   mensalista: z.coerce.boolean().optional().default(false),
 });
@@ -53,26 +76,26 @@ export const bookingSchema = z.object({
 export const updateBookingSchema = bookingSchema
   .omit({ mensalista: true, date: true })
   .extend({
-    bookingId: z.string().min(1),
+    bookingId: z.string().min(1).max(64),
     scope: z.enum(["this", "future"]).default("this"),
   });
 
 export const updateWeeklySeriesSchema = z.object({
-  seriesId: z.string().min(1),
-  fieldId: z.string().min(1),
+  seriesId: z.string().min(1).max(64),
+  fieldId: z.string().min(1).max(64),
   weekday: z.coerce.number().int().min(0).max(6),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
-  responsibleName: z.string().min(2, "Responsável obrigatório"),
-  customerPhone: z.string().min(8, "Telefone obrigatório"),
-  notes: z.string().optional(),
+  responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
+  customerPhone: z.string().min(8, "Telefone obrigatório").max(40),
+  notes: z.string().max(500).optional(),
   paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
 });
 
 export const venueSettingsSchema = z.object({
   name: z.string().min(2).max(80),
-  phone: z.string().optional(),
-  address: z.string().optional(),
+  phone: z.string().max(40).optional(),
+  address: z.string().max(200).optional(),
   openHour: z.coerce.number().int().min(0).max(23),
   closeHour: z.coerce.number().int().min(1).max(24),
 });

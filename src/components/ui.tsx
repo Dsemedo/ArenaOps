@@ -39,10 +39,25 @@ export function Button({
   );
 }
 
+function FieldLabel({ label, required }: { label?: string; required?: boolean }) {
+  if (!label) return null;
+  return (
+    <span className="text-sm font-medium text-ink">
+      {label}
+      {required ? (
+        <span className="ml-0.5 text-danger" aria-hidden>
+          *
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function Input({
   label,
   hint,
   className = "",
+  required,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   label?: string;
@@ -50,9 +65,10 @@ export function Input({
 }) {
   return (
     <label className={`block space-y-1.5 ${className}`}>
-      {label && <span className="text-sm font-medium text-ink">{label}</span>}
+      <FieldLabel label={label} required={required} />
       <input
         {...props}
+        required={required}
         className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-turf focus:ring-2 focus:ring-turf/20"
       />
       {hint && <span className="block text-xs text-muted">{hint}</span>}
@@ -65,6 +81,7 @@ export function Select({
   hint,
   children,
   className = "",
+  required,
   ...props
 }: React.SelectHTMLAttributes<HTMLSelectElement> & {
   label?: string;
@@ -73,9 +90,10 @@ export function Select({
 }) {
   return (
     <label className={`block space-y-1.5 ${className}`}>
-      {label && <span className="text-sm font-medium text-ink">{label}</span>}
+      <FieldLabel label={label} required={required} />
       <select
         {...props}
+        required={required}
         className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-turf focus:ring-2 focus:ring-turf/20"
       >
         {children}
@@ -89,6 +107,7 @@ export function Textarea({
   label,
   hint,
   className = "",
+  required,
   ...props
 }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
   label?: string;
@@ -96,9 +115,10 @@ export function Textarea({
 }) {
   return (
     <label className={`block space-y-1.5 ${className}`}>
-      {label && <span className="text-sm font-medium text-ink">{label}</span>}
+      <FieldLabel label={label} required={required} />
       <textarea
         {...props}
+        required={required}
         className="w-full rounded-xl border border-line bg-white px-3.5 py-2 text-sm text-ink outline-none transition focus:border-turf focus:ring-2 focus:ring-turf/20 min-h-[56px]"
       />
       {hint && <span className="block text-xs text-muted">{hint}</span>}

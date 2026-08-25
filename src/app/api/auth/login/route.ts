@@ -15,9 +15,9 @@ function redirectTo(path: string) {
   });
 }
 
-function redirectWithError(path: string, message: string) {
+function redirectWithError(path: string, code: "missing" | "invalid") {
   const url = new URL(path, "http://local.invalid");
-  url.searchParams.set("erro", message);
+  url.searchParams.set("erro", code);
   return redirectTo(`${url.pathname}${url.search}`);
 }
 
@@ -30,17 +30,17 @@ export async function POST(req: NextRequest) {
   const redirectToParam = String(form.get("redirectTo") || "");
 
   if (!email || !password) {
-    return redirectWithError("/entrar", "Informe e-mail e senha.");
+    return redirectWithError("/entrar", "missing");
   }
 
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) {
-    return redirectWithError("/entrar", "E-mail ou senha incorretos.");
+    return redirectWithError("/entrar", "invalid");
   }
 
   const ok = await bcrypt.compare(password, user.passwordHash);
   if (!ok) {
-    return redirectWithError("/entrar", "E-mail ou senha incorretos.");
+    return redirectWithError("/entrar", "invalid");
   }
 
   const memberships = await prisma.venueMember.findMany({

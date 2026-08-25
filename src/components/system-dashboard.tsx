@@ -120,10 +120,11 @@ function CreateVenueCard() {
         <Input label="Dono — nome" name="ownerName" required />
         <Input label="Dono — e-mail" name="ownerEmail" type="email" required />
         <Input
-          label="Dono — senha (se e-mail novo)"
+          label="Dono — senha (obrigatória se e-mail novo)"
           name="ownerPassword"
           type="password"
-          placeholder="admin123"
+          placeholder="Mínimo 6 caracteres"
+          minLength={6}
           className="sm:col-span-2"
         />
       </div>

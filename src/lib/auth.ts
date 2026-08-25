@@ -25,7 +25,16 @@ export function roleAtLeast(role: VenueRole, minimum: VenueRole): boolean {
 }
 
 function getSecret() {
-  return process.env.SESSION_SECRET || "arenaops-dev-secret-change-in-production";
+  const secret = process.env.SESSION_SECRET?.trim();
+  if (!secret) {
+    throw new Error(
+      "SESSION_SECRET is required. Set a strong random value (32+ chars) in the environment.",
+    );
+  }
+  if (process.env.NODE_ENV === "production" && secret.length < 32) {
+    throw new Error("SESSION_SECRET must be at least 32 characters in production.");
+  }
+  return secret;
 }
 
 function sign(payload: string) {

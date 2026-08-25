@@ -4,9 +4,15 @@ import { useSearchParams } from "next/navigation";
 import { Brand, Button, Input, Notice } from "@/components/ui";
 import { PwaInstallHint } from "@/components/pwa-install-hint";
 
+const LOGIN_ERRORS: Record<string, string> = {
+  missing: "Informe e-mail e senha.",
+  invalid: "E-mail ou senha incorretos.",
+};
+
 export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
   const search = useSearchParams();
-  const error = search.get("erro");
+  const errorCode = search.get("erro");
+  const error = errorCode ? LOGIN_ERRORS[errorCode] ?? null : null;
 
   return (
     <main className="field-atmosphere flex min-h-screen items-center justify-center px-4 py-12">
@@ -39,6 +45,11 @@ export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
           <Button type="submit" className="w-full">
             Entrar
           </Button>
+          <p className="text-center text-sm">
+            <a href="/esqueci-senha" className="font-semibold text-turf hover:underline">
+              Esqueci a senha
+            </a>
+          </p>
         </form>
         <p className="mt-4 text-sm text-muted">
           Ainda não tem acesso? Fale com quem administra o ArenaOps para vincular sua conta.
