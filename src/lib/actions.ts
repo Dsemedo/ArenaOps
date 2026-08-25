@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "./db";
 import {
   bookingSchema,
+  changePasswordSchema,
   createVenueSchema,
   fieldSchema,
   slugify,
@@ -17,6 +18,7 @@ import { ensureWeeklyBookingsForDate } from "./weekly";
 import {
   USER_COOKIE,
   createUserSessionToken,
+  getCurrentUser,
   requireVenueAccess,
   sessionCookieOptions,
   type VenueRole,
@@ -639,6 +641,41 @@ export async function deleteFieldAction(slug: string, fieldId: string) {
 
   await prisma.field.delete({ where: { id: fieldId } });
   revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+export async function changePasswordAction(formData: FormData) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, error: "Não autorizado" };
+
+  const parsed = changePasswordSchema.safeParse({
+    currentPassword: formData.get("currentPassword"),
+    newPassword: formData.get("newPassword"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const data = parsed.data;
+  if (data.currentPassword === data.newPassword) {
+    return { ok: false as const, error: "A nova senha deve ser diferente da atual" };
+  }
+
+  const full = await prisma.user.findUnique({ where: { id: user.id } });
+  if (!full) return { ok: false as const, error: "Usuário não encontrado" };
+
+  const matches = await bcrypt.compare(data.currentPassword, full.passwordHash);
+  if (!matches) {
+    return { ok: false as const, error: "Senha atual incorreta" };
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await bcrypt.hash(data.newPassword, 10) },
+  });
+
   return { ok: true as const };
 }
 

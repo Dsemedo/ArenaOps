@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { roleLabel, type VenueRole, isVenueRole } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions";
 import { Brand, Button } from "@/components/ui";
+import { ChangePasswordButton } from "@/components/change-password";
 
 export default async function MinhasArenasPage() {
   const user = await getCurrentUser();
@@ -33,14 +34,17 @@ export default async function MinhasArenasPage() {
             {user.isSystemAdmin ? " · Admin do sistema" : ""}
           </p>
         </div>
-        <form action={doLogout}>
-          <button
-            type="submit"
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
-          >
-            Sair
-          </button>
-        </form>
+        <div className="flex flex-col items-end gap-1">
+          <ChangePasswordButton />
+          <form action={doLogout}>
+            <button
+              type="submit"
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+            >
+              Sair
+            </button>
+          </form>
+        </div>
       </div>
 
       {user.isSystemAdmin && (

@@ -26,6 +26,17 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Informe a senha"),
 });
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Informe a senha atual"),
+    newPassword: z.string().min(6, "Nova senha com pelo menos 6 caracteres"),
+    confirmPassword: z.string().min(1, "Confirme a nova senha"),
+  })
+  .refine((d) => d.newPassword === d.confirmPassword, {
+    message: "A confirmação não confere com a nova senha",
+    path: ["confirmPassword"],
+  });
+
 export const bookingSchema = z.object({
   fieldId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions";
 import { Brand } from "@/components/ui";
+import { ChangePasswordButton } from "@/components/change-password";
 import { SystemDashboard } from "@/components/system-dashboard";
 
 export default async function SistemaPage() {
@@ -48,6 +49,7 @@ export default async function SistemaPage() {
           >
             Minhas arenas
           </Link>
+          <ChangePasswordButton />
           <form action={doLogout}>
             <button
               type="submit"

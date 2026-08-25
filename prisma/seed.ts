@@ -88,7 +88,7 @@ async function main() {
       responsibleName: "Carlos Mendes",
       customerPhone: "(11) 99123-4567",
       customerName: null as string | null,
-      notes: "Pelada dos mensalistas",
+      notes: "Horário fixo dos mensalistas",
     },
     {
       fieldId: campo2.id,

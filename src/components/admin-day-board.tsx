@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
+import { ChangePasswordButton } from "./change-password";
 import {
   AdminConfigPanel,
   AdminMensalistasPanel,
@@ -204,14 +205,17 @@ export function AdminDayBoard({
           ))}
         </nav>
 
-        <form action={logoutAction} className="mt-auto px-1 pt-4">
-          <button
-            type="submit"
-            className="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink"
-          >
-            Sair
-          </button>
-        </form>
+        <div className="mt-auto space-y-1 px-1 pt-4">
+          <ChangePasswordButton variant="sidebar" />
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink"
+            >
+              Sair
+            </button>
+          </form>
+        </div>
       </aside>
 
       {/* Main column */}
@@ -225,14 +229,17 @@ export function AdminDayBoard({
               </Link>
               <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
             </div>
-            <form action={logoutAction}>
-              <button
-                type="submit"
-                className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
-              >
-                Sair
-              </button>
-            </form>
+            <div className="flex shrink-0 items-center gap-1">
+              <ChangePasswordButton />
+              <form action={logoutAction}>
+                <button
+                  type="submit"
+                  className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+                >
+                  Sair
+                </button>
+              </form>
+            </div>
           </header>
 
           {/* Mobile pills */}
