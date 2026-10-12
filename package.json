@@ -2,7 +2,7 @@
   "name": "arenaops",
   "version": "1.0.0",
   "private": true,
-  "homepage": "https://arenaops-projects.vercel.app",
+  "homepage": "https://www.arenaops.com.br",
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
