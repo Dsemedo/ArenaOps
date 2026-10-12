@@ -78,6 +78,11 @@ model Venue {
   publicBookingEnabled Boolean @default(false)
   /// Antecedência mínima para reservar pelo link
   publicMinNoticeMinutes Int @default(30)
+  /// Pix mostrado ao cliente depois de reservar pelo link (cpf | cnpj | phone | email | random)
+  pixKeyType      String?
+  pixKey          String?
+  pixReceiverName String?
+  pixCity         String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]

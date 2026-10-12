@@ -67,6 +67,16 @@ export default async function AdminPage({
     publicMinNoticeMinutes: venue.publicMinNoticeMinutes,
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
+    // Só o dono edita o Pix; gerente não recebe esses dados.
+    pix:
+      access.role === "owner"
+        ? {
+            keyType: venue.pixKeyType,
+            key: venue.pixKey,
+            receiverName: venue.pixReceiverName,
+            city: venue.pixCity,
+          }
+        : null,
   };
 
   const fieldsDTO = venue.fields.map((f) => ({

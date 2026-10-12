@@ -27,6 +27,14 @@ import {
 } from "@/lib/actions";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL } from "@/lib/money";
+import {
+  PIX_CITY_MAX,
+  PIX_KEY_TYPES,
+  PIX_RECEIVER_NAME_MAX,
+  formatPixKey,
+  isPixKeyType,
+  type PixKeyType,
+} from "@/lib/pix";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 
@@ -68,6 +76,12 @@ export type VenueDTO = {
   publicMinNoticeMinutes: number;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
+  pix: {
+    keyType: string | null;
+    key: string | null;
+    receiverName: string | null;
+    city: string | null;
+  } | null;
 };
 
 function MensalistaTag() {
@@ -1225,6 +1239,8 @@ export function AdminSettings({
                 O valor por hora de cada campo é definido em Campos, acima.
               </p>
 
+              <PixSettings venue={venue} />
+
               {venue.publicBookingEnabled ? (
                 <div className="space-y-2">
                   <p className="break-all rounded-lg bg-sand px-3 py-2 font-mono text-xs text-ink">
@@ -1262,6 +1278,75 @@ export function AdminSettings({
           {pending ? "Salvando…" : "Salvar"}
         </Button>
       </form>
+    </div>
+  );
+}
+
+const PIX_KEY_PLACEHOLDER: Record<PixKeyType, string> = {
+  cpf: "000.000.000-00",
+  cnpj: "00.000.000/0000-00",
+  phone: "(62) 99999-0000",
+  email: "financeiro@arena.com",
+  random: "123e4567-e89b-12d3-a456-426614174000",
+};
+
+function PixSettings({ venue }: { venue: VenueDTO }) {
+  const pix = venue.pix;
+  const [keyType, setKeyType] = useState<string>(pix?.keyType ?? "");
+
+  return (
+    <div className="space-y-3 border-t border-line pt-3">
+      <div>
+        <p className="text-sm font-semibold text-ink">Pix para o cliente</p>
+        <p className="text-xs text-muted">
+          Depois de reservar, o cliente vê a chave e o Pix copia e cola com o valor, e manda o
+          comprovante no WhatsApp da arena. Deixe a chave em branco para não mostrar Pix.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+        <Select
+          label="Tipo da chave"
+          name="pixKeyType"
+          value={keyType}
+          onChange={(e) => setKeyType(e.target.value)}
+        >
+          <option value="">Selecione</option>
+          {PIX_KEY_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </Select>
+        <Input
+          label="Chave Pix"
+          name="pixKey"
+          defaultValue={pix?.key && pix.keyType ? formatPixKey(pix.keyType, pix.key) : ""}
+          placeholder={isPixKeyType(keyType) ? PIX_KEY_PLACEHOLDER[keyType] : "Escolha o tipo ao lado"}
+          maxLength={100}
+          autoComplete="off"
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+        <Input
+          label="Nome do titular"
+          name="pixReceiverName"
+          defaultValue={pix?.receiverName ?? ""}
+          maxLength={PIX_RECEIVER_NAME_MAX}
+          hint={`Como está no banco (até ${PIX_RECEIVER_NAME_MAX} letras).`}
+        />
+        <Input
+          label="Cidade"
+          name="pixCity"
+          defaultValue={pix?.city ?? ""}
+          maxLength={PIX_CITY_MAX}
+        />
+      </div>
+      {!venue.phone && (
+        <p className="rounded-lg bg-sand px-3 py-2 text-xs text-ink">
+          Preencha o <strong>Telefone</strong> da arena, acima, para o cliente conseguir mandar o
+          comprovante pelo WhatsApp.
+        </p>
+      )}
     </div>
   );
 }

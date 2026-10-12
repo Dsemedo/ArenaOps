@@ -9,6 +9,7 @@ import { formatPhoneBR } from "./phone";
 import { formatNotice, nowInArenaTimeZone } from "./time";
 import { isFeatureEnabled } from "./features";
 import { priceForDuration } from "./money";
+import { buildPixCode, isPixKeyType } from "./pix";
 import {
   PUBLIC_MAX_UPCOMING_PER_PHONE,
   PUBLIC_VENUE_BURST_LIMIT,
@@ -29,6 +30,7 @@ export type PublicBookingResult =
         endMinute: number;
         priceCents: number | null;
       };
+      pix: { keyType: string; key: string; receiverName: string; code: string } | null;
     }
   | { ok: false; error: string; slotTaken?: boolean };
 
@@ -91,6 +93,20 @@ export async function createPublicBookingAction(
     };
   }
   const priceCents = priceForDuration(field.hourlyPriceCents, slot.endMinute - slot.startMinute);
+  const pix =
+    venue.pixKey && venue.pixKeyType && isPixKeyType(venue.pixKeyType)
+      ? {
+          keyType: venue.pixKeyType,
+          key: venue.pixKey,
+          receiverName: venue.pixReceiverName || venue.name,
+          code: buildPixCode({
+            key: venue.pixKey,
+            receiverName: venue.pixReceiverName || venue.name,
+            city: venue.pixCity || "",
+            amountCents: priceCents,
+          }),
+        }
+      : null;
 
   const phone = formatPhoneBR(data.customerPhone);
   const venueFieldIds = venue.fields.map((f) => f.id);
@@ -139,7 +155,7 @@ export async function createPublicBookingAction(
       responsibleName: data.responsibleName,
       customerPhone: phone,
       notes: data.notes || null,
-      paymentMethod: "unpaid",
+      paymentMethod: pix ? "pix" : "unpaid",
       recurrence: "none",
       source: "public",
       priceCents,
@@ -168,5 +184,6 @@ export async function createPublicBookingAction(
       endMinute: slot.endMinute,
       priceCents,
     },
+    pix,
   };
 }

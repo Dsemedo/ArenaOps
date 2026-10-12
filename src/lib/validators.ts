@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
 
 export const slugSchema = z
   .string()
@@ -106,6 +107,17 @@ export const venueSettingsSchema = z.object({
     .refine((v) => [30, 60, 120, 180, 300, 720, 1440, 2880].includes(v), "Antecedência inválida")
     .optional(),
   publicBookingEnabled: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+});
+
+export const venuePixSchema = z.object({
+  pixKeyType: z.string().max(20).optional(),
+  pixKey: z.string().trim().max(100, "Chave Pix muito longa").optional(),
+  pixReceiverName: z
+    .string()
+    .trim()
+    .max(PIX_RECEIVER_NAME_MAX, `Nome do titular: até ${PIX_RECEIVER_NAME_MAX} caracteres`)
+    .optional(),
+  pixCity: z.string().trim().max(PIX_CITY_MAX, `Cidade: até ${PIX_CITY_MAX} caracteres`).optional(),
 });
 
 export const publicBookingSchema = z.object({

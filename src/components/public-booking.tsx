@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button, Input, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { DatePickerPopover } from "./date-nav";
+import { PixPayment } from "./pix-payment";
 import { addDaysISO, formatDateLabel, formatNotice, minuteToTime } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
 import { createPublicBookingAction, type PublicBookingResult } from "@/lib/public-actions";
@@ -28,6 +29,7 @@ function formatDuration(minutes: number): string {
 }
 
 type Confirmed = Extract<PublicBookingResult, { ok: true }>["booking"];
+type ConfirmedPix = Extract<PublicBookingResult, { ok: true }>["pix"];
 
 function PublicDateNav({
   today,
@@ -159,6 +161,7 @@ function CalendarIcon() {
 export function PublicBookingBoard({
   slug,
   venue,
+  acceptsPix,
   durationOptions,
   minNoticeMinutes,
   today,
@@ -169,6 +172,7 @@ export function PublicBookingBoard({
 }: {
   slug: string;
   venue: { name: string; address: string | null; phone: string | null };
+  acceptsPix: boolean;
   durationOptions: number[];
   minNoticeMinutes: number;
   today: string;
@@ -325,7 +329,9 @@ export function PublicBookingBoard({
         </section>
 
         <p className="pt-4 text-center text-xs text-muted">
-          Reserva sem pagamento online — combine o pagamento direto com a arena.
+          {acceptsPix
+            ? "O horário só é confirmado depois do pagamento pelo Pix, que aparece assim que você preencher seus dados."
+            : "Reserva sem pagamento online — combine o pagamento direto com a arena."}
         </p>
       </div>
 
@@ -335,6 +341,7 @@ export function PublicBookingBoard({
           date={selectedDate}
           slot={selected}
           venue={venue}
+          acceptsPix={acceptsPix}
           onClose={(changed) => {
             setSelected(null);
             if (changed) router.refresh();
@@ -350,18 +357,21 @@ function BookingSheet({
   date,
   slot,
   venue,
+  acceptsPix,
   onClose,
 }: {
   slug: string;
   date: string;
   slot: SelectedSlot;
   venue: { name: string; phone: string | null };
+  acceptsPix: boolean;
   onClose: (changed: boolean) => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [slotTaken, setSlotTaken] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
+  const [pix, setPix] = useState<ConfirmedPix>(null);
   const range = `${minuteToTime(slot.startMinute)}–${minuteToTime(slot.endMinute)}`;
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -372,6 +382,7 @@ function BookingSheet({
       const result = await createPublicBookingAction(slug, fd);
       if (result.ok) {
         setConfirmed(result.booking);
+        setPix(result.pix);
         return;
       }
       setError(result.error);
@@ -381,14 +392,17 @@ function BookingSheet({
 
   if (confirmed) {
     const confirmedRange = `${minuteToTime(confirmed.startMinute)}–${minuteToTime(confirmed.endMinute)}`;
+    const summary = `${confirmed.fieldName}, ${formatDateLabel(confirmed.date)}, ${confirmedRange}${confirmed.priceCents !== null ? ` (${formatBRL(confirmed.priceCents)})` : ""}`;
     const waHref = venue.phone
       ? whatsappHref(
           venue.phone,
-          `Olá! Acabei de reservar pelo link: ${confirmed.fieldName}, ${formatDateLabel(confirmed.date)}, ${confirmedRange}${confirmed.priceCents !== null ? ` (${formatBRL(confirmed.priceCents)})` : ""}.`,
+          pix
+            ? `Olá! Reservei pelo link: ${summary}. Segue o comprovante do Pix.`
+            : `Olá! Acabei de reservar pelo link: ${summary}.`,
         )
       : null;
     return (
-      <Sheet title="Horário reservado" onClose={() => onClose(true)}>
+      <Sheet title={pix ? "Falta o pagamento" : "Horário reservado"} onClose={() => onClose(true)}>
         <div className="space-y-3">
           <div className="rounded-xl border border-turf/30 bg-lime-soft/60 p-3">
             <p className="font-display text-base font-bold text-turf-deep">{confirmed.fieldName}</p>
@@ -397,27 +411,39 @@ function BookingSheet({
             <p className="mt-1.5 text-sm text-ink">
               {confirmed.priceCents !== null ? (
                 <>
-                  Valor: <span className="font-bold tabular-nums">{formatBRL(confirmed.priceCents)}</span>{" "}
-                  — pague direto na arena.
+                  Valor: <span className="font-bold tabular-nums">{formatBRL(confirmed.priceCents)}</span>
+                  {pix ? " — pague pelo Pix abaixo." : " — pague direto na arena."}
                 </>
               ) : (
                 "Valor a combinar com a arena."
               )}
             </p>
           </div>
-          <p className="text-sm text-muted">
-            Sua reserva já está na agenda da {venue.name}. Se precisar mudar ou cancelar, fale com
-            a arena.
-          </p>
-          {waHref && (
+          {pix ? (
+            <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
+              Seu horário está guardado. Ele só fica <strong>confirmado depois do pagamento</strong>:
+              pague pelo Pix abaixo e envie o comprovante para a {venue.name}.
+            </p>
+          ) : (
+            <p className="text-sm text-muted">
+              Sua reserva já está na agenda da {venue.name}. Se precisar mudar ou cancelar, fale com
+              a arena.
+            </p>
+          )}
+          {pix && <PixPayment pix={pix} hasAmount={confirmed.priceCents !== null} />}
+          {waHref ? (
             <a
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
               className="flex w-full items-center justify-center rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
             >
-              Avisar a arena no WhatsApp
+              {pix ? "Enviar comprovante no WhatsApp" : "Avisar a arena no WhatsApp"}
             </a>
+          ) : (
+            pix && (
+              <p className="text-xs text-muted">Guarde o comprovante e mostre na arena.</p>
+            )
           )}
           <Button type="button" variant="secondary" className="w-full" onClick={() => onClose(true)}>
             Fechar
@@ -476,6 +502,13 @@ function BookingSheet({
           disabled={slotTaken}
         />
 
+        {acceptsPix && !slotTaken && (
+          <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
+            O horário só é <strong>confirmado depois do pagamento</strong>. Ao enviar seus dados,
+            mostramos o Pix da arena para você pagar e mandar o comprovante.
+          </p>
+        )}
+
         {error && (
           <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}
@@ -488,7 +521,7 @@ function BookingSheet({
           </Button>
         ) : (
           <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Reservando…" : "Confirmar reserva"}
+            {pending ? "Reservando…" : acceptsPix ? "Continuar para o pagamento" : "Confirmar reserva"}
           </Button>
         )}
       </form>

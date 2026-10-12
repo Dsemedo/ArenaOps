@@ -10,11 +10,19 @@ import {
   fieldSchema,
   updateBookingSchema,
   updateWeeklySeriesSchema,
+  venuePixSchema,
   venueSettingsSchema,
 } from "./validators";
 import { createBookingAtomic, updateBookingAtomic } from "./bookings";
 import { isFeatureEnabled } from "./features";
 import { parseBRLToCents } from "./money";
+import {
+  PIX_CITY_MAX,
+  PIX_RECEIVER_NAME_MAX,
+  isPixKeyType,
+  normalizePixKey,
+  sanitizePixText,
+} from "./pix";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import {
   USER_COOKIE,
@@ -526,6 +534,18 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
     return { ok: false as const, error: "Antecedência inválida" };
   }
 
+  let pix: {
+    pixKeyType: string | null;
+    pixKey: string | null;
+    pixReceiverName: string | null;
+    pixCity: string | null;
+  } | null = null;
+  if (publicBookingAvailable) {
+    const parsedPix = parseVenuePix(formData);
+    if (!parsedPix.ok) return { ok: false as const, error: parsedPix.error };
+    pix = parsedPix.data;
+  }
+
   await prisma.venue.update({
     where: { slug },
     data: {
@@ -538,6 +558,7 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
         ? {
             publicMinNoticeMinutes: data.publicMinNoticeMinutes,
             publicBookingEnabled: data.publicBookingEnabled,
+            ...pix,
           }
         : {}),
     },
@@ -546,6 +567,49 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };
+}
+
+/** Chave vazia desliga o Pix; preenchida exige tipo válido, titular e cidade. */
+function parseVenuePix(formData: FormData) {
+  const parsed = venuePixSchema.safeParse({
+    pixKeyType: formData.get("pixKeyType") ?? undefined,
+    pixKey: formData.get("pixKey") ?? undefined,
+    pixReceiverName: formData.get("pixReceiverName") ?? undefined,
+    pixCity: formData.get("pixCity") ?? undefined,
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados do Pix inválidos" };
+  }
+  const { pixKeyType, pixKey, pixReceiverName, pixCity } = parsed.data;
+
+  if (!pixKey) {
+    return {
+      ok: true as const,
+      data: { pixKeyType: null, pixKey: null, pixReceiverName: null, pixCity: null },
+    };
+  }
+  if (!isPixKeyType(pixKeyType)) {
+    return { ok: false as const, error: "Escolha o tipo da chave Pix" };
+  }
+  const key = normalizePixKey(pixKeyType, pixKey);
+  if (!key) {
+    return { ok: false as const, error: "Chave Pix inválida para o tipo escolhido" };
+  }
+  if (sanitizePixText(pixReceiverName ?? "", PIX_RECEIVER_NAME_MAX).length < 2) {
+    return { ok: false as const, error: "Informe o nome do titular da conta Pix" };
+  }
+  if (sanitizePixText(pixCity ?? "", PIX_CITY_MAX).length < 2) {
+    return { ok: false as const, error: "Informe a cidade do titular da conta Pix" };
+  }
+  return {
+    ok: true as const,
+    data: {
+      pixKeyType,
+      pixKey: key,
+      pixReceiverName: pixReceiverName!,
+      pixCity: pixCity!,
+    },
+  };
 }
 
 export async function addFieldAction(slug: string, formData: FormData) {

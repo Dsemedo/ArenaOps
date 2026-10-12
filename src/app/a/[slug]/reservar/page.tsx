@@ -10,6 +10,7 @@ import {
 } from "@/lib/public-booking";
 import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
+import { isPixKeyType } from "@/lib/pix";
 
 async function loadVenue(slug: string) {
   return prisma.venue.findUnique({
@@ -72,6 +73,7 @@ export default async function PublicBookingPage({
     <PublicBookingBoard
       slug={slug}
       venue={{ name: venue.name, address: venue.address, phone: venue.phone }}
+      acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
       durationOptions={[...PUBLIC_DURATION_OPTIONS]}
       minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}
       today={now.date}
