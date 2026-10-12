@@ -5,8 +5,10 @@ import { prisma } from "@/lib/db";
 import {
   USER_COOKIE,
   createUserSessionToken,
+  homePathForUser,
   sessionCookieOptions,
 } from "@/lib/auth";
+import { safeRedirectPath } from "@/lib/redirect";
 
 function redirectTo(path: string) {
   return new Response(null, {
@@ -27,7 +29,7 @@ export async function POST(req: NextRequest) {
     .trim()
     .toLowerCase();
   const password = String(form.get("password") || "");
-  const redirectToParam = String(form.get("redirectTo") || "");
+  const safeRedirect = safeRedirectPath(form.get("redirectTo"));
 
   if (!email || !password) {
     return redirectWithError("/entrar", "missing");
@@ -43,22 +45,7 @@ export async function POST(req: NextRequest) {
     return redirectWithError("/entrar", "invalid");
   }
 
-  const memberships = await prisma.venueMember.findMany({
-    where: { userId: user.id },
-    include: { venue: { select: { slug: true } } },
-    orderBy: { createdAt: "asc" },
-  });
-
-  let dest = "/minhas-arenas";
-  if (redirectToParam.startsWith("/") && !redirectToParam.startsWith("//")) {
-    dest = redirectToParam;
-  } else if (user.isSystemAdmin) {
-    dest = "/sistema";
-  } else if (memberships.length === 1) {
-    dest = `/a/${memberships[0].venue.slug}/admin`;
-  } else if (memberships.length === 0) {
-    dest = "/minhas-arenas";
-  }
+  const dest = safeRedirect ?? (await homePathForUser(user));
 
   const token = createUserSessionToken(user.id);
   const cookieOpts = sessionCookieOptions();

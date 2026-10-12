@@ -6,6 +6,20 @@ import { logoutAction } from "@/lib/actions";
 import { Brand } from "@/components/ui";
 import { ChangePasswordButton } from "@/components/change-password";
 import { SystemDashboard } from "@/components/system-dashboard";
+import { addDaysISO, nowInArenaTimeZone } from "@/lib/time";
+
+const USAGE_WINDOW_DAYS = 30;
+const USAGE_GROUPS: { label: string; match: (mode: string, device: string) => boolean }[] = [
+  { label: "App instalado", match: (mode) => mode === "app" },
+  {
+    label: "Navegador no celular",
+    match: (mode, device) => mode === "browser" && device !== "desktop",
+  },
+  {
+    label: "Navegador no computador",
+    match: (mode, device) => mode === "browser" && device === "desktop",
+  },
+];
 
 export default async function SistemaPage() {
   const user = await getCurrentUser();
@@ -24,6 +38,16 @@ export default async function SistemaPage() {
     await logoutAction();
     redirect("/entrar");
   }
+
+  const usageSince = addDaysISO(nowInArenaTimeZone().date, -(USAGE_WINDOW_DAYS - 1));
+  const usageRows = await prisma.appUsageDay.findMany({
+    where: { day: { gte: usageSince } },
+    select: { userId: true, mode: true, device: true },
+  });
+  const usage = USAGE_GROUPS.map((g) => {
+    const rows = usageRows.filter((r) => g.match(r.mode, r.device));
+    return { label: g.label, users: new Set(rows.map((r) => r.userId)).size, days: rows.length };
+  });
 
   const venuesDTO = venues.map((v) => ({
     id: v.id,
@@ -56,6 +80,25 @@ export default async function SistemaPage() {
       </header>
 
       <SystemDashboard venues={venuesDTO} />
+
+      <section className="mt-8 rounded-2xl border border-line bg-white/80 p-4">
+        <h2 className="font-display text-base font-bold text-ink">Como acessam o painel</h2>
+        <p className="mb-3 text-xs text-muted">
+          Últimos {USAGE_WINDOW_DAYS} dias · donos e gerentes (admins do sistema não contam).
+        </p>
+        <ul className="divide-y divide-line text-sm">
+          {usage.map((u) => (
+            <li key={u.label} className="flex items-baseline justify-between gap-3 py-2">
+              <span className="text-ink">{u.label}</span>
+              <span className="tabular-nums text-muted">
+                <strong className="text-ink">{u.users}</strong>{" "}
+                {u.users === 1 ? "pessoa" : "pessoas"} · {u.days} {u.days === 1 ? "dia" : "dias"} de
+                uso
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </main>
   );
 }

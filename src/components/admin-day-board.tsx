@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
+import { AppUsageTracker, InstallAppButton } from "./install-app";
 import {
   AdminConfigPanel,
   AdminMensalistasPanel,
@@ -201,6 +202,7 @@ export function AdminDayBoard({
 
   return (
     <div className="min-h-dvh lg:flex">
+      <AppUsageTracker />
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-white/70 px-3 py-5 lg:flex xl:w-64">
         <div className="px-2">
@@ -243,6 +245,7 @@ export function AdminDayBoard({
               Minhas arenas
             </Link>
           )}
+          <InstallAppButton variant="sidebar" />
           <ChangePasswordButton variant="sidebar" />
           <form action={logoutAction}>
             <button
@@ -288,18 +291,21 @@ export function AdminDayBoard({
           </header>
 
           {/* Mobile pills */}
-          <nav className="mb-3 flex gap-2 overflow-x-auto pb-0.5 lg:hidden" aria-label="Seções do painel">
-            {visibleTabs.map((t) => (
-              <NavButton
-                key={t.id}
-                label={t.label}
-                shortLabel={t.shortLabel}
-                active={activeTab === t.id}
-                onClick={() => selectTab(t.id)}
-                variant="pill"
-              />
-            ))}
-          </nav>
+          <div className="mb-3 flex items-center gap-2 lg:hidden">
+            <nav className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5" aria-label="Seções do painel">
+              {visibleTabs.map((t) => (
+                <NavButton
+                  key={t.id}
+                  label={t.label}
+                  shortLabel={t.shortLabel}
+                  active={activeTab === t.id}
+                  onClick={() => selectTab(t.id)}
+                  variant="pill"
+                />
+              ))}
+            </nav>
+            <InstallAppButton variant="compact" className="shrink-0" />
+          </div>
 
           {content}
         </div>

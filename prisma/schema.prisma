@@ -20,6 +20,21 @@ model User {
   updatedAt      DateTime            @updatedAt
   memberships    VenueMember[]
   passwordResets PasswordResetToken[]
+  appUsage       AppUsageDay[]
+}
+
+/// Um registro por usuário, dia, modo e aparelho — mede uso do app instalado (PWA).
+model AppUsageDay {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String
+  mode      String
+  device    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day, mode, device])
+  @@index([day])
 }
 
 model PasswordResetToken {

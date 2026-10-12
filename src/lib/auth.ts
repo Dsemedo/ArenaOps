@@ -107,6 +107,16 @@ export async function getCurrentUser() {
   });
 }
 
+export async function homePathForUser(user: { id: string; isSystemAdmin: boolean }) {
+  if (user.isSystemAdmin) return "/sistema";
+  const memberships = await prisma.venueMember.findMany({
+    where: { userId: user.id },
+    select: { venue: { select: { slug: true } } },
+    take: 2,
+  });
+  return memberships.length === 1 ? `/a/${memberships[0].venue.slug}/admin` : "/minhas-arenas";
+}
+
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) throw new Error("Não autorizado");
