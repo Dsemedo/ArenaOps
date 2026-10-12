@@ -1,0 +1,90 @@
+import type { PublicBookingResult } from "./public-actions";
+
+type Ok = Extract<PublicBookingResult, { ok: true }>;
+
+export type SavedBooking = Ok["booking"] & { pix: Ok["pix"]; savedAt: number };
+
+const MAX_SAVED = 10;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function storageKey(slug: string) {
+  return `arenaops:reservas:${slug}`;
+}
+
+function isString(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max;
+}
+
+function isMinute(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 24 * 60;
+}
+
+function parsePix(value: unknown): SavedBooking["pix"] | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== "object") return undefined;
+  const p = value as Record<string, unknown>;
+  if (!isString(p.keyType, 20) || !isString(p.key, 100) || !isString(p.receiverName, 100) || !isString(p.code, 512)) {
+    return undefined;
+  }
+  return { keyType: p.keyType, key: p.key, receiverName: p.receiverName, code: p.code };
+}
+
+function parseBooking(value: unknown): SavedBooking | null {
+  if (!value || typeof value !== "object") return null;
+  const b = value as Record<string, unknown>;
+  if (!isString(b.fieldName, 100) || !isString(b.date, 10) || !DATE_RE.test(b.date)) return null;
+  if (!isMinute(b.startMinute) || !isMinute(b.endMinute) || b.endMinute <= b.startMinute) return null;
+  if (b.priceCents !== null && !(Number.isInteger(b.priceCents) && (b.priceCents as number) >= 0)) return null;
+  if (typeof b.savedAt !== "number") return null;
+  const pix = parsePix(b.pix);
+  if (pix === undefined) return null;
+  return {
+    fieldName: b.fieldName,
+    date: b.date,
+    startMinute: b.startMinute,
+    endMinute: b.endMinute,
+    priceCents: b.priceCents as number | null,
+    pix,
+    savedAt: b.savedAt,
+  };
+}
+
+function write(slug: string, bookings: SavedBooking[]) {
+  try {
+    if (bookings.length === 0) window.localStorage.removeItem(storageKey(slug));
+    else window.localStorage.setItem(storageKey(slug), JSON.stringify(bookings));
+  } catch {
+    // Armazenamento indisponível (modo privado, cota cheia): segue sem salvar.
+  }
+}
+
+/** Reservas feitas neste aparelho que ainda não passaram; descarta as antigas. */
+export function loadSavedBookings(slug: string, today: string): SavedBooking[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(window.localStorage.getItem(storageKey(slug)) ?? "[]");
+  } catch {
+    raw = [];
+  }
+  const all = Array.isArray(raw) ? raw.map(parseBooking).filter((b): b is SavedBooking => b !== null) : [];
+  const upcoming = all
+    .filter((b) => b.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startMinute - b.startMinute);
+  if (upcoming.length !== (Array.isArray(raw) ? raw.length : 0)) write(slug, upcoming);
+  return upcoming;
+}
+
+export function saveBooking(slug: string, today: string, booking: Ok["booking"], pix: Ok["pix"]) {
+  const next = [...loadSavedBookings(slug, today), { ...booking, pix, savedAt: Date.now() }]
+    .sort((a, b) => a.savedAt - b.savedAt)
+    .slice(-MAX_SAVED)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startMinute - b.startMinute);
+  write(slug, next);
+  return next;
+}
+
+export function removeSavedBooking(slug: string, today: string, savedAt: number) {
+  const next = loadSavedBookings(slug, today).filter((b) => b.savedAt !== savedAt);
+  write(slug, next);
+  return next;
+}

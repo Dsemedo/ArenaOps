@@ -7,11 +7,18 @@ import { Button, Input, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { DatePickerPopover } from "./date-nav";
 import { PixPayment } from "./pix-payment";
+import { WhatsAppIcon } from "./whatsapp-icon";
 import { addDaysISO, formatDateLabel, formatNotice, minuteToTime } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
 import { createPublicBookingAction, type PublicBookingResult } from "@/lib/public-actions";
 import type { PublicFieldSlots } from "@/lib/public-booking";
 import { formatBRL, priceForDuration } from "@/lib/money";
+import {
+  loadSavedBookings,
+  removeSavedBooking,
+  saveBooking,
+  type SavedBooking,
+} from "@/lib/saved-bookings";
 
 type SelectedSlot = {
   fieldId: string;
@@ -30,6 +37,129 @@ function formatDuration(minutes: number): string {
 
 type Confirmed = Extract<PublicBookingResult, { ok: true }>["booking"];
 type ConfirmedPix = Extract<PublicBookingResult, { ok: true }>["pix"];
+
+function bookingSummary(b: Confirmed): string {
+  const range = `${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
+  const price = b.priceCents !== null ? ` (${formatBRL(b.priceCents)})` : "";
+  return `${b.fieldName}, ${formatDateLabel(b.date)}, ${range}${price}`;
+}
+
+function SavedBookingsList({
+  bookings,
+  venuePhone,
+  onShowPix,
+  onRemove,
+}: {
+  bookings: SavedBooking[];
+  venuePhone: string | null;
+  onShowPix: (booking: SavedBooking) => void;
+  onRemove: (booking: SavedBooking) => void;
+}) {
+  return (
+    <section aria-labelledby="saved-bookings-title" className="space-y-2 animate-fade-up">
+      <h2 id="saved-bookings-title" className="font-display text-lg font-bold text-ink">
+        {bookings.length === 1 ? "Sua reserva" : "Suas reservas"}
+      </h2>
+      <ul className="space-y-2">
+        {bookings.map((b) => {
+          const waHref = venuePhone
+            ? whatsappHref(venuePhone, `Olá! Sobre minha reserva pelo link: ${bookingSummary(b)}.`)
+            : null;
+          return (
+            <li key={b.savedAt} className="rounded-2xl border border-turf/30 bg-lime-soft/50 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-display text-base font-bold text-turf-deep">{b.fieldName}</p>
+                  <p className="text-sm font-semibold text-ink">{formatDateLabel(b.date)}</p>
+                  <p className="font-sans text-sm font-semibold tabular-nums text-turf">
+                    {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
+                  </p>
+                  {b.priceCents !== null && (
+                    <p className="text-sm tabular-nums text-ink">{formatBRL(b.priceCents)}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemove(b)}
+                  className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-muted transition hover:bg-white hover:text-ink"
+                  aria-label={`Tirar da lista a reserva de ${formatDateLabel(b.date)}, ${minuteToTime(b.startMinute)}`}
+                >
+                  Tirar da lista
+                </button>
+              </div>
+              {(b.pix || waHref) && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {b.pix && (
+                    <button
+                      type="button"
+                      onClick={() => onShowPix(b)}
+                      className="rounded-xl bg-turf px-3 py-2 text-sm font-bold text-on-turf transition hover:brightness-110"
+                    >
+                      Ver Pix
+                    </button>
+                  )}
+                  {waHref && (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-lime px-3 py-2 text-sm font-bold text-turf-deep transition hover:brightness-95"
+                    >
+                      <WhatsAppIcon className="h-4 w-4" />
+                      Falar com a arena
+                    </a>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-muted">
+        Salvo só neste aparelho. Para mudar ou cancelar, fale com a arena.
+      </p>
+    </section>
+  );
+}
+
+function SavedPixSheet({
+  booking,
+  venuePhone,
+  onClose,
+}: {
+  booking: SavedBooking;
+  venuePhone: string | null;
+  onClose: () => void;
+}) {
+  if (!booking.pix) return null;
+  const waHref = venuePhone
+    ? whatsappHref(
+        venuePhone,
+        `Olá! Reservei pelo link: ${bookingSummary(booking)}. Segue o comprovante do Pix.`,
+      )
+    : null;
+  return (
+    <Sheet title="Sua reserva" onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-sm text-ink">{bookingSummary(booking)}</p>
+        <PixPayment pix={booking.pix} hasAmount={booking.priceCents !== null} />
+        {waHref && (
+          <a
+            href={waHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
+          >
+            Enviar comprovante no WhatsApp
+          </a>
+        )}
+        <Button type="button" variant="secondary" className="w-full" onClick={onClose}>
+          Fechar
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
 
 function PublicDateNav({
   today,
@@ -185,6 +315,16 @@ export function PublicBookingBoard({
   const [navigating, startNavigation] = useTransition();
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [duration, setDuration] = useState(durationOptions[0]);
+  const [saved, setSaved] = useState<SavedBooking[]>([]);
+  const [pixFor, setPixFor] = useState<SavedBooking | null>(null);
+
+  useEffect(() => {
+    setSaved(loadSavedBookings(slug, today));
+  }, [slug, today]);
+
+  const contactHref = venue.phone
+    ? whatsappHref(venue.phone, "Olá! Vim pelo link de reservas.")
+    : null;
 
   const fieldsForDuration = fields.map((field) => ({
     ...field,
@@ -210,7 +350,27 @@ export function PublicBookingBoard({
           <p className="text-xs text-muted">
             Reservas com pelo menos {formatNotice(minNoticeMinutes)} de antecedência.
           </p>
+          {contactHref && (
+            <a
+              href={contactHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-turf/25 bg-white/80 px-3 py-1.5 text-sm font-semibold text-turf transition hover:bg-lime-soft/60"
+            >
+              <WhatsAppIcon className="h-4 w-4" />
+              Falar com a arena
+            </a>
+          )}
         </header>
+
+        {saved.length > 0 && (
+          <SavedBookingsList
+            bookings={saved}
+            venuePhone={venue.phone}
+            onShowPix={setPixFor}
+            onRemove={(b) => setSaved(removeSavedBooking(slug, today, b.savedAt))}
+          />
+        )}
 
         <PublicDateNav
           today={today}
@@ -342,11 +502,16 @@ export function PublicBookingBoard({
           slot={selected}
           venue={venue}
           acceptsPix={acceptsPix}
+          onBooked={(booking, pix) => setSaved(saveBooking(slug, today, booking, pix))}
           onClose={(changed) => {
             setSelected(null);
             if (changed) router.refresh();
           }}
         />
+      )}
+
+      {pixFor && (
+        <SavedPixSheet booking={pixFor} venuePhone={venue.phone} onClose={() => setPixFor(null)} />
       )}
     </main>
   );
@@ -358,6 +523,7 @@ function BookingSheet({
   slot,
   venue,
   acceptsPix,
+  onBooked,
   onClose,
 }: {
   slug: string;
@@ -365,6 +531,7 @@ function BookingSheet({
   slot: SelectedSlot;
   venue: { name: string; phone: string | null };
   acceptsPix: boolean;
+  onBooked: (booking: Confirmed, pix: ConfirmedPix) => void;
   onClose: (changed: boolean) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -383,6 +550,7 @@ function BookingSheet({
       if (result.ok) {
         setConfirmed(result.booking);
         setPix(result.pix);
+        onBooked(result.booking, result.pix);
         return;
       }
       setError(result.error);
@@ -392,7 +560,7 @@ function BookingSheet({
 
   if (confirmed) {
     const confirmedRange = `${minuteToTime(confirmed.startMinute)}–${minuteToTime(confirmed.endMinute)}`;
-    const summary = `${confirmed.fieldName}, ${formatDateLabel(confirmed.date)}, ${confirmedRange}${confirmed.priceCents !== null ? ` (${formatBRL(confirmed.priceCents)})` : ""}`;
+    const summary = bookingSummary(confirmed);
     const waHref = venue.phone
       ? whatsappHref(
           venue.phone,
@@ -422,12 +590,13 @@ function BookingSheet({
           {pix ? (
             <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
               Seu horário está guardado. Ele só fica <strong>confirmado depois do pagamento</strong>:
-              pague pelo Pix abaixo e envie o comprovante para a {venue.name}.
+              pague pelo Pix abaixo e envie o comprovante para a {venue.name}. Se fechar esta tela,
+              a reserva e o Pix continuam no topo desta página.
             </p>
           ) : (
             <p className="text-sm text-muted">
-              Sua reserva já está na agenda da {venue.name}. Se precisar mudar ou cancelar, fale com
-              a arena.
+              Sua reserva já está na agenda da {venue.name}. Ela continua no topo desta página; se
+              precisar mudar ou cancelar, fale com a arena.
             </p>
           )}
           {pix && <PixPayment pix={pix} hasAmount={confirmed.priceCents !== null} />}
