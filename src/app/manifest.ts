@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "ArenaOps",
     short_name: "ArenaOps",
-    description: "Operação da arena em um só painel — horários, campos e mensalistas.",
+    description: "Operação da arena em um só painel — agenda, mensalistas e reservas pelo link.",
     start_url: "/entrar",
     scope: "/",
     display: "standalone",

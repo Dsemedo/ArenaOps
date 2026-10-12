@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL?.trim() || PRODUCTION_APP_URL),
   title: "ArenaOps — Operação da arena em um só painel",
   description:
-    "Painel para dono e equipe: horários, campos e mensalistas. Sem reserva pública.",
+    "Painel para dono e equipe: agenda dos campos, mensalistas e reservas pelo link com Pix.",
   applicationName: "ArenaOps",
   appleWebApp: {
     capable: true,

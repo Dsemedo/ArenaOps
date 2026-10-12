@@ -7,6 +7,13 @@ const WHATSAPP_HREF = FOUNDER_WHATSAPP
     )}`
   : null;
 
+const FEATURES = [
+  { title: "Agenda do dia", text: "Todos os campos e horários numa tela só." },
+  { title: "Reservas pelo link", text: "O cliente escolhe o horário e reserva sozinho." },
+  { title: "Pix na reserva", text: "Código copia e cola com o valor já preenchido." },
+  { title: "Mensalistas", text: "Horários fixos que se repetem toda semana." },
+];
+
 export default function HomePage() {
   return (
     <main className="relative min-h-dvh overflow-hidden">
@@ -37,14 +44,14 @@ export default function HomePage() {
             className="mt-5 max-w-xl font-display text-2xl font-semibold leading-snug text-ink sm:text-3xl animate-fade-up"
             style={{ animationDelay: "160ms" }}
           >
-            Operação da arena em um só painel.
+            Sua arena organizada, do horário ao pagamento.
           </h1>
           <p
             className="mt-4 max-w-lg text-base leading-relaxed text-muted animate-fade-up"
             style={{ animationDelay: "240ms" }}
           >
-            Organize o dia, os campos e os mensalistas com dono e equipe — sem página pública de
-            reserva, sem depender de planilha ou grupo no WhatsApp.
+            Agenda dos campos, mensalistas e reservas pelo link com Pix — num painel só para você
+            e sua equipe.
           </p>
           <div
             className="mt-8 flex flex-wrap gap-3 animate-fade-up"
@@ -74,6 +81,18 @@ export default function HomePage() {
               Acessar painel
             </Link>
           </div>
+
+          <ul
+            className="mt-12 grid gap-3 sm:grid-cols-2 animate-fade-up"
+            style={{ animationDelay: "400ms" }}
+          >
+            {FEATURES.map((f) => (
+              <li key={f.title} className="rounded-2xl border border-line bg-white/70 p-4">
+                <p className="font-display text-base font-bold text-ink">{f.title}</p>
+                <p className="mt-1 text-sm text-muted">{f.text}</p>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
     </main>
