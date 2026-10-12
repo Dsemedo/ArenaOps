@@ -245,8 +245,8 @@ export function AdminDayBoard({
               Minhas arenas
             </Link>
           )}
-          <InstallAppButton variant="sidebar" />
           <ChangePasswordButton variant="sidebar" />
+          <InstallAppButton variant="sidebar" />
           <form action={logoutAction}>
             <button
               type="submit"
@@ -262,50 +262,48 @@ export function AdminDayBoard({
       <div className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-3xl px-4 pb-20 pt-4 sm:px-6 sm:pt-6 lg:max-w-4xl lg:pb-10 lg:pt-8">
           {/* Mobile header */}
-          <header className="mb-3 flex items-center justify-between gap-3 animate-fade-up lg:hidden">
-            <div className="min-w-0">
+          <header className="mb-3 animate-fade-up lg:hidden">
+            <div className="flex items-center justify-between gap-2">
               <Link href={homeHref} className="font-display text-xs font-bold text-turf">
                 ArenaOps
               </Link>
-              <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
-              {isSystemAdmin ? (
-                <Link
-                  href="/sistema"
-                  className="mt-0.5 inline-block text-xs font-semibold text-muted hover:text-turf"
-                >
-                  Admin do sistema
-                </Link>
-              ) : null}
+              <div className="-mr-3 flex shrink-0 items-center">
+                <ChangePasswordButton />
+                <InstallAppButton />
+                <form action={logoutAction}>
+                  <button
+                    type="submit"
+                    className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+                  >
+                    Sair
+                  </button>
+                </form>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <ChangePasswordButton />
-              <form action={logoutAction}>
-                <button
-                  type="submit"
-                  className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
-                >
-                  Sair
-                </button>
-              </form>
-            </div>
+            <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
+            {isSystemAdmin ? (
+              <Link
+                href="/sistema"
+                className="mt-0.5 inline-block text-xs font-semibold text-muted hover:text-turf"
+              >
+                Admin do sistema
+              </Link>
+            ) : null}
           </header>
 
           {/* Mobile pills */}
-          <div className="mb-3 flex items-center gap-2 lg:hidden">
-            <nav className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5" aria-label="Seções do painel">
-              {visibleTabs.map((t) => (
-                <NavButton
-                  key={t.id}
-                  label={t.label}
-                  shortLabel={t.shortLabel}
-                  active={activeTab === t.id}
-                  onClick={() => selectTab(t.id)}
-                  variant="pill"
-                />
-              ))}
-            </nav>
-            <InstallAppButton variant="compact" className="shrink-0" />
-          </div>
+          <nav className="mb-3 flex gap-2 overflow-x-auto pb-0.5 lg:hidden" aria-label="Seções do painel">
+            {visibleTabs.map((t) => (
+              <NavButton
+                key={t.id}
+                label={t.label}
+                shortLabel={t.shortLabel}
+                active={activeTab === t.id}
+                onClick={() => selectTab(t.id)}
+                variant="pill"
+              />
+            ))}
+          </nav>
 
           {content}
         </div>
