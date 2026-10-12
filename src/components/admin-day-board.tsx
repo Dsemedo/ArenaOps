@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
-import { AppUsageTracker, InstallAppButton } from "./install-app";
+import { AppUsageTracker, InstallAppPanel, useCanInstallApp } from "./install-app";
 import {
   AdminConfigPanel,
   AdminMensalistasPanel,
@@ -17,7 +17,7 @@ import {
 } from "./admin-panels";
 import type { BlockedMensalista } from "@/lib/weekly";
 
-type TabId = "dia" | "mensalistas" | "config";
+type TabId = "dia" | "mensalistas" | "config" | "app";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
@@ -25,11 +25,12 @@ const AGENDA_POLL_MS = 2 * 60 * 1000;
 const TABS: { id: TabId; label: string; shortLabel: string; hint?: string }[] = [
   { id: "dia", label: "Agenda", shortLabel: "Agenda", hint: "Horários e marcações" },
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", hint: "Séries semanais" },
-  { id: "config", label: "Configurações", shortLabel: "Configurações", hint: "Arena e campos" },
+  { id: "config", label: "Configurações", shortLabel: "Ajustes", hint: "Arena e campos" },
+  { id: "app", label: "Instalar app", shortLabel: "App", hint: "Ícone na tela inicial" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
-  if (tab === "mensalistas" || tab === "config") return tab;
+  if (tab === "mensalistas" || tab === "config" || tab === "app") return tab;
   return "dia";
 }
 
@@ -66,7 +67,7 @@ function NavButton({
       <button
         type="button"
         onClick={onClick}
-        className={`rounded-full px-3 py-1.5 text-sm font-semibold transition sm:px-4 sm:py-2 ${
+        className={`shrink-0 rounded-full px-2.5 py-1.5 text-sm font-semibold transition sm:px-4 sm:py-2 ${
           active
             ? "bg-turf text-on-turf"
             : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
@@ -149,6 +150,12 @@ export function AdminDayBoard({
     [canConfigure, date],
   );
 
+  const canInstallApp = useCanInstallApp();
+
+  useEffect(() => {
+    if (canInstallApp === false && activeTab === "app") selectTab("dia");
+  }, [canInstallApp, activeTab, selectTab]);
+
   useEffect(() => {
     if (activeTab !== "dia") return;
 
@@ -160,7 +167,9 @@ export function AdminDayBoard({
     return () => window.clearInterval(id);
   }, [activeTab, router]);
 
-  const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
+  const visibleTabs = TABS.filter(
+    (t) => (t.id !== "config" || canConfigure) && (t.id !== "app" || canInstallApp === true),
+  );
 
   const content = (
     <div className={`space-y-3 transition-opacity sm:space-y-5 ${isDatePending ? "opacity-70" : "opacity-100"}`}>
@@ -197,6 +206,7 @@ export function AdminDayBoard({
       {activeTab === "config" && canConfigure && (
         <AdminConfigPanel fields={fields} venue={venue} slug={slug} />
       )}
+      {activeTab === "app" && <InstallAppPanel />}
     </div>
   );
 
@@ -245,7 +255,6 @@ export function AdminDayBoard({
               Minhas arenas
             </Link>
           )}
-          <InstallAppButton variant="sidebar" />
           <ChangePasswordButton variant="sidebar" />
           <form action={logoutAction}>
             <button
@@ -291,21 +300,18 @@ export function AdminDayBoard({
           </header>
 
           {/* Mobile pills */}
-          <div className="mb-3 flex items-center gap-2 lg:hidden">
-            <nav className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5" aria-label="Seções do painel">
-              {visibleTabs.map((t) => (
-                <NavButton
-                  key={t.id}
-                  label={t.label}
-                  shortLabel={t.shortLabel}
-                  active={activeTab === t.id}
-                  onClick={() => selectTab(t.id)}
-                  variant="pill"
-                />
-              ))}
-            </nav>
-            <InstallAppButton variant="compact" className="shrink-0" />
-          </div>
+          <nav className="mb-3 flex gap-2 overflow-x-auto pb-0.5 lg:hidden" aria-label="Seções do painel">
+            {visibleTabs.map((t) => (
+              <NavButton
+                key={t.id}
+                label={t.label}
+                shortLabel={t.shortLabel}
+                active={activeTab === t.id}
+                onClick={() => selectTab(t.id)}
+                variant="pill"
+              />
+            ))}
+          </nav>
 
           {content}
         </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { Button } from "./ui";
 import { INSTALL_PROMPT_EVENT } from "./pwa-register";
 import { recordAppUsageAction } from "@/lib/usage-actions";
@@ -80,61 +79,18 @@ export function AppUsageTracker() {
   return null;
 }
 
-export function InstallAppButton({
-  className = "",
-  variant = "link",
-}: {
-  className?: string;
-  variant?: "link" | "sidebar" | "compact";
-}) {
+/**
+ * `null` até detectar o aparelho (no servidor e no 1º render);
+ * `false` quando o painel já está aberto pelo app instalado.
+ */
+export function useCanInstallApp(): boolean | null {
   const env = useEnv();
-  const [open, setOpen] = useState(false);
-
-  if (!env || env.standalone) return null;
-
-  return (
-    <>
-      {variant === "compact" ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Instalar app"
-          className={`inline-flex items-center gap-1 rounded-xl border border-turf/25 bg-white/80 px-2.5 py-1.5 text-sm font-semibold text-turf transition hover:bg-lime-soft/60 ${className}`}
-        >
-          <PhoneIcon />
-          App
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={
-            variant === "sidebar"
-              ? `w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-muted transition hover:bg-sand hover:text-ink ${className}`
-              : `rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:bg-white/70 hover:text-ink ${className}`
-          }
-        >
-          Instalar app
-        </button>
-      )}
-      {open && <InstallAppSheet env={env} onClose={() => setOpen(false)} />}
-    </>
-  );
+  return env ? !env.standalone : null;
 }
 
-function InstallAppSheet({ env, onClose }: { env: Env; onClose: () => void }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  if (!mounted) return null;
+export function InstallAppPanel() {
+  const env = useEnv();
+  if (!env || env.standalone) return null;
 
   const title =
     env.platform === "ios"
@@ -143,36 +99,16 @@ function InstallAppSheet({ env, onClose }: { env: Env; onClose: () => void }) {
         ? "Instalar no Android"
         : "Instalar o app";
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
-      <button
-        type="button"
-        className="absolute inset-0 bg-ink/40 animate-fade-in"
-        aria-label="Fechar"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative z-10 max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-2xl border border-line bg-sand p-4 shadow-xl animate-sheet-up sm:rounded-2xl sm:animate-fade-up"
-      >
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-ink">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-white hover:text-ink"
-            aria-label="Fechar"
-          >
-            ×
-          </button>
-        </div>
-        <p className="mb-4 text-sm text-muted">
+  return (
+    <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
+      <div>
+        <h2 className="font-display text-xl font-bold text-ink">{title}</h2>
+        <p className="text-sm text-muted">
           O ArenaOps fica com ícone na tela inicial e abre em tela cheia, como um app — sem
           baixar nada da loja.
         </p>
-
+      </div>
+      <div className="max-w-lg">
         {env.platform === "ios" ? (
           <IosSteps env={env} />
         ) : env.platform === "android" ? (
@@ -180,13 +116,8 @@ function InstallAppSheet({ env, onClose }: { env: Env; onClose: () => void }) {
         ) : (
           <DesktopSteps />
         )}
-
-        <Button type="button" variant="secondary" className="mt-4 w-full" onClick={onClose}>
-          Fechar
-        </Button>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
 
@@ -325,24 +256,6 @@ function Step({
       <span className="min-w-0 flex-1 pt-0.5 text-sm text-ink">{children}</span>
       {icon && <span className="shrink-0 pt-0.5 text-turf">{icon}</span>}
     </li>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-4 w-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
-      <path d="M11 18.5h2" />
-    </svg>
   );
 }
 
