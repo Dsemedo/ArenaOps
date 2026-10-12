@@ -20,7 +20,6 @@ import type { PublicFieldSlots } from "@/lib/public-booking";
 import { formatBRL, priceForDuration } from "@/lib/money";
 import {
   loadSavedBookings,
-  removeSavedBooking,
   saveBooking,
   type SavedBooking,
 } from "@/lib/saved-bookings";
@@ -72,13 +71,11 @@ function SavedBookingsList({
   statuses,
   venuePhone,
   onShowPix,
-  onRemove,
 }: {
   bookings: SavedBooking[];
   statuses: Record<string, PublicBookingStatus>;
   venuePhone: string | null;
   onShowPix: (booking: SavedBooking) => void;
-  onRemove: (booking: SavedBooking) => void;
 }) {
   return (
     <section aria-labelledby="saved-bookings-title" className="space-y-2 animate-fade-up">
@@ -114,25 +111,15 @@ function SavedBookingsList({
                   <BookingStatusPill status={info.status} />
                 </div>
               )}
-              <div className="flex items-start justify-between gap-2">
-                <div className={`min-w-0 ${inactive ? "opacity-60" : ""}`}>
-                  <p className="font-display text-base font-bold text-turf-deep">{b.fieldName}</p>
-                  <p className="text-sm font-semibold text-ink">{formatDateLabel(b.date)}</p>
-                  <p className="font-sans text-sm font-semibold tabular-nums text-turf">
-                    {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
-                  </p>
-                  {b.priceCents !== null && (
-                    <p className="text-sm tabular-nums text-ink">{formatBRL(b.priceCents)}</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onRemove(b)}
-                  className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-muted transition hover:bg-white hover:text-ink"
-                  aria-label={`Tirar da lista a reserva de ${formatDateLabel(b.date)}, ${minuteToTime(b.startMinute)}`}
-                >
-                  Tirar da lista
-                </button>
+              <div className={inactive ? "opacity-60" : ""}>
+                <p className="font-display text-base font-bold text-turf-deep">{b.fieldName}</p>
+                <p className="text-sm font-semibold text-ink">{formatDateLabel(b.date)}</p>
+                <p className="font-sans text-sm font-semibold tabular-nums text-turf">
+                  {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
+                </p>
+                {b.priceCents !== null && (
+                  <p className="text-sm tabular-nums text-ink">{formatBRL(b.priceCents)}</p>
+                )}
               </div>
               {(showPix || waHref) && (
                 <div className="mt-2.5 flex flex-wrap gap-2">
@@ -443,7 +430,6 @@ export function PublicBookingBoard({
             statuses={statuses}
             venuePhone={venue.phone}
             onShowPix={setPixFor}
-            onRemove={(b) => setSaved(removeSavedBooking(slug, today, b.savedAt))}
           />
         )}
 

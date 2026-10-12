@@ -96,9 +96,3 @@ export function saveBooking(
   write(slug, next);
   return next;
 }
-
-export function removeSavedBooking(slug: string, today: string, savedAt: number) {
-  const next = loadSavedBookings(slug, today).filter((b) => b.savedAt !== savedAt);
-  write(slug, next);
-  return next;
-}
