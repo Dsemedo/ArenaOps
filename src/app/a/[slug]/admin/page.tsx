@@ -8,6 +8,7 @@ import {
 import { todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
+import { isFeatureEnabled } from "@/lib/features";
 
 export default async function AdminPage({
   params,
@@ -63,6 +64,9 @@ export default async function AdminPage({
     address: venue.address,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
+    publicMinNoticeMinutes: venue.publicMinNoticeMinutes,
+    publicBookingEnabled: venue.publicBookingEnabled,
+    publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
   };
 
   const fieldsDTO = venue.fields.map((f) => ({
@@ -70,6 +74,7 @@ export default async function AdminPage({
     name: f.name,
     sortOrder: f.sortOrder,
     active: f.active,
+    hourlyPriceCents: f.hourlyPriceCents,
   }));
 
   const bookingsDTO = bookings.map((b) => ({
@@ -86,6 +91,8 @@ export default async function AdminPage({
     status: b.status,
     recurrence: b.recurrence,
     seriesId: b.seriesId,
+    source: b.source,
+    priceCents: b.priceCents,
     fieldName: fieldNameById.get(b.fieldId),
   }));
 

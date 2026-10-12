@@ -100,6 +100,28 @@ export const venueSettingsSchema = z.object({
   address: z.string().max(200).optional(),
   openHour: z.coerce.number().int().min(0).max(23),
   closeHour: z.coerce.number().int().min(1).max(24),
+  publicMinNoticeMinutes: z.coerce
+    .number()
+    .int()
+    .refine((v) => [30, 60, 120, 180, 300, 720, 1440, 2880].includes(v), "Antecedência inválida")
+    .optional(),
+  publicBookingEnabled: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+});
+
+export const publicBookingSchema = z.object({
+  fieldId: z.string().min(1).max(64),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+  startMinute: z.coerce.number().int().min(0).max(24 * 60),
+  durationMinutes: z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 60 || v === 90 || v === 120, "Duração inválida — escolha 1h, 1h30 ou 2h"),
+  responsibleName: z.string().trim().min(2, "Informe seu nome").max(80, "Nome muito longo"),
+  customerPhone: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ""))
+    .refine((d) => d.length === 10 || d.length === 11, "Telefone inválido — use DDD + número"),
+  notes: z.string().trim().max(300, "Observação muito longa").optional(),
 });
 
 export const fieldSchema = z.object({

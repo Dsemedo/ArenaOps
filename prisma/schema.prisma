@@ -59,6 +59,10 @@ model Venue {
   openHour     Int           @default(8)
   closeHour    Int           @default(23)
   slotMinutes  Int           @default(60)
+  /// Reserva pública por link (/a/[slug]/reservar)
+  publicBookingEnabled Boolean @default(false)
+  /// Antecedência mínima para reservar pelo link
+  publicMinNoticeMinutes Int @default(30)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]
@@ -71,6 +75,8 @@ model Field {
   name         String
   sortOrder    Int
   active       Boolean        @default(true)
+  /// Valor/hora exibido na reserva pelo link (centavos); null = a combinar
+  hourlyPriceCents Int?
   venue        Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
   bookings     Booking[]
   weeklySeries WeeklySeries[]
@@ -92,11 +98,17 @@ model Booking {
   status          String  @default("confirmed")
   recurrence      String  @default("none")
   seriesId        String?
+  /// panel | public
+  source          String   @default("panel")
+  /// Valor informado ao cliente no momento da reserva (centavos)
+  priceCents      Int?
+  createdAt       DateTime @default(now())
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 
   @@unique([seriesId, date])
   @@index([fieldId, date])
   @@index([seriesId])
+  @@index([source, createdAt])
 }
 
 model WeeklySeries {

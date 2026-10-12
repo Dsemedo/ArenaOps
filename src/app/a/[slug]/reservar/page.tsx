@@ -1,0 +1,84 @@
+import type { Metadata } from "next";
+import { prisma } from "@/lib/db";
+import { nowInArenaTimeZone, formatDateLabel } from "@/lib/time";
+import {
+  getPublicAvailability,
+  isPublicBookingDate,
+  normalizeMinNotice,
+  PUBLIC_DURATION_OPTIONS,
+  publicBookingLastDate,
+} from "@/lib/public-booking";
+import { PublicBookingBoard } from "@/components/public-booking";
+import { isFeatureEnabled } from "@/lib/features";
+
+async function loadVenue(slug: string) {
+  return prisma.venue.findUnique({
+    where: { slug },
+    include: { fields: { orderBy: { sortOrder: "asc" } } },
+  });
+}
+
+function acceptsPublicBooking(slug: string, venue: { publicBookingEnabled: boolean } | null) {
+  return !!venue && venue.publicBookingEnabled && isFeatureEnabled("publicBooking", slug);
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    select: { name: true, publicBookingEnabled: true },
+  });
+  if (!venue || !acceptsPublicBooking(slug, venue)) return { title: "Reservas — ArenaOps" };
+  return {
+    title: `Reservar horário — ${venue.name}`,
+    description: `Veja os horários livres e marque seu jogo na ${venue.name}.`,
+  };
+}
+
+export default async function PublicBookingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ date?: string }>;
+}) {
+  const { slug } = await params;
+  const sp = await searchParams;
+  const venue = await loadVenue(slug);
+
+  if (!venue || !acceptsPublicBooking(slug, venue)) {
+    return (
+      <main className="field-atmosphere flex min-h-dvh items-center justify-center px-6">
+        <div className="max-w-sm space-y-2 text-center">
+          <h1 className="font-display text-2xl font-bold text-ink">Reservas indisponíveis</h1>
+          <p className="text-sm text-muted">
+            Esta arena não está aceitando reservas pelo link no momento. Fale direto com a arena
+            para marcar seu horário.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const now = nowInArenaTimeZone();
+  const date = sp.date && isPublicBookingDate(sp.date, now.date) ? sp.date : now.date;
+  const fields = await getPublicAvailability(venue, date, now);
+
+  return (
+    <PublicBookingBoard
+      slug={slug}
+      venue={{ name: venue.name, address: venue.address, phone: venue.phone }}
+      durationOptions={[...PUBLIC_DURATION_OPTIONS]}
+      minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}
+      today={now.date}
+      lastDate={publicBookingLastDate(now.date)}
+      selectedDate={date}
+      selectedDateLabel={formatDateLabel(date)}
+      fields={fields}
+    />
+  );
+}

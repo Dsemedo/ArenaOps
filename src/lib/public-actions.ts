@@ -1,0 +1,172 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "./db";
+import { createBookingAtomic } from "./bookings";
+import { ensureWeeklyBookingsForDate } from "./weekly";
+import { publicBookingSchema } from "./validators";
+import { formatPhoneBR } from "./phone";
+import { formatNotice, nowInArenaTimeZone } from "./time";
+import { isFeatureEnabled } from "./features";
+import { priceForDuration } from "./money";
+import {
+  PUBLIC_MAX_UPCOMING_PER_PHONE,
+  PUBLIC_VENUE_BURST_LIMIT,
+  PUBLIC_VENUE_BURST_WINDOW_MINUTES,
+  isPublicBookingDate,
+  isSlotBookableNow,
+  isValidPublicRange,
+  normalizeMinNotice,
+} from "./public-booking";
+
+export type PublicBookingResult =
+  | {
+      ok: true;
+      booking: {
+        fieldName: string;
+        date: string;
+        startMinute: number;
+        endMinute: number;
+        priceCents: number | null;
+      };
+    }
+  | { ok: false; error: string; slotTaken?: boolean };
+
+const UNAVAILABLE = "Esta arena não está aceitando reservas pelo link no momento.";
+
+export async function createPublicBookingAction(
+  slug: string,
+  formData: FormData,
+): Promise<PublicBookingResult> {
+  // Honeypot: campo invisível que só bots preenchem.
+  if (String(formData.get("website") || "").trim() !== "") {
+    return { ok: false, error: "Não foi possível concluir a reserva." };
+  }
+
+  const parsed = publicBookingSchema.safeParse({
+    fieldId: formData.get("fieldId"),
+    date: formData.get("date"),
+    startMinute: formData.get("startMinute"),
+    durationMinutes: formData.get("durationMinutes"),
+    responsibleName: formData.get("responsibleName"),
+    customerPhone: formData.get("customerPhone"),
+    notes: formData.get("notes") || undefined,
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+  const data = parsed.data;
+
+  if (typeof slug !== "string" || !/^[a-z0-9-]{1,64}$/.test(slug)) {
+    return { ok: false, error: UNAVAILABLE };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    include: { fields: true },
+  });
+  if (!venue || !venue.publicBookingEnabled || !isFeatureEnabled("publicBooking", slug)) {
+    return { ok: false, error: UNAVAILABLE };
+  }
+
+  const field = venue.fields.find((f) => f.id === data.fieldId && f.active);
+  if (!field) return { ok: false, error: "Campo indisponível" };
+
+  const now = nowInArenaTimeZone();
+  if (!isPublicBookingDate(data.date, now.date)) {
+    return { ok: false, error: "Data fora do período de reservas" };
+  }
+
+  if (!isValidPublicRange(venue.openHour, venue.closeHour, data.startMinute, data.durationMinutes)) {
+    return { ok: false, error: "Horário inválido" };
+  }
+  const slot = {
+    startMinute: data.startMinute,
+    endMinute: data.startMinute + data.durationMinutes,
+  };
+  if (!isSlotBookableNow(data.date, slot.startMinute, now, venue.publicMinNoticeMinutes)) {
+    return {
+      ok: false,
+      error: `Reservas pelo link precisam de pelo menos ${formatNotice(normalizeMinNotice(venue.publicMinNoticeMinutes))} de antecedência. Escolha outro horário.`,
+    };
+  }
+  const priceCents = priceForDuration(field.hourlyPriceCents, slot.endMinute - slot.startMinute);
+
+  const phone = formatPhoneBR(data.customerPhone);
+  const venueFieldIds = venue.fields.map((f) => f.id);
+
+  const [upcomingForPhone, recentBurst] = await Promise.all([
+    prisma.booking.count({
+      where: {
+        fieldId: { in: venueFieldIds },
+        source: "public",
+        status: "confirmed",
+        customerPhone: phone,
+        date: { gte: now.date },
+      },
+    }),
+    prisma.booking.count({
+      where: {
+        fieldId: { in: venueFieldIds },
+        source: "public",
+        createdAt: { gte: new Date(Date.now() - PUBLIC_VENUE_BURST_WINDOW_MINUTES * 60_000) },
+      },
+    }),
+  ]);
+
+  if (upcomingForPhone >= PUBLIC_MAX_UPCOMING_PER_PHONE) {
+    return {
+      ok: false,
+      error: `Este telefone já tem ${PUBLIC_MAX_UPCOMING_PER_PHONE} reservas futuras nesta arena. Fale com a arena para marcar mais.`,
+    };
+  }
+  if (recentBurst >= PUBLIC_VENUE_BURST_LIMIT) {
+    return {
+      ok: false,
+      error: "Muitas reservas em pouco tempo. Tente novamente em alguns minutos.",
+    };
+  }
+
+  // Mensalistas do dia precisam existir antes, senão o link "roubaria" o horário fixo.
+  await ensureWeeklyBookingsForDate(venue.id, data.date);
+
+  try {
+    await createBookingAtomic({
+      fieldId: field.id,
+      date: data.date,
+      startMinute: slot.startMinute,
+      endMinute: slot.endMinute,
+      responsibleName: data.responsibleName,
+      customerPhone: phone,
+      notes: data.notes || null,
+      paymentMethod: "unpaid",
+      recurrence: "none",
+      source: "public",
+      priceCents,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "CONFLICT") {
+      return {
+        ok: false,
+        slotTaken: true,
+        error: "Esse horário acabou de ser reservado. Escolha outro.",
+      };
+    }
+    console.error("Public booking failed:", err);
+    return { ok: false, error: "Não foi possível concluir a reserva. Tente novamente." };
+  }
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+
+  return {
+    ok: true,
+    booking: {
+      fieldName: field.name,
+      date: data.date,
+      startMinute: slot.startMinute,
+      endMinute: slot.endMinute,
+      priceCents,
+    },
+  };
+}

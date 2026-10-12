@@ -16,7 +16,10 @@ export type BookingFields = {
   status?: string;
 };
 
-export type CreateBookingInput = BookingFields;
+export type CreateBookingInput = BookingFields & {
+  source?: "panel" | "public";
+  priceCents?: number | null;
+};
 
 export type UpdateBookingInput = BookingFields & {
   bookingId: string;
@@ -71,6 +74,8 @@ export async function createBookingAtomic(input: CreateBookingInput) {
             recurrence: input.recurrence || "none",
             seriesId: input.seriesId || null,
             status: input.status || "confirmed",
+            source: input.source || "panel",
+            priceCents: input.priceCents ?? null,
           },
         });
       });

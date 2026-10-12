@@ -155,23 +155,29 @@ export function DateNav({
   );
 }
 
-function DatePickerPopover({
+export function DatePickerPopover({
   popoverRef,
   anchorRef,
   selected,
   today,
+  minDate,
+  maxDate,
   onSelect,
   onClose,
 }: {
   popoverRef: React.RefObject<HTMLDivElement | null>;
-  anchorRef: React.RefObject<HTMLDivElement | null>;
+  anchorRef: React.RefObject<HTMLElement | null>;
   selected: string;
   today: string;
+  minDate?: string;
+  maxDate?: string;
   onSelect: (dateISO: string) => void;
   onClose: () => void;
 }) {
   const selectedDate = parseISO(selected);
   const [month, setMonth] = useState(() => startOfMonth(selectedDate));
+  const canGoPrevMonth = !minDate || format(month, "yyyy-MM") > minDate.slice(0, 7);
+  const canGoNextMonth = !maxDate || format(month, "yyyy-MM") < maxDate.slice(0, 7);
   const [mounted, setMounted] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
 
@@ -214,7 +220,8 @@ function DatePickerPopover({
         <button
           type="button"
           onClick={() => setMonth((m) => addMonths(m, -1))}
-          className="rounded-lg px-2 py-1 text-sm font-semibold text-turf hover:bg-lime-soft/70"
+          disabled={!canGoPrevMonth}
+          className="rounded-lg px-2 py-1 text-sm font-semibold text-turf hover:bg-lime-soft/70 disabled:invisible"
           aria-label="Mês anterior"
         >
           ←
@@ -223,7 +230,8 @@ function DatePickerPopover({
         <button
           type="button"
           onClick={() => setMonth((m) => addMonths(m, 1))}
-          className="rounded-lg px-2 py-1 text-sm font-semibold text-turf hover:bg-lime-soft/70"
+          disabled={!canGoNextMonth}
+          className="rounded-lg px-2 py-1 text-sm font-semibold text-turf hover:bg-lime-soft/70 disabled:invisible"
           aria-label="Próximo mês"
         >
           →
@@ -244,19 +252,27 @@ function DatePickerPopover({
           const inMonth = isSameMonth(day, month);
           const isSelected = isSameDay(day, selectedDate);
           const isToday = iso === today;
+          const outOfRange = (minDate && iso < minDate) || (maxDate && iso > maxDate);
           return (
             <button
               key={iso}
               type="button"
               onClick={() => onSelect(iso)}
+              disabled={!!outOfRange}
               className={[
                 "h-8 rounded-lg text-xs font-semibold transition",
-                inMonth ? "text-ink" : "text-muted/35",
-                isSelected
-                  ? "bg-turf text-on-turf"
-                  : isToday
-                    ? "bg-lime-soft text-turf-deep"
-                    : "hover:bg-lime-soft/60",
+                outOfRange
+                  ? "cursor-not-allowed text-muted/30"
+                  : inMonth
+                    ? "text-ink"
+                    : "text-muted/35",
+                outOfRange
+                  ? ""
+                  : isSelected
+                    ? "bg-turf text-on-turf"
+                    : isToday
+                      ? "bg-lime-soft text-turf-deep"
+                      : "hover:bg-lime-soft/60",
               ].join(" ")}
             >
               {format(day, "d")}

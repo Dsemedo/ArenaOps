@@ -5,6 +5,27 @@ export function todayISO(): string {
   return format(new Date(), "yyyy-MM-dd");
 }
 
+const ARENA_TIME_ZONE = "America/Sao_Paulo";
+
+/** Data e minuto do dia no fuso das arenas — o servidor (Vercel) roda em UTC. */
+export function nowInArenaTimeZone(now: Date = new Date()): { date: string; minute: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: ARENA_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "00";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minute: Number(get("hour")) * 60 + Number(get("minute")),
+  };
+}
+
 export function formatDateLabel(dateISO: string): string {
   const d = parseISO(dateISO);
   const label = format(d, "EEEE, dd/MM", { locale: ptBR });
@@ -28,6 +49,12 @@ export function weekdayOf(dateISO: string): number {
 
 export function addDaysISO(dateISO: string, days: number): string {
   return format(addDays(parseISO(dateISO), days), "yyyy-MM-dd");
+}
+
+export function formatNotice(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = minutes / 60;
+  return `${hours} ${hours === 1 ? "hora" : "horas"}`;
 }
 
 export function minuteToTime(minute: number): string {

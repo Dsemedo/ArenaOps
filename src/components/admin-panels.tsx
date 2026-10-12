@@ -21,10 +21,12 @@ import {
   renameFieldAction,
   toggleFieldActiveAction,
   updateBookingAction,
+  updateFieldPriceAction,
   updateVenueSettingsAction,
   updateWeeklySeriesAction,
 } from "@/lib/actions";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
+import { centsToInput, formatBRL } from "@/lib/money";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 
@@ -33,6 +35,7 @@ export type FieldDTO = {
   name: string;
   sortOrder: number;
   active: boolean;
+  hourlyPriceCents: number | null;
 };
 
 export type BookingDTO = {
@@ -49,6 +52,8 @@ export type BookingDTO = {
   status: string;
   recurrence: string;
   seriesId: string | null;
+  source: string;
+  priceCents: number | null;
   fieldName?: string;
 };
 
@@ -60,10 +65,17 @@ export type VenueDTO = {
   address: string | null;
   openHour: number;
   closeHour: number;
+  publicMinNoticeMinutes: number;
+  publicBookingEnabled: boolean;
+  publicBookingAvailable: boolean;
 };
 
 function MensalistaTag() {
   return <Badge tone="lime">Mensalista</Badge>;
+}
+
+function PublicLinkTag() {
+  return <Badge tone="default">Link</Badge>;
 }
 
 function PaymentTag({ method }: { method: string }) {
@@ -466,6 +478,7 @@ function Timeline({
                 <span className="flex flex-wrap items-center gap-1.5">
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
+                  {b.source === "public" && <PublicLinkTag />}
                 </span>
                 {(b.customerPhone || b.notes?.trim()) && (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -803,6 +816,7 @@ function BookingDetailSheet({
               <BookingTitle b={booking} />
             </p>
             {isWeekly && <MensalistaTag />}
+            {booking.source === "public" && <PublicLinkTag />}
             <PaymentTag method={booking.paymentMethod} />
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
@@ -821,6 +835,12 @@ function BookingDetailSheet({
               <dt className="text-muted">Pagamento</dt>
               <dd className="font-medium text-ink">{paymentMethodLabel(booking.paymentMethod)}</dd>
             </div>
+            {booking.priceCents !== null && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Valor informado no link</dt>
+                <dd className="font-medium tabular-nums text-ink">{formatBRL(booking.priceCents)}</dd>
+              </div>
+            )}
             <div className="pt-0.5">
               <dt className="text-muted">Observações</dt>
               <dd className="mt-0.5 text-ink">
@@ -938,11 +958,14 @@ function Sheet({
 export function AdminFields({
   fields,
   slug,
+  publicBookingAvailable,
 }: {
   fields: FieldDTO[];
   slug: string;
+  publicBookingAvailable: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [priceSavedFieldId, setPriceSavedFieldId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const sorted = [...fields].sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -970,6 +993,16 @@ export function AdminFields({
     startTransition(async () => {
       const result = await renameFieldAction(slug, fieldId, formData);
       if (!result.ok) setError(result.error);
+    });
+  }
+
+  function savePrice(fieldId: string, formData: FormData) {
+    setError(null);
+    setPriceSavedFieldId(null);
+    startTransition(async () => {
+      const result = await updateFieldPriceAction(slug, fieldId, formData);
+      if (!result.ok) setError(result.error);
+      else setPriceSavedFieldId(fieldId);
     });
   }
 
@@ -1015,6 +1048,28 @@ export function AdminFields({
                 Renomear
               </Button>
             </form>
+            {publicBookingAvailable && (
+              <form className="mt-3" action={(fd) => savePrice(f.id, fd)}>
+                <div className="flex flex-wrap items-end gap-3">
+                  <Input
+                    label="Valor por hora no link (R$)"
+                    name="hourlyPrice"
+                    inputMode="decimal"
+                    placeholder="Ex: 100 ou 120,50"
+                    defaultValue={centsToInput(f.hourlyPriceCents)}
+                    className="min-w-[12rem] flex-1"
+                  />
+                  <Button type="submit" variant="secondary" disabled={pending}>
+                    Salvar valor
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-xs text-muted">
+                  {priceSavedFieldId === f.id
+                    ? "Valor salvo."
+                    : "Deixe vazio para mostrar “a combinar”."}
+                </p>
+              </form>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -1064,6 +1119,13 @@ export function AdminSettings({
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [publicEnabled, setPublicEnabled] = useState(venue.publicBookingEnabled);
+  const [origin, setOrigin] = useState("");
+  const [copied, setCopied] = useState(false);
+  const publicPath = `/a/${slug}/reservar`;
+  const publicUrl = `${origin}${publicPath}`;
+
+  useEffect(() => setOrigin(window.location.origin), []);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1075,6 +1137,16 @@ export function AdminSettings({
       if (!result.ok) setError(result.error);
       else setOk(true);
     });
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   }
 
   return (
@@ -1104,6 +1176,80 @@ export function AdminSettings({
             ))}
           </Select>
         </div>
+
+        {venue.publicBookingAvailable && (
+          <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
+            <div>
+              <p className="text-sm font-semibold text-ink">Reserva pelo link</p>
+              <p className="text-xs text-muted">
+                Clientes veem os horários livres e marcam sem login. A marcação entra na Agenda
+                com a etiqueta “Link”.
+              </p>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                name="publicBookingEnabled"
+                checked={publicEnabled}
+                onChange={(e) => setPublicEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[var(--turf)]"
+              />
+              Aceitar reservas pelo link
+            </label>
+
+            {/* Escondido (não removido) para os selects continuarem indo no submit. */}
+            <div className={publicEnabled ? "space-y-3" : "hidden"}>
+              <p className="text-xs text-muted">
+                O cliente escolhe jogar 1h, 1h30 ou 2h, com início de 30 em 30 minutos a partir
+                da abertura.
+              </p>
+
+              <Select
+                label="Antecedência mínima para reservar"
+                name="publicMinNoticeMinutes"
+                defaultValue={String(venue.publicMinNoticeMinutes)}
+                hint="Horários que começam antes disso não aparecem no link."
+              >
+                <option value="30">30 min</option>
+                <option value="60">1 hora</option>
+                <option value="120">2 horas</option>
+                <option value="180">3 horas</option>
+                <option value="300">5 horas</option>
+                <option value="720">12 horas</option>
+                <option value="1440">24 horas</option>
+                <option value="2880">48 horas</option>
+              </Select>
+
+              <p className="text-xs text-muted">
+                O valor por hora de cada campo é definido em Campos, acima.
+              </p>
+
+              {venue.publicBookingEnabled ? (
+                <div className="space-y-2">
+                  <p className="break-all rounded-lg bg-sand px-3 py-2 font-mono text-xs text-ink">
+                    {publicUrl}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="secondary" className="flex-1" onClick={copyLink}>
+                      {copied ? "Copiado" : "Copiar link"}
+                    </Button>
+                    <a
+                      href={publicPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex flex-1 items-center justify-center rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-lime-soft/60"
+                    >
+                      Abrir
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">O link aparece aqui depois de salvar.</p>
+              )}
+            </div>
+          </div>
+        )}
 
         {error && (
           <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
@@ -1514,7 +1660,11 @@ export function AdminConfigPanel({
 }) {
   return (
     <div className="space-y-10 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <AdminFields fields={fields} slug={slug} />
+      <AdminFields
+        fields={fields}
+        slug={slug}
+        publicBookingAvailable={venue.publicBookingAvailable}
+      />
       <AdminSettings venue={venue} slug={slug} />
     </div>
   );

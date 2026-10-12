@@ -13,6 +13,8 @@ import {
   venueSettingsSchema,
 } from "./validators";
 import { createBookingAtomic, updateBookingAtomic } from "./bookings";
+import { isFeatureEnabled } from "./features";
+import { parseBRLToCents } from "./money";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import {
   USER_COOKIE,
@@ -506,6 +508,8 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
     address: formData.get("address") || undefined,
     openHour: formData.get("openHour"),
     closeHour: formData.get("closeHour"),
+    publicMinNoticeMinutes: formData.get("publicMinNoticeMinutes") ?? undefined,
+    publicBookingEnabled: formData.get("publicBookingEnabled"),
   });
 
   if (!parsed.success) {
@@ -517,6 +521,11 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
     return { ok: false as const, error: "Fechamento deve ser após abertura" };
   }
 
+  const publicBookingAvailable = isFeatureEnabled("publicBooking", slug);
+  if (publicBookingAvailable && data.publicMinNoticeMinutes === undefined) {
+    return { ok: false as const, error: "Antecedência inválida" };
+  }
+
   await prisma.venue.update({
     where: { slug },
     data: {
@@ -525,10 +534,17 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
       address: data.address || null,
       openHour: data.openHour,
       closeHour: data.closeHour,
+      ...(publicBookingAvailable
+        ? {
+            publicMinNoticeMinutes: data.publicMinNoticeMinutes,
+            publicBookingEnabled: data.publicBookingEnabled,
+          }
+        : {}),
     },
   });
 
   revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };
 }
 
@@ -592,6 +608,33 @@ export async function renameFieldAction(slug: string, fieldId: string, formData:
 
   await prisma.field.update({ where: { id: fieldId }, data: { name: parsed.data.name } });
   revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+export async function updateFieldPriceAction(slug: string, fieldId: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+  if (!isFeatureEnabled("publicBooking", slug)) {
+    return { ok: false as const, error: "Funcionalidade indisponível para esta arena" };
+  }
+
+  const raw = formData.get("hourlyPrice");
+  const hourlyPriceCents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  if (hourlyPriceCents === undefined) {
+    return { ok: false as const, error: "Valor inválido — use, por exemplo, 100 ou 120,50" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    include: { fields: true },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+  if (!venue.fields.find((f) => f.id === fieldId)) {
+    return { ok: false as const, error: "Campo não encontrado" };
+  }
+
+  await prisma.field.update({ where: { id: fieldId }, data: { hourlyPriceCents } });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };
 }
 

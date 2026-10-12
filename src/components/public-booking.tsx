@@ -1,0 +1,562 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
+import { Button, Input, Textarea } from "./ui";
+import { PhoneInput } from "./phone-input";
+import { DatePickerPopover } from "./date-nav";
+import { addDaysISO, formatDateLabel, formatNotice, minuteToTime } from "@/lib/time";
+import { whatsappHref } from "@/lib/whatsapp";
+import { createPublicBookingAction, type PublicBookingResult } from "@/lib/public-actions";
+import type { PublicFieldSlots } from "@/lib/public-booking";
+import { formatBRL, priceForDuration } from "@/lib/money";
+
+type SelectedSlot = {
+  fieldId: string;
+  fieldName: string;
+  startMinute: number;
+  endMinute: number;
+  priceCents: number | null;
+};
+
+function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
+}
+
+type Confirmed = Extract<PublicBookingResult, { ok: true }>["booking"];
+
+function PublicDateNav({
+  today,
+  lastDate,
+  selectedDate,
+  selectedDateLabel,
+  onChange,
+}: {
+  today: string;
+  lastDate: string;
+  selectedDate: string;
+  selectedDateLabel: string;
+  onChange: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const prev = addDaysISO(selectedDate, -1);
+  const next = addDaysISO(selectedDate, 1);
+  const relative =
+    selectedDate === today ? "Hoje" : selectedDate === addDaysISO(today, 1) ? "Amanhã" : null;
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const arrowClass =
+    "shrink-0 self-center rounded-xl px-3 py-2.5 text-base font-semibold text-turf transition hover:bg-lime-soft/70 disabled:cursor-not-allowed disabled:text-muted/30 disabled:hover:bg-transparent";
+
+  return (
+    <nav
+      aria-label="Escolher dia"
+      className="flex items-stretch gap-1 rounded-2xl border border-line bg-white/80 p-1.5 animate-fade-up"
+    >
+      <button
+        type="button"
+        onClick={() => onChange(prev)}
+        disabled={selectedDate <= today}
+        className={arrowClass}
+        aria-label="Dia anterior"
+      >
+        ←
+      </button>
+
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`Escolher data. Selecionado: ${selectedDateLabel}`}
+        className="flex min-w-0 flex-1 items-center justify-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-lime-soft/60 active:scale-[0.99]"
+      >
+        <CalendarIcon />
+        <span className="min-w-0 text-left leading-tight">
+          {relative && (
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-turf">
+              {relative}
+            </span>
+          )}
+          <span className="block truncate font-display text-base font-bold text-ink sm:text-lg">
+            {selectedDateLabel}
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onChange(next)}
+        disabled={selectedDate >= lastDate}
+        className={arrowClass}
+        aria-label="Próximo dia"
+      >
+        →
+      </button>
+
+      {open && (
+        <DatePickerPopover
+          popoverRef={popoverRef}
+          anchorRef={triggerRef}
+          selected={selectedDate}
+          today={today}
+          minDate={today}
+          maxDate={lastDate}
+          onSelect={(d) => {
+            setOpen(false);
+            onChange(d);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </nav>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-5 w-5 shrink-0 text-turf"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+      <path d="M16 2.5v4M8 2.5v4M3 9.5h18" />
+    </svg>
+  );
+}
+
+export function PublicBookingBoard({
+  slug,
+  venue,
+  durationOptions,
+  minNoticeMinutes,
+  today,
+  lastDate,
+  selectedDate,
+  selectedDateLabel,
+  fields,
+}: {
+  slug: string;
+  venue: { name: string; address: string | null; phone: string | null };
+  durationOptions: number[];
+  minNoticeMinutes: number;
+  today: string;
+  lastDate: string;
+  selectedDate: string;
+  selectedDateLabel: string;
+  fields: PublicFieldSlots[];
+}) {
+  const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
+  const [selected, setSelected] = useState<SelectedSlot | null>(null);
+  const [duration, setDuration] = useState(durationOptions[0]);
+
+  const fieldsForDuration = fields.map((field) => ({
+    ...field,
+    priceCents: priceForDuration(field.hourlyPriceCents, duration),
+    freeStarts: field.starts.filter((s) => s.freeMinutes >= duration),
+  }));
+  const totalFree = fieldsForDuration.reduce((n, f) => n + f.freeStarts.length, 0);
+
+  function goToDate(date: string) {
+    if (date === selectedDate || date < today || date > lastDate) return;
+    startNavigation(() => {
+      router.push(`/a/${slug}/reservar?date=${date}`, { scroll: false });
+    });
+  }
+
+  return (
+    <main className="field-atmosphere min-h-dvh">
+      <div className="mx-auto max-w-2xl space-y-5 px-4 pb-16 pt-6 sm:pt-10">
+        <header className="space-y-1 animate-fade-up">
+          <p className="text-xs font-semibold uppercase tracking-wide text-turf">Reservar horário</p>
+          <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">{venue.name}</h1>
+          {venue.address && <p className="text-sm text-muted">{venue.address}</p>}
+          <p className="text-xs text-muted">
+            Reservas com pelo menos {formatNotice(minNoticeMinutes)} de antecedência.
+          </p>
+        </header>
+
+        <PublicDateNav
+          today={today}
+          lastDate={lastDate}
+          selectedDate={selectedDate}
+          selectedDateLabel={selectedDateLabel}
+          onChange={goToDate}
+        />
+
+        <div className="space-y-2 animate-fade-up">
+          <p id="duration-label" className="text-sm font-semibold text-ink">
+            Quanto tempo de jogo?
+          </p>
+          <div
+            role="radiogroup"
+            aria-labelledby="duration-label"
+            className="grid gap-1 rounded-2xl border border-line bg-white/80 p-1"
+            style={{ gridTemplateColumns: `repeat(${durationOptions.length}, minmax(0, 1fr))` }}
+          >
+            {durationOptions.map((option) => {
+              const active = option === duration;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDuration(option)}
+                  className={[
+                    "rounded-xl px-3 py-2.5 text-sm font-bold tabular-nums transition",
+                    active
+                      ? "bg-turf text-on-turf shadow-sm"
+                      : "text-ink hover:bg-lime-soft/60",
+                  ].join(" ")}
+                >
+                  {formatDuration(option)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <section
+          aria-busy={navigating}
+          className={`space-y-4 transition-opacity ${navigating ? "opacity-50" : ""}`}
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-ink">Horários disponíveis</h2>
+            <p className="text-xs text-muted">
+              {totalFree} {totalFree === 1 ? "opção" : "opções"} de {formatDuration(duration)}
+            </p>
+          </div>
+
+          {totalFree === 0 ? (
+            <div className="rounded-2xl border border-line bg-white/70 px-4 py-6 text-center">
+              <p className="text-sm font-semibold text-ink">
+                Nenhum horário livre de {formatDuration(duration)} neste dia
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                {duration > durationOptions[0]
+                  ? "Tente um tempo menor ou toque na data acima para escolher outro dia."
+                  : "Toque na data acima para escolher outro dia."}
+              </p>
+            </div>
+          ) : (
+            fieldsForDuration.map((field) => (
+              <div key={field.fieldId} className="rounded-2xl border border-line bg-white/80 p-4">
+                <div className="mb-3 flex items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-ink">{field.fieldName}</h3>
+                    <p className="text-xs font-semibold tabular-nums text-turf">
+                      {field.priceCents !== null
+                        ? `${formatBRL(field.priceCents)} por ${formatDuration(duration)}`
+                        : "Valor a combinar com a arena"}
+                    </p>
+                  </div>
+                  <span className="text-xs text-muted">
+                    {field.freeStarts.length} {field.freeStarts.length === 1 ? "livre" : "livres"}
+                  </span>
+                </div>
+                {field.freeStarts.length === 0 ? (
+                  <p className="rounded-xl bg-sand px-3 py-2.5 text-sm text-muted">
+                    Sem horário livre de {formatDuration(duration)} neste campo.
+                  </p>
+                ) : (
+                  <ul className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                    {field.freeStarts.map((start) => {
+                      const endMinute = start.startMinute + duration;
+                      return (
+                        <li key={start.startMinute}>
+                          <button
+                            type="button"
+                            disabled={navigating}
+                            onClick={() =>
+                              setSelected({
+                                fieldId: field.fieldId,
+                                fieldName: field.fieldName,
+                                startMinute: start.startMinute,
+                                endMinute,
+                                priceCents: field.priceCents,
+                              })
+                            }
+                            aria-label={`${field.fieldName}, ${minuteToTime(start.startMinute)} às ${minuteToTime(endMinute)}`}
+                            className="w-full rounded-xl border border-turf/25 bg-white px-1 py-2 text-sm font-semibold tabular-nums text-turf transition hover:border-turf hover:bg-lime-soft/60 active:scale-[0.98]"
+                          >
+                            {minuteToTime(start.startMinute)}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ))
+          )}
+        </section>
+
+        <p className="pt-4 text-center text-xs text-muted">
+          Reserva sem pagamento online — combine o pagamento direto com a arena.
+        </p>
+      </div>
+
+      {selected && (
+        <BookingSheet
+          slug={slug}
+          date={selectedDate}
+          slot={selected}
+          venue={venue}
+          onClose={(changed) => {
+            setSelected(null);
+            if (changed) router.refresh();
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function BookingSheet({
+  slug,
+  date,
+  slot,
+  venue,
+  onClose,
+}: {
+  slug: string;
+  date: string;
+  slot: SelectedSlot;
+  venue: { name: string; phone: string | null };
+  onClose: (changed: boolean) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [slotTaken, setSlotTaken] = useState(false);
+  const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
+  const range = `${minuteToTime(slot.startMinute)}–${minuteToTime(slot.endMinute)}`;
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const result = await createPublicBookingAction(slug, fd);
+      if (result.ok) {
+        setConfirmed(result.booking);
+        return;
+      }
+      setError(result.error);
+      setSlotTaken(!!result.slotTaken);
+    });
+  }
+
+  if (confirmed) {
+    const confirmedRange = `${minuteToTime(confirmed.startMinute)}–${minuteToTime(confirmed.endMinute)}`;
+    const waHref = venue.phone
+      ? whatsappHref(
+          venue.phone,
+          `Olá! Acabei de reservar pelo link: ${confirmed.fieldName}, ${formatDateLabel(confirmed.date)}, ${confirmedRange}${confirmed.priceCents !== null ? ` (${formatBRL(confirmed.priceCents)})` : ""}.`,
+        )
+      : null;
+    return (
+      <Sheet title="Horário reservado" onClose={() => onClose(true)}>
+        <div className="space-y-3">
+          <div className="rounded-xl border border-turf/30 bg-lime-soft/60 p-3">
+            <p className="font-display text-base font-bold text-turf-deep">{confirmed.fieldName}</p>
+            <p className="text-sm font-semibold text-ink">{formatDateLabel(confirmed.date)}</p>
+            <p className="font-sans text-sm font-semibold tabular-nums text-turf">{confirmedRange}</p>
+            <p className="mt-1.5 text-sm text-ink">
+              {confirmed.priceCents !== null ? (
+                <>
+                  Valor: <span className="font-bold tabular-nums">{formatBRL(confirmed.priceCents)}</span>{" "}
+                  — pague direto na arena.
+                </>
+              ) : (
+                "Valor a combinar com a arena."
+              )}
+            </p>
+          </div>
+          <p className="text-sm text-muted">
+            Sua reserva já está na agenda da {venue.name}. Se precisar mudar ou cancelar, fale com
+            a arena.
+          </p>
+          {waHref && (
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center justify-center rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
+            >
+              Avisar a arena no WhatsApp
+            </a>
+          )}
+          <Button type="button" variant="secondary" className="w-full" onClick={() => onClose(true)}>
+            Fechar
+          </Button>
+        </div>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet title="Confirmar reserva" onClose={() => !pending && onClose(slotTaken)}>
+      <form onSubmit={onSubmit} className="space-y-3">
+        <div className="rounded-xl border border-line bg-white/80 p-3">
+          <p className="font-display text-base font-bold text-ink">{slot.fieldName}</p>
+          <p className="text-sm text-muted">{formatDateLabel(date)}</p>
+          <p className="font-sans text-sm font-semibold tabular-nums text-turf">{range}</p>
+          <p className="mt-1.5 text-sm text-ink">
+            {slot.priceCents !== null ? (
+              <>
+                Valor: <span className="font-bold tabular-nums">{formatBRL(slot.priceCents)}</span>{" "}
+                ({formatDuration(slot.endMinute - slot.startMinute)})
+              </>
+            ) : (
+              "Valor a combinar com a arena."
+            )}
+          </p>
+        </div>
+
+        <input type="hidden" name="fieldId" value={slot.fieldId} />
+        <input type="hidden" name="date" value={date} />
+        <input type="hidden" name="startMinute" value={slot.startMinute} />
+        <input type="hidden" name="durationMinutes" value={slot.endMinute - slot.startMinute} />
+
+        <div aria-hidden className="hidden">
+          <label>
+            Website
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+          </label>
+        </div>
+
+        <Input
+          label="Seu nome"
+          name="responsibleName"
+          required
+          minLength={2}
+          maxLength={80}
+          autoComplete="name"
+          disabled={slotTaken}
+        />
+        <PhoneInput label="WhatsApp" required hint="A arena usa esse número para falar com você." />
+        <Textarea
+          label="Observação"
+          name="notes"
+          maxLength={300}
+          placeholder="Opcional"
+          disabled={slotTaken}
+        />
+
+        {error && (
+          <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        )}
+
+        {slotTaken ? (
+          <Button type="button" className="w-full" onClick={() => onClose(true)}>
+            Escolher outro horário
+          </Button>
+        ) : (
+          <Button type="submit" className="w-full" disabled={pending}>
+            {pending ? "Reservando…" : "Confirmar reserva"}
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+function Sheet({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
+      <button
+        type="button"
+        className="absolute inset-0 bg-ink/40 animate-fade-in"
+        aria-label="Fechar"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-line bg-sand p-4 shadow-xl animate-sheet-up sm:rounded-2xl sm:animate-fade-up"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="font-display text-base font-bold text-ink">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-white hover:text-ink"
+            aria-label="Fechar"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden
+              className="h-5 w-5"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
