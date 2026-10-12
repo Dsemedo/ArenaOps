@@ -292,6 +292,33 @@ export async function cancelBookingAction(
   return { ok: true as const };
 }
 
+/** Dono confirma uma reserva feita pelo link; o cliente passa a ver "Confirmada". */
+export async function confirmPublicBookingAction(slug: string, bookingId: string) {
+  await assertVenue(slug, "owner");
+
+  if (typeof bookingId !== "string" || !bookingId) {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: { field: { select: { venue: { select: { slug: true } } } } },
+  });
+  if (!booking || booking.field.venue.slug !== slug) {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  if (booking.source !== "public" || booking.status !== "confirmed") {
+    return { ok: false as const, error: "Esta marcação não precisa de confirmação" };
+  }
+
+  await prisma.booking.updateMany({
+    where: { id: bookingId, ownerConfirmedAt: null, status: "confirmed" },
+    data: { ownerConfirmedAt: new Date() },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
 /** Encerra a série do mensalista a partir de hoje (não cria mais marcações). */
 export async function endWeeklySeriesAction(slug: string, seriesId: string) {
   await assertVenue(slug, "owner");

@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "./db";
 import { createBookingAtomic } from "./bookings";
@@ -31,10 +32,26 @@ export type PublicBookingResult =
         priceCents: number | null;
       };
       pix: { keyType: string; key: string; receiverName: string; code: string } | null;
+      /** Código secreto para o aparelho do cliente consultar o status depois. */
+      statusToken: string;
     }
   | { ok: false; error: string; slotTaken?: boolean };
 
+export type PublicBookingStatus = {
+  status: "pending" | "confirmed" | "cancelled" | "missing";
+  fieldName?: string;
+  date?: string;
+  startMinute?: number;
+  endMinute?: number;
+};
+
 const UNAVAILABLE = "Esta arena não está aceitando reservas pelo link no momento.";
+const STATUS_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const MAX_STATUS_TOKENS = 10;
+
+function hashStatusToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
 
 export async function createPublicBookingAction(
   slug: string,
@@ -146,6 +163,8 @@ export async function createPublicBookingAction(
   // Mensalistas do dia precisam existir antes, senão o link "roubaria" o horário fixo.
   await ensureWeeklyBookingsForDate(venue.id, data.date);
 
+  const statusToken = randomBytes(32).toString("base64url");
+
   try {
     await createBookingAtomic({
       fieldId: field.id,
@@ -159,6 +178,7 @@ export async function createPublicBookingAction(
       recurrence: "none",
       source: "public",
       priceCents,
+      publicTokenHash: hashStatusToken(statusToken),
     });
   } catch (err) {
     if (err instanceof Error && err.message === "CONFLICT") {
@@ -185,5 +205,56 @@ export async function createPublicBookingAction(
       priceCents,
     },
     pix,
+    statusToken,
   };
+}
+
+/**
+ * Status das reservas feitas neste aparelho. Só quem tem o código recebido ao reservar
+ * consegue consultar; a resposta não traz nome nem telefone.
+ */
+export async function getPublicBookingStatusesAction(
+  slug: string,
+  tokens: unknown,
+): Promise<Record<string, PublicBookingStatus>> {
+  if (typeof slug !== "string" || !/^[a-z0-9-]{1,64}$/.test(slug)) return {};
+  if (!Array.isArray(tokens)) return {};
+  const valid = Array.from(
+    new Set(tokens.filter((t): t is string => typeof t === "string" && STATUS_TOKEN_RE.test(t))),
+  ).slice(0, MAX_STATUS_TOKENS);
+  if (valid.length === 0) return {};
+
+  const byHash = new Map(valid.map((t) => [hashStatusToken(t), t]));
+  const rows = await prisma.booking.findMany({
+    where: {
+      publicTokenHash: { in: Array.from(byHash.keys()) },
+      source: "public",
+      field: { venue: { slug } },
+    },
+    select: {
+      publicTokenHash: true,
+      date: true,
+      startMinute: true,
+      endMinute: true,
+      status: true,
+      ownerConfirmedAt: true,
+      field: { select: { name: true } },
+    },
+  });
+
+  const result: Record<string, PublicBookingStatus> = {};
+  for (const token of valid) result[token] = { status: "missing" };
+  for (const row of rows) {
+    const token = row.publicTokenHash ? byHash.get(row.publicTokenHash) : undefined;
+    if (!token) continue;
+    result[token] = {
+      status:
+        row.status === "cancelled" ? "cancelled" : row.ownerConfirmedAt ? "confirmed" : "pending",
+      fieldName: row.field.name,
+      date: row.date,
+      startMinute: row.startMinute,
+      endMinute: row.endMinute,
+    };
+  }
+  return result;
 }

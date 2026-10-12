@@ -65,8 +65,8 @@ export function PixPayment({
         <p className="text-sm font-semibold text-ink">Pagar com Pix</p>
         <p className="text-xs text-muted">
           {hasAmount
-            ? "Copie o código e cole no app do banco, em Pix copia e cola — o valor já vai preenchido."
-            : "Copie o código e cole no app do banco, em Pix copia e cola. Combine o valor com a arena."}
+            ? "O valor já vai preenchido."
+            : "Combine o valor com a arena."}
         </p>
       </div>
 

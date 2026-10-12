@@ -2,10 +2,16 @@ import type { PublicBookingResult } from "./public-actions";
 
 type Ok = Extract<PublicBookingResult, { ok: true }>;
 
-export type SavedBooking = Ok["booking"] & { pix: Ok["pix"]; savedAt: number };
+export type SavedBooking = Ok["booking"] & {
+  pix: Ok["pix"];
+  savedAt: number;
+  /** Ausente nas reservas salvas antes de existir a consulta de status. */
+  token?: string;
+};
 
 const MAX_SAVED = 10;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 function storageKey(slug: string) {
   return `arenaops:reservas:${slug}`;
@@ -38,6 +44,7 @@ function parseBooking(value: unknown): SavedBooking | null {
   if (typeof b.savedAt !== "number") return null;
   const pix = parsePix(b.pix);
   if (pix === undefined) return null;
+  if (b.token !== undefined && !(typeof b.token === "string" && TOKEN_RE.test(b.token))) return null;
   return {
     fieldName: b.fieldName,
     date: b.date,
@@ -46,6 +53,7 @@ function parseBooking(value: unknown): SavedBooking | null {
     priceCents: b.priceCents as number | null,
     pix,
     savedAt: b.savedAt,
+    ...(b.token ? { token: b.token as string } : {}),
   };
 }
 
@@ -74,8 +82,14 @@ export function loadSavedBookings(slug: string, today: string): SavedBooking[] {
   return upcoming;
 }
 
-export function saveBooking(slug: string, today: string, booking: Ok["booking"], pix: Ok["pix"]) {
-  const next = [...loadSavedBookings(slug, today), { ...booking, pix, savedAt: Date.now() }]
+export function saveBooking(
+  slug: string,
+  today: string,
+  booking: Ok["booking"],
+  pix: Ok["pix"],
+  token: string,
+) {
+  const next = [...loadSavedBookings(slug, today), { ...booking, pix, token, savedAt: Date.now() }]
     .sort((a, b) => a.savedAt - b.savedAt)
     .slice(-MAX_SAVED)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startMinute - b.startMinute);

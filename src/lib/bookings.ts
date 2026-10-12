@@ -19,6 +19,7 @@ export type BookingFields = {
 export type CreateBookingInput = BookingFields & {
   source?: "panel" | "public";
   priceCents?: number | null;
+  publicTokenHash?: string | null;
 };
 
 export type UpdateBookingInput = BookingFields & {
@@ -76,6 +77,7 @@ export async function createBookingAtomic(input: CreateBookingInput) {
             status: input.status || "confirmed",
             source: input.source || "panel",
             priceCents: input.priceCents ?? null,
+            publicTokenHash: input.publicTokenHash ?? null,
           },
         });
       });

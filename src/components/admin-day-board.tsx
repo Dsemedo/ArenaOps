@@ -22,10 +22,10 @@ type TabId = "dia" | "mensalistas" | "config";
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
 
-const TABS: { id: TabId; label: string; shortLabel: string; hint?: string }[] = [
-  { id: "dia", label: "Agenda", shortLabel: "Agenda", hint: "Horários e marcações" },
-  { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", hint: "Séries semanais" },
-  { id: "config", label: "Configurações", shortLabel: "Configurações", hint: "Arena e campos" },
+const TABS: { id: TabId; label: string; shortLabel: string }[] = [
+  { id: "dia", label: "Agenda", shortLabel: "Agenda" },
+  { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas" },
+  { id: "config", label: "Configurações", shortLabel: "Configurações" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
@@ -49,14 +49,12 @@ function syncTabInUrl(tab: TabId, date: string) {
 function NavButton({
   label,
   shortLabel,
-  hint,
   active,
   onClick,
   variant,
 }: {
   label: string;
   shortLabel?: string;
-  hint?: string;
   active: boolean;
   onClick: () => void;
   variant: "pill" | "sidebar";
@@ -89,11 +87,6 @@ function NavButton({
       }`}
     >
       <span className="block text-sm font-semibold">{label}</span>
-      {hint && (
-        <span className={`mt-0.5 block text-xs ${active ? "text-on-turf/80" : "text-muted"}`}>
-          {hint}
-        </span>
-      )}
     </button>
   );
 }
@@ -221,7 +214,6 @@ export function AdminDayBoard({
             <NavButton
               key={t.id}
               label={t.label}
-              hint={t.hint}
               active={activeTab === t.id}
               onClick={() => selectTab(t.id)}
               variant="sidebar"

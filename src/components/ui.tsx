@@ -145,13 +145,14 @@ export function Badge({
   tone = "default",
 }: {
   children: ReactNode;
-  tone?: "default" | "lime" | "muted" | "danger";
+  tone?: "default" | "lime" | "muted" | "danger" | "warning";
 }) {
   const tones = {
     default: "bg-turf/10 text-turf",
     lime: "bg-lime-soft text-turf-deep",
     muted: "bg-line/80 text-muted",
     danger: "bg-danger/10 text-danger",
+    warning: "bg-amber-100 text-amber-800",
   };
   return (
     <span

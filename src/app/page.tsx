@@ -75,10 +75,6 @@ export default function HomePage() {
             </Link>
           </div>
         </section>
-
-        <footer className="text-xs text-muted animate-fade-in">
-          Operação da arena — acesso por convite.
-        </footer>
       </div>
     </main>
   );

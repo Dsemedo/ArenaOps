@@ -10,7 +10,12 @@ import { PixPayment } from "./pix-payment";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { addDaysISO, formatDateLabel, formatNotice, minuteToTime } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
-import { createPublicBookingAction, type PublicBookingResult } from "@/lib/public-actions";
+import {
+  createPublicBookingAction,
+  getPublicBookingStatusesAction,
+  type PublicBookingResult,
+  type PublicBookingStatus,
+} from "@/lib/public-actions";
 import type { PublicFieldSlots } from "@/lib/public-booking";
 import { formatBRL, priceForDuration } from "@/lib/money";
 import {
@@ -44,13 +49,33 @@ function bookingSummary(b: Confirmed): string {
   return `${b.fieldName}, ${formatDateLabel(b.date)}, ${range}${price}`;
 }
 
+const STATUS_STYLE: Record<PublicBookingStatus["status"], { label: string; className: string }> = {
+  pending: { label: "Aguardando confirmação da arena", className: "bg-amber-100 text-amber-900" },
+  confirmed: { label: "Confirmada pela arena", className: "bg-turf text-on-turf" },
+  cancelled: { label: "Cancelada pela arena", className: "bg-danger/10 text-danger" },
+  missing: { label: "Não encontrada — fale com a arena", className: "bg-line text-muted" },
+};
+
+function BookingStatusPill({ status }: { status: PublicBookingStatus["status"] }) {
+  const style = STATUS_STYLE[status];
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${style.className}`}
+    >
+      {style.label}
+    </span>
+  );
+}
+
 function SavedBookingsList({
   bookings,
+  statuses,
   venuePhone,
   onShowPix,
   onRemove,
 }: {
   bookings: SavedBooking[];
+  statuses: Record<string, PublicBookingStatus>;
   venuePhone: string | null;
   onShowPix: (booking: SavedBooking) => void;
   onRemove: (booking: SavedBooking) => void;
@@ -61,14 +86,36 @@ function SavedBookingsList({
         {bookings.length === 1 ? "Sua reserva" : "Suas reservas"}
       </h2>
       <ul className="space-y-2">
-        {bookings.map((b) => {
+        {bookings.map((saved) => {
+          const info = saved.token ? statuses[saved.token] : undefined;
+          // A arena pode ter mudado campo ou horário; o servidor manda o atual.
+          const b: SavedBooking =
+            info?.fieldName && info.date && info.startMinute !== undefined && info.endMinute !== undefined
+              ? {
+                  ...saved,
+                  fieldName: info.fieldName,
+                  date: info.date,
+                  startMinute: info.startMinute,
+                  endMinute: info.endMinute,
+                }
+              : saved;
+          const inactive = info?.status === "cancelled" || info?.status === "missing";
           const waHref = venuePhone
             ? whatsappHref(venuePhone, `Olá! Sobre minha reserva pelo link: ${bookingSummary(b)}.`)
             : null;
+          const showPix = !!b.pix && !inactive;
           return (
-            <li key={b.savedAt} className="rounded-2xl border border-turf/30 bg-lime-soft/50 p-3">
+            <li
+              key={b.savedAt}
+              className={`rounded-2xl border p-3 ${inactive ? "border-line bg-white/70" : "border-turf/30 bg-lime-soft/50"}`}
+            >
+              {info && (
+                <div className="mb-2">
+                  <BookingStatusPill status={info.status} />
+                </div>
+              )}
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <div className={`min-w-0 ${inactive ? "opacity-60" : ""}`}>
                   <p className="font-display text-base font-bold text-turf-deep">{b.fieldName}</p>
                   <p className="text-sm font-semibold text-ink">{formatDateLabel(b.date)}</p>
                   <p className="font-sans text-sm font-semibold tabular-nums text-turf">
@@ -87,9 +134,9 @@ function SavedBookingsList({
                   Tirar da lista
                 </button>
               </div>
-              {(b.pix || waHref) && (
+              {(showPix || waHref) && (
                 <div className="mt-2.5 flex flex-wrap gap-2">
-                  {b.pix && (
+                  {showPix && (
                     <button
                       type="button"
                       onClick={() => onShowPix(b)}
@@ -115,9 +162,6 @@ function SavedBookingsList({
           );
         })}
       </ul>
-      <p className="text-xs text-muted">
-        Salvo só neste aparelho. Para mudar ou cancelar, fale com a arena.
-      </p>
     </section>
   );
 }
@@ -318,9 +362,39 @@ export function PublicBookingBoard({
   const [saved, setSaved] = useState<SavedBooking[]>([]);
   const [pixFor, setPixFor] = useState<SavedBooking | null>(null);
 
+  const [statuses, setStatuses] = useState<Record<string, PublicBookingStatus>>({});
+
   useEffect(() => {
     setSaved(loadSavedBookings(slug, today));
   }, [slug, today]);
+
+  const tokensKey = saved
+    .map((b) => b.token)
+    .filter(Boolean)
+    .join(",");
+
+  useEffect(() => {
+    if (!tokensKey) return;
+    const tokens = tokensKey.split(",");
+    let active = true;
+    async function refresh() {
+      try {
+        const result = await getPublicBookingStatusesAction(slug, tokens);
+        if (active) setStatuses(result);
+      } catch {
+        // Sem rede: mantém o último status conhecido.
+      }
+    }
+    refresh();
+    function onVisible() {
+      if (document.visibilityState === "visible") refresh();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [slug, tokensKey]);
 
   const contactHref = venue.phone
     ? whatsappHref(venue.phone, "Olá! Vim pelo link de reservas.")
@@ -366,6 +440,7 @@ export function PublicBookingBoard({
         {saved.length > 0 && (
           <SavedBookingsList
             bookings={saved}
+            statuses={statuses}
             venuePhone={venue.phone}
             onShowPix={setPixFor}
             onRemove={(b) => setSaved(removeSavedBooking(slug, today, b.savedAt))}
@@ -487,12 +562,6 @@ export function PublicBookingBoard({
             ))
           )}
         </section>
-
-        <p className="pt-4 text-center text-xs text-muted">
-          {acceptsPix
-            ? "O horário só é confirmado depois do pagamento pelo Pix, que aparece assim que você preencher seus dados."
-            : "Reserva sem pagamento online — combine o pagamento direto com a arena."}
-        </p>
       </div>
 
       {selected && (
@@ -502,7 +571,7 @@ export function PublicBookingBoard({
           slot={selected}
           venue={venue}
           acceptsPix={acceptsPix}
-          onBooked={(booking, pix) => setSaved(saveBooking(slug, today, booking, pix))}
+          onBooked={(booking, pix, token) => setSaved(saveBooking(slug, today, booking, pix, token))}
           onClose={(changed) => {
             setSelected(null);
             if (changed) router.refresh();
@@ -531,7 +600,7 @@ function BookingSheet({
   slot: SelectedSlot;
   venue: { name: string; phone: string | null };
   acceptsPix: boolean;
-  onBooked: (booking: Confirmed, pix: ConfirmedPix) => void;
+  onBooked: (booking: Confirmed, pix: ConfirmedPix, token: string) => void;
   onClose: (changed: boolean) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -550,7 +619,7 @@ function BookingSheet({
       if (result.ok) {
         setConfirmed(result.booking);
         setPix(result.pix);
-        onBooked(result.booking, result.pix);
+        onBooked(result.booking, result.pix, result.statusToken);
         return;
       }
       setError(result.error);
@@ -570,7 +639,7 @@ function BookingSheet({
         )
       : null;
     return (
-      <Sheet title={pix ? "Falta o pagamento" : "Horário reservado"} onClose={() => onClose(true)}>
+      <Sheet title={pix ? "Falta o pagamento" : "Reserva enviada"} onClose={() => onClose(true)}>
         <div className="space-y-3">
           <div className="rounded-xl border border-turf/30 bg-lime-soft/60 p-3">
             <p className="font-display text-base font-bold text-turf-deep">{confirmed.fieldName}</p>
@@ -589,15 +658,11 @@ function BookingSheet({
           </div>
           {pix ? (
             <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
-              Seu horário está guardado. Ele só fica <strong>confirmado depois do pagamento</strong>:
-              pague pelo Pix abaixo e envie o comprovante para a {venue.name}. Se fechar esta tela,
-              a reserva e o Pix continuam no topo desta página.
+              Seu horário só é <strong>confirmado depois do pagamento</strong>. Pague pelo Pix e
+              envie o comprovante.
             </p>
           ) : (
-            <p className="text-sm text-muted">
-              Sua reserva já está na agenda da {venue.name}. Ela continua no topo desta página; se
-              precisar mudar ou cancelar, fale com a arena.
-            </p>
+            <p className="text-sm text-muted">Aguardando a confirmação da arena.</p>
           )}
           {pix && <PixPayment pix={pix} hasAmount={confirmed.priceCents !== null} />}
           {waHref ? (
@@ -662,7 +727,7 @@ function BookingSheet({
           autoComplete="name"
           disabled={slotTaken}
         />
-        <PhoneInput label="WhatsApp" required hint="A arena usa esse número para falar com você." />
+        <PhoneInput label="WhatsApp" required />
         <Textarea
           label="Observação"
           name="notes"

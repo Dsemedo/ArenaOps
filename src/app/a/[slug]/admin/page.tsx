@@ -103,6 +103,7 @@ export default async function AdminPage({
     seriesId: b.seriesId,
     source: b.source,
     priceCents: b.priceCents,
+    awaitingConfirmation: b.source === "public" && !b.ownerConfirmedAt,
     fieldName: fieldNameById.get(b.fieldId),
   }));
 

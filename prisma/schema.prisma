@@ -122,6 +122,10 @@ model Booking {
   source          String   @default("panel")
   /// Valor informado ao cliente no momento da reserva (centavos)
   priceCents      Int?
+  /// Reserva pelo link: quando o dono confirmou (null = aguardando confirmação)
+  ownerConfirmedAt DateTime?
+  /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
+  publicTokenHash String?  @unique
   createdAt       DateTime @default(now())
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 

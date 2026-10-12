@@ -21,9 +21,6 @@ export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
         <h1 className="mt-6 font-[family-name:var(--font-syne)] text-3xl font-bold text-ink">
           Entrar
         </h1>
-        <p className="mt-2 text-sm text-muted">
-          Acesse com o e-mail da sua conta — dono, gerente ou admin do sistema.
-        </p>
         <form
           method="post"
           action="/api/auth/login"
@@ -52,7 +49,7 @@ export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {
           </p>
         </form>
         <p className="mt-4 text-sm text-muted">
-          Ainda não tem acesso? Fale com quem administra o ArenaOps para vincular sua conta.
+          Sem acesso? Fale com o administrador.
         </p>
         <div className="mt-3">
           <PwaInstallHint />

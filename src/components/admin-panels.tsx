@@ -15,6 +15,7 @@ import {
 import {
   addFieldAction,
   cancelBookingAction,
+  confirmPublicBookingAction,
   createBookingAction,
   createWeeklySeriesAction,
   deleteFieldAction,
@@ -63,6 +64,7 @@ export type BookingDTO = {
   seriesId: string | null;
   source: string;
   priceCents: number | null;
+  awaitingConfirmation: boolean;
   fieldName?: string;
 };
 
@@ -91,6 +93,10 @@ function MensalistaTag() {
 
 function PublicLinkTag() {
   return <Badge tone="default">Link</Badge>;
+}
+
+function AwaitingConfirmationTag() {
+  return <Badge tone="warning">A confirmar</Badge>;
 }
 
 function PaymentTag({ method }: { method: string }) {
@@ -480,6 +486,7 @@ function Timeline({
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.source === "public" && <PublicLinkTag />}
+                  {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                 </span>
                 {(b.customerPhone || b.notes?.trim()) && (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -728,6 +735,18 @@ function BookingDetailSheet({
     });
   }
 
+  function runConfirm() {
+    setError(null);
+    startTransition(async () => {
+      const result = await confirmPublicBookingAction(slug, booking.id);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+    });
+  }
+
   if (editing && canManageBookings) {
     return (
       <BookingFormSheet
@@ -818,6 +837,7 @@ function BookingDetailSheet({
             </p>
             {isWeekly && <MensalistaTag />}
             {booking.source === "public" && <PublicLinkTag />}
+            {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             <PaymentTag method={booking.paymentMethod} />
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
@@ -864,9 +884,28 @@ function BookingDetailSheet({
 
         {canManageBookings ? (
           <>
+            {booking.awaitingConfirmation && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                {booking.paymentMethod === "pix" && (
+                  <p className="text-sm text-amber-900">
+                    Confira o Pix no app do banco antes de confirmar.
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="w-full"
+                  disabled={pending}
+                  onClick={runConfirm}
+                >
+                  {pending ? "Confirmando…" : "Confirmar reserva"}
+                </Button>
+              </div>
+            )}
+
             <Button
               type="button"
-              variant="primary"
+              variant={booking.awaitingConfirmation ? "secondary" : "primary"}
               className="w-full"
               disabled={pending}
               onClick={() => setEditing(true)}
@@ -1020,10 +1059,7 @@ export function AdminFields({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="font-display text-xl font-bold text-ink">Campos</h2>
-        <p className="text-sm text-muted">Gerencie os gramados da arena</p>
-      </div>
+      <h2 className="font-display text-xl font-bold text-ink">Campos</h2>
 
       {error && (
         <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
@@ -1152,10 +1188,7 @@ export function AdminSettings({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="font-display text-xl font-bold text-ink">Configurações</h2>
-        <p className="text-sm text-muted">Horários e dados da arena</p>
-      </div>
+      <h2 className="font-display text-xl font-bold text-ink">Configurações</h2>
 
       <form onSubmit={onSubmit} className="space-y-3 rounded-2xl border border-line bg-white/70 p-4">
         <Input label="Nome" name="name" defaultValue={venue.name} required />
@@ -1180,13 +1213,7 @@ export function AdminSettings({
 
         {venue.publicBookingAvailable && (
           <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
-            <div>
-              <p className="text-sm font-semibold text-ink">Reserva pelo link</p>
-              <p className="text-xs text-muted">
-                Clientes veem os horários livres e marcam sem login. A marcação entra na Agenda
-                com a etiqueta “Link”.
-              </p>
-            </div>
+            <p className="text-sm font-semibold text-ink">Reserva pelo link</p>
 
             <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
               <input
@@ -1201,16 +1228,10 @@ export function AdminSettings({
 
             {/* Escondido (não removido) para os selects continuarem indo no submit. */}
             <div className={publicEnabled ? "space-y-3" : "hidden"}>
-              <p className="text-xs text-muted">
-                O cliente escolhe jogar 1h, 1h30 ou 2h, com início de 30 em 30 minutos a partir
-                da abertura.
-              </p>
-
               <Select
                 label="Antecedência mínima para reservar"
                 name="publicMinNoticeMinutes"
                 defaultValue={String(venue.publicMinNoticeMinutes)}
-                hint="Horários que começam antes disso não aparecem no link."
               >
                 <option value="30">30 min</option>
                 <option value="60">1 hora</option>
@@ -1221,10 +1242,6 @@ export function AdminSettings({
                 <option value="1440">24 horas</option>
                 <option value="2880">48 horas</option>
               </Select>
-
-              <p className="text-xs text-muted">
-                O valor por hora de cada campo é definido em Campos, acima.
-              </p>
 
               <PixSettings venue={venue} />
 
@@ -1285,10 +1302,7 @@ function PixSettings({ venue }: { venue: VenueDTO }) {
     <div className="space-y-3 border-t border-line pt-3">
       <div>
         <p className="text-sm font-semibold text-ink">Pix para o cliente</p>
-        <p className="text-xs text-muted">
-          Depois de reservar, o cliente vê a chave e o Pix copia e cola com o valor, e manda o
-          comprovante no WhatsApp da arena. Deixe a chave em branco para não mostrar Pix.
-        </p>
+        <p className="text-xs text-muted">Deixe em branco para não mostrar Pix.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
         <Select
@@ -1444,15 +1458,7 @@ export function AdminMensalistasPanel({
   return (
     <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
-          <p className="text-sm text-muted">
-            Séries ativas que repetem toda semana.
-            {canEdit
-              ? " Cadastre aqui ou marque na Agenda com a opção Mensalista."
-              : " Visualização — só o dono cria, edita ou encerra mensalistas."}
-          </p>
-        </div>
+        <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
         {canEdit ? (
           <Button
             type="button"
@@ -1570,10 +1576,6 @@ export function AdminMensalistasPanel({
               ))}
             </Select>
             <Textarea label="Observações (opcional)" name="notes" />
-            <p className="text-xs text-muted">
-              A série começa a valer a partir de hoje. Se o dia da semana for hoje e o horário
-              estiver livre, a marcação já entra na Agenda.
-            </p>
             <div className="flex gap-2 pt-1">
               <Button
                 type="button"
@@ -1663,10 +1665,7 @@ export function AdminMensalistasPanel({
               name="notes"
               defaultValue={editing.notes ?? undefined}
             />
-            <p className="text-xs text-muted">
-              A alteração vale para as marcações futuras desta série. Se mudar o dia da semana, as
-              próximas datas são recriadas no novo dia.
-            </p>
+            <p className="text-xs text-muted">Vale para as próximas semanas.</p>
             <div className="flex gap-2 pt-1">
               <Button
                 type="button"
