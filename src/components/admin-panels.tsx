@@ -1739,7 +1739,15 @@ export function AdminMensalistasPanel({
   return (
     <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
+        <div>
+          <h2 className="font-display text-xl font-bold text-ink">Mensalistas</h2>
+          {sorted.length > 0 && (
+            <p className="mt-0.5 text-sm text-muted">
+              <span className="font-semibold text-ink">{sorted.length}</span>{" "}
+              {sorted.length === 1 ? "mensalista ativo" : "mensalistas ativos"}
+            </p>
+          )}
+        </div>
         {canEdit ? (
           <Button
             type="button"
