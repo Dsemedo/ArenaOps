@@ -10,6 +10,7 @@ import {
   timeToMinute,
   generateTimeOptions,
   computeFreeGaps,
+  formatCompactDateLabel,
   hasEnded,
   weekdayName,
 } from "@/lib/time";
@@ -102,6 +103,169 @@ export type VenueDTO = {
     city: string | null;
   } | null;
 };
+
+export type PendingPublicDTO = {
+  id: string;
+  date: string;
+  startMinute: number;
+  endMinute: number;
+  fieldName: string;
+  responsibleName: string;
+  paymentMethod: string;
+  priceCents: number | null;
+};
+
+/** Reservas pelo link de qualquer dia que o dono ainda não confirmou. */
+export function PendingPublicBookings({
+  items,
+  slug,
+  currentDate,
+  canConfirm,
+  onOpenDay,
+}: {
+  items: PendingPublicDTO[];
+  slug: string;
+  currentDate: string;
+  canConfirm: boolean;
+  onOpenDay: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (items.length === 0) return null;
+
+  if (items.length === 1) {
+    return (
+      <section className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3 sm:p-4 animate-fade-up">
+        <h2 className="font-display text-base font-bold text-amber-950">1 reserva pelo link para confirmar</h2>
+        <PendingPublicList
+          items={items}
+          slug={slug}
+          currentDate={currentDate}
+          canConfirm={canConfirm}
+          onOpenDay={onOpenDay}
+        />
+      </section>
+    );
+  }
+
+  const next = items[0];
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-left transition hover:bg-amber-100/70 sm:p-4 animate-fade-up"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-400 font-display text-lg font-bold text-amber-950">
+          {items.length}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-display text-base font-bold text-amber-950">
+            Reservas pelo link para confirmar
+          </span>
+          <span className="block truncate text-xs text-amber-900">
+            Próxima: {formatCompactDateLabel(next.date)} · {minuteToTime(next.startMinute)} · {next.fieldName}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-ink shadow-sm">
+          Avaliar
+        </span>
+      </button>
+
+      {open && (
+        <Sheet title={`${items.length} reservas para confirmar`} onClose={() => setOpen(false)}>
+          <PendingPublicList
+            items={items}
+            slug={slug}
+            currentDate={currentDate}
+            canConfirm={canConfirm}
+            onOpenDay={(d) => {
+              setOpen(false);
+              onOpenDay(d);
+            }}
+          />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function PendingPublicList({
+  items,
+  slug,
+  currentDate,
+  canConfirm,
+  onOpenDay,
+}: {
+  items: PendingPublicDTO[];
+  slug: string;
+  currentDate: string;
+  canConfirm: boolean;
+  onOpenDay: (date: string) => void;
+}) {
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function confirm(id: string) {
+    setError(null);
+    setConfirmingId(id);
+    startTransition(async () => {
+      const result = await confirmPublicBookingAction(slug, id);
+      if (!result.ok) setError(result.error);
+      setConfirmingId(null);
+    });
+  }
+
+  return (
+    <div className="space-y-2">
+      <ul className="space-y-2">
+        {items.map((b) => (
+          <li key={b.id} className="rounded-xl border border-amber-200/80 bg-white/90 p-2.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-ink">
+                  {formatCompactDateLabel(b.date)} · {minuteToTime(b.startMinute)} – {minuteToTime(b.endMinute)}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted">
+                  {b.fieldName} · {b.responsibleName}
+                  {b.priceCents !== null ? ` · ${formatBRL(b.priceCents)}` : ""}
+                </p>
+              </div>
+              <PaymentTag method={b.paymentMethod} />
+            </div>
+            {canConfirm && b.paymentMethod === "pix" && (
+              <p className="mt-1.5 text-xs text-amber-900">Confira o Pix no app do banco antes de confirmar.</p>
+            )}
+            <div className="mt-2 flex gap-2">
+              {b.date !== currentDate && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDay(b.date)}
+                  className="flex-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-sand"
+                >
+                  Ver no dia
+                </button>
+              )}
+              {canConfirm && (
+                <button
+                  type="button"
+                  onClick={() => confirm(b.id)}
+                  disabled={pending}
+                  className="flex-1 rounded-lg bg-turf px-3 py-1.5 text-xs font-bold text-on-turf transition hover:brightness-110 disabled:opacity-60"
+                >
+                  {confirmingId === b.id ? "Confirmando…" : "Confirmar"}
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
 
 function MensalistaTag() {
   return <Badge tone="lime">Mensalista</Badge>;

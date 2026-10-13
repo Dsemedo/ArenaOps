@@ -10,8 +10,10 @@ import {
   AdminConfigPanel,
   AdminMensalistasPanel,
   AdminSchedule,
+  PendingPublicBookings,
   type BookingDTO,
   type FieldDTO,
+  type PendingPublicDTO,
   type VenueDTO,
   type WeeklySeriesDTO,
 } from "./admin-panels";
@@ -105,6 +107,7 @@ export function AdminDayBoard({
   venue,
   fields,
   bookings,
+  pendingPublic,
   weeklySeries,
   blockedMensalistas,
   canConfigure = false,
@@ -121,6 +124,7 @@ export function AdminDayBoard({
   venue: VenueDTO;
   fields: FieldDTO[];
   bookings: BookingDTO[];
+  pendingPublic: PendingPublicDTO[];
   weeklySeries: WeeklySeriesDTO[];
   blockedMensalistas: BlockedMensalista[];
   canConfigure?: boolean;
@@ -162,8 +166,25 @@ export function AdminDayBoard({
 
   const visibleTabs = TABS.filter((t) => !ownerOnly(t.id) || canConfigure);
 
+  function openDay(d: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    startDateTransition(() => {
+      router.push(`/a/${slug}/admin?date=${d}`, { scroll: false });
+    });
+  }
+
   const content = (
     <div className={`space-y-3 transition-opacity sm:space-y-5 ${isDatePending ? "opacity-70" : "opacity-100"}`}>
+      {activeTab === "dia" && (
+        <PendingPublicBookings
+          items={pendingPublic}
+          slug={slug}
+          currentDate={date}
+          canConfirm={canManageBookings}
+          onOpenDay={openDay}
+        />
+      )}
+
       {activeTab === "dia" && (
         <DateNav
           slug={slug}

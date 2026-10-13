@@ -6,7 +6,7 @@ import {
   ensureWeeklyBookingsForDate,
   getBlockedMensalistasForDate,
 } from "@/lib/weekly";
-import { todayISO } from "@/lib/time";
+import { hasEnded, nowInArenaTimeZone, todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
@@ -46,7 +46,9 @@ export default async function AdminPage({
   const fieldIds = venue.fields.map((f) => f.id);
   const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
 
-  const [bookings, blockedMensalistas, weeklySeriesRows] = await Promise.all([
+  const arenaNow = nowInArenaTimeZone();
+
+  const [bookings, blockedMensalistas, weeklySeriesRows, pendingRows] = await Promise.all([
     prisma.booking.findMany({
       where: {
         date,
@@ -62,6 +64,27 @@ export default async function AdminPage({
         active: true,
       },
       orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+    }),
+    prisma.booking.findMany({
+      where: {
+        fieldId: { in: fieldIds },
+        source: "public",
+        status: "confirmed",
+        ownerConfirmedAt: null,
+        date: { gte: arenaNow.date },
+      },
+      orderBy: [{ date: "asc" }, { startMinute: "asc" }],
+      take: 30,
+      select: {
+        id: true,
+        fieldId: true,
+        date: true,
+        startMinute: true,
+        endMinute: true,
+        responsibleName: true,
+        paymentMethod: true,
+        priceCents: true,
+      },
     }),
   ]);
 
@@ -121,6 +144,19 @@ export default async function AdminPage({
     fieldName: fieldNameById.get(b.fieldId),
   }));
 
+  const pendingPublicDTO = pendingRows
+    .filter((b) => !hasEnded(b.date, b.endMinute, arenaNow))
+    .map((b) => ({
+      id: b.id,
+      date: b.date,
+      startMinute: b.startMinute,
+      endMinute: b.endMinute,
+      fieldName: fieldNameById.get(b.fieldId) || "Campo",
+      responsibleName: b.responsibleName,
+      paymentMethod: b.paymentMethod,
+      priceCents: b.priceCents,
+    }));
+
   const weeklySeriesDTO = weeklySeriesRows.map((s) => ({
     id: s.id,
     fieldId: s.fieldId,
@@ -155,6 +191,7 @@ export default async function AdminPage({
       venue={venueDTO}
       fields={fieldsDTO}
       bookings={bookingsDTO}
+      pendingPublic={pendingPublicDTO}
       weeklySeries={weeklySeriesDTO}
       blockedMensalistas={blockedMensalistas}
       canConfigure={canConfigure}
