@@ -267,10 +267,19 @@ function totals(
   };
 }
 
-/** Telefone identifica o cliente; sem telefone válido, usa o nome. */
+/**
+ * Cliente = telefone + nome. Só o telefone não basta: há arenas que usam o mesmo
+ * número de preenchimento para clientes diferentes.
+ */
 function customerKey(o: Occurrence): string {
   const digits = o.customerPhone.replace(/\D/g, "");
-  return digits.length >= 8 ? `p:${digits}` : `n:${o.customerName.trim().toLowerCase()}`;
+  const name = o.customerName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return `${digits}|${name}`;
 }
 
 export function buildPerformance(input: {
@@ -354,7 +363,11 @@ export function buildPerformance(input: {
   const customers = new Map<string, { name: string; bookings: number; revenueCents: number }>();
   for (const o of occ) {
     const key = customerKey(o);
-    const entry = customers.get(key) ?? { name: o.customerName.trim(), bookings: 0, revenueCents: 0 };
+    const entry = customers.get(key) ?? {
+      name: o.customerName.trim().replace(/\s+/g, " "),
+      bookings: 0,
+      revenueCents: 0,
+    };
     entry.bookings++;
     entry.revenueCents += o.priceCents ?? 0;
     customers.set(key, entry);
