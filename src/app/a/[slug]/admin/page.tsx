@@ -10,6 +10,7 @@ import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
 import { venueLogoUrl } from "@/lib/venue-logo";
+import { fieldPhotoUrl } from "@/lib/field-photo";
 
 export default async function AdminPage({
   params,
@@ -26,7 +27,10 @@ export default async function AdminPage({
   const venue = await prisma.venue.findUnique({
     where: { slug },
     include: {
-      fields: { orderBy: { sortOrder: "asc" } },
+      fields: {
+        orderBy: { sortOrder: "asc" },
+        include: { photo: { select: { updatedAt: true } } },
+      },
       logo: { select: { updatedAt: true } },
     },
   });
@@ -90,6 +94,8 @@ export default async function AdminPage({
     sortOrder: f.sortOrder,
     active: f.active,
     hourlyPriceCents: f.hourlyPriceCents,
+    description: f.description,
+    photoUrl: f.photo ? fieldPhotoUrl(venue.slug, f.id, f.photo.updatedAt) : null,
   }));
 
   const bookingsDTO = bookings.map((b) => ({

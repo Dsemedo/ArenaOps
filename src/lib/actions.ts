@@ -10,8 +10,9 @@ import {
   fieldSchema,
   updateBookingSchema,
   updateWeeklySeriesSchema,
+  venueInfoSchema,
   venuePixSchema,
-  venueSettingsSchema,
+  venuePublicBookingSchema,
 } from "./validators";
 import { createBookingAtomic, updateBookingAtomic } from "./bookings";
 import { isFeatureEnabled } from "./features";
@@ -26,6 +27,8 @@ import {
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
 import { processVenueLogo } from "./venue-logo-server";
+import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES, fieldPhotoUrl } from "./field-photo";
+import { processFieldPhoto } from "./field-photo-server";
 import {
   PERFORMANCE_MAX_OFFSET,
   PERFORMANCE_MIN_OFFSET,
@@ -608,17 +611,15 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
   return { ok: true as const };
 }
 
-export async function updateVenueSettingsAction(slug: string, formData: FormData) {
+export async function updateVenueInfoAction(slug: string, formData: FormData) {
   await assertVenue(slug, "owner");
 
-  const parsed = venueSettingsSchema.safeParse({
+  const parsed = venueInfoSchema.safeParse({
     name: formData.get("name"),
     phone: formData.get("phone") || undefined,
     address: formData.get("address") || undefined,
     openHour: formData.get("openHour"),
     closeHour: formData.get("closeHour"),
-    publicMinNoticeMinutes: formData.get("publicMinNoticeMinutes") ?? undefined,
-    publicBookingEnabled: formData.get("publicBookingEnabled"),
   });
 
   if (!parsed.success) {
@@ -630,23 +631,6 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
     return { ok: false as const, error: "Fechamento deve ser após abertura" };
   }
 
-  const publicBookingAvailable = isFeatureEnabled("publicBooking", slug);
-  if (publicBookingAvailable && data.publicMinNoticeMinutes === undefined) {
-    return { ok: false as const, error: "Antecedência inválida" };
-  }
-
-  let pix: {
-    pixKeyType: string | null;
-    pixKey: string | null;
-    pixReceiverName: string | null;
-    pixCity: string | null;
-  } | null = null;
-  if (publicBookingAvailable) {
-    const parsedPix = parseVenuePix(formData);
-    if (!parsedPix.ok) return { ok: false as const, error: parsedPix.error };
-    pix = parsedPix.data;
-  }
-
   await prisma.venue.update({
     where: { slug },
     data: {
@@ -655,13 +639,37 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
       address: data.address || null,
       openHour: data.openHour,
       closeHour: data.closeHour,
-      ...(publicBookingAvailable
-        ? {
-            publicMinNoticeMinutes: data.publicMinNoticeMinutes,
-            publicBookingEnabled: data.publicBookingEnabled,
-            ...pix,
-          }
-        : {}),
+    },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function updateVenuePublicBookingAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+  if (!isFeatureEnabled("publicBooking", slug)) {
+    return { ok: false as const, error: "Reserva pelo link indisponível para esta arena" };
+  }
+
+  const parsed = venuePublicBookingSchema.safeParse({
+    publicMinNoticeMinutes: formData.get("publicMinNoticeMinutes"),
+    publicBookingEnabled: formData.get("publicBookingEnabled"),
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const pix = parseVenuePix(formData);
+  if (!pix.ok) return { ok: false as const, error: pix.error };
+
+  await prisma.venue.update({
+    where: { slug },
+    data: {
+      publicMinNoticeMinutes: parsed.data.publicMinNoticeMinutes,
+      publicBookingEnabled: parsed.data.publicBookingEnabled,
+      ...pix.data,
     },
   });
 
@@ -815,46 +823,94 @@ export async function toggleFieldActiveAction(slug: string, fieldId: string, act
   return { ok: true as const };
 }
 
-export async function renameFieldAction(slug: string, fieldId: string, formData: FormData) {
+async function findVenueField(slug: string, fieldId: unknown) {
+  if (typeof fieldId !== "string" || fieldId.length === 0 || fieldId.length > 40) return null;
+  return prisma.field.findFirst({ where: { id: fieldId, venue: { slug } }, select: { id: true } });
+}
+
+function normalizeFieldDescription(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Nome, valor por hora e descrição do campo, salvos juntos. */
+export async function updateFieldAction(slug: string, fieldId: string, formData: FormData) {
   await assertVenue(slug, "owner");
+
   const parsed = fieldSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) {
     return { ok: false as const, error: "Nome inválido" };
   }
 
-  const venue = await prisma.venue.findUnique({
-    where: { slug },
-    include: { fields: true },
-  });
-  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
-  if (!venue.fields.find((f) => f.id === fieldId)) {
-    return { ok: false as const, error: "Campo não encontrado" };
-  }
-
-  await prisma.field.update({ where: { id: fieldId }, data: { name: parsed.data.name } });
-  revalidatePath(`/a/${slug}/admin`);
-  return { ok: true as const };
-}
-
-export async function updateFieldPriceAction(slug: string, fieldId: string, formData: FormData) {
-  await assertVenue(slug, "owner");
-
-  const raw = formData.get("hourlyPrice");
-  const hourlyPriceCents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  const rawPrice = formData.get("hourlyPrice");
+  const hourlyPriceCents = parseBRLToCents(typeof rawPrice === "string" ? rawPrice : "");
   if (hourlyPriceCents === undefined) {
     return { ok: false as const, error: "Valor inválido — use, por exemplo, 100 ou 120,50" };
   }
 
-  const venue = await prisma.venue.findUnique({
-    where: { slug },
-    include: { fields: true },
-  });
-  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
-  if (!venue.fields.find((f) => f.id === fieldId)) {
-    return { ok: false as const, error: "Campo não encontrado" };
+  const rawDescription = formData.get("description");
+  if (rawDescription !== null && typeof rawDescription !== "string") {
+    return { ok: false as const, error: "Pedido inválido" };
+  }
+  const description = normalizeFieldDescription(rawDescription ?? "");
+  if (description.length > FIELD_DESCRIPTION_MAX) {
+    return { ok: false as const, error: `Descrição muito longa — até ${FIELD_DESCRIPTION_MAX} caracteres` };
   }
 
-  await prisma.field.update({ where: { id: fieldId }, data: { hourlyPriceCents } });
+  const field = await findVenueField(slug, fieldId);
+  if (!field) return { ok: false as const, error: "Campo não encontrado" };
+
+  await prisma.field.update({
+    where: { id: field.id },
+    data: { name: parsed.data.name, hourlyPriceCents, description: description || null },
+  });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function uploadFieldPhotoAction(slug: string, fieldId: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+
+  const field = await findVenueField(slug, fieldId);
+  if (!field) return { ok: false as const, error: "Campo não encontrado" };
+
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false as const, error: "Escolha uma foto." };
+  }
+  if (file.size > FIELD_PHOTO_MAX_UPLOAD_BYTES) {
+    return { ok: false as const, error: "Foto muito grande. Use uma de até 900 KB." };
+  }
+
+  const webp = await processFieldPhoto(Buffer.from(await file.arrayBuffer()));
+  if (!webp) {
+    return { ok: false as const, error: "Use uma foto JPG, PNG ou WebP." };
+  }
+
+  const saved = await prisma.fieldPhoto.upsert({
+    where: { fieldId: field.id },
+    create: { fieldId: field.id, webp },
+    update: { webp },
+    select: { updatedAt: true },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const, photoUrl: fieldPhotoUrl(slug, field.id, saved.updatedAt) };
+}
+
+export async function removeFieldPhotoAction(slug: string, fieldId: string) {
+  await assertVenue(slug, "owner");
+
+  const field = await findVenueField(slug, fieldId);
+  if (!field) return { ok: false as const, error: "Campo não encontrado" };
+
+  await prisma.fieldPhoto.deleteMany({ where: { fieldId: field.id } });
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };

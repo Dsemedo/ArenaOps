@@ -96,17 +96,41 @@ export const updateWeeklySeriesSchema = z.object({
 export const createWeeklySeriesSchema = updateWeeklySeriesSchema.omit({ seriesId: true });
 
 export const venueSettingsSchema = z.object({
-  name: z.string().min(2).max(80),
-  phone: z.string().max(40).optional(),
-  address: z.string().max(200).optional(),
-  openHour: z.coerce.number().int().min(0).max(23),
-  closeHour: z.coerce.number().int().min(1).max(24),
+  name: z
+    .string({ invalid_type_error: "Informe o nome da arena" })
+    .min(2, "Nome da arena: pelo menos 2 letras")
+    .max(80, "Nome da arena: até 80 caracteres"),
+  phone: z.string().max(40, "Telefone muito longo").optional(),
+  address: z.string().max(200, "Endereço: até 200 caracteres").optional(),
+  openHour: z.coerce
+    .number({ invalid_type_error: "Horário de abertura inválido" })
+    .int("Horário de abertura inválido")
+    .min(0, "Horário de abertura inválido")
+    .max(23, "Horário de abertura inválido"),
+  closeHour: z.coerce
+    .number({ invalid_type_error: "Horário de fechamento inválido" })
+    .int("Horário de fechamento inválido")
+    .min(1, "Horário de fechamento inválido")
+    .max(24, "Horário de fechamento inválido"),
   publicMinNoticeMinutes: z.coerce
     .number()
     .int()
     .refine((v) => [30, 60, 120, 180, 300, 720, 1440, 2880].includes(v), "Antecedência inválida")
     .optional(),
   publicBookingEnabled: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+});
+
+export const venueInfoSchema = venueSettingsSchema.pick({
+  name: true,
+  phone: true,
+  address: true,
+  openHour: true,
+  closeHour: true,
+});
+
+export const venuePublicBookingSchema = z.object({
+  publicMinNoticeMinutes: venueSettingsSchema.shape.publicMinNoticeMinutes.unwrap(),
+  publicBookingEnabled: venueSettingsSchema.shape.publicBookingEnabled,
 });
 
 export const venuePixSchema = z.object({

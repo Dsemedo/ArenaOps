@@ -319,6 +319,65 @@ function CalendarIcon() {
   );
 }
 
+export type PublicFieldView = PublicFieldSlots & {
+  description: string | null;
+  photoUrl: string | null;
+};
+
+function FieldPhoto({ url, fieldName }: { url: string; fieldName: string }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="-mx-4 -mt-4 mb-3 block w-[calc(100%+2rem)] overflow-hidden rounded-t-2xl bg-sand"
+        aria-label={`Ver foto do ${fieldName} em tamanho grande`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={`Foto do ${fieldName}`}
+          loading="lazy"
+          decoding="async"
+          className="aspect-[2/1] w-full object-cover sm:aspect-[5/2]"
+        />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Foto do ${fieldName}`}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 animate-fade-in"
+            onClick={() => setOpen(false)}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt={`Foto do ${fieldName}`} className="max-h-full max-w-full rounded-xl object-contain" />
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-ink"
+            >
+              Fechar
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 export function PublicBookingBoard({
   slug,
   venue,
@@ -340,7 +399,7 @@ export function PublicBookingBoard({
   lastDate: string;
   selectedDate: string;
   selectedDateLabel: string;
-  fields: PublicFieldSlots[];
+  fields: PublicFieldView[];
 }) {
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
@@ -511,6 +570,7 @@ export function PublicBookingBoard({
           ) : (
             fieldsForDuration.map((field) => (
               <div key={field.fieldId} className="rounded-2xl border border-line bg-white/80 p-4">
+                {field.photoUrl && <FieldPhoto url={field.photoUrl} fieldName={field.fieldName} />}
                 <div className="mb-3 flex items-baseline justify-between gap-2">
                   <div>
                     <h3 className="font-display text-base font-bold text-ink">{field.fieldName}</h3>
@@ -524,6 +584,11 @@ export function PublicBookingBoard({
                     {field.freeStarts.length} {field.freeStarts.length === 1 ? "livre" : "livres"}
                   </span>
                 </div>
+                {field.description && (
+                  <p className="-mt-1 mb-3 whitespace-pre-line text-sm leading-relaxed text-muted">
+                    {field.description}
+                  </p>
+                )}
                 {field.freeStarts.length === 0 ? (
                   <p className="rounded-xl bg-sand px-3 py-2.5 text-sm text-muted">
                     Sem horário livre de {formatDuration(duration)} neste campo.

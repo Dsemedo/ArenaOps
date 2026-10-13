@@ -21,17 +21,20 @@ import {
   createWeeklySeriesAction,
   deleteFieldAction,
   endWeeklySeriesAction,
+  removeFieldPhotoAction,
   removeVenueLogoAction,
-  renameFieldAction,
   setBookingNotRealizedAction,
   toggleFieldActiveAction,
   updateBookingAction,
-  updateFieldPriceAction,
-  updateVenueSettingsAction,
+  updateFieldAction,
+  updateVenueInfoAction,
+  updateVenuePublicBookingAction,
   updateWeeklySeriesAction,
+  uploadFieldPhotoAction,
   uploadVenueLogoAction,
 } from "@/lib/actions";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
+import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES } from "@/lib/field-photo";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
 import {
@@ -51,6 +54,8 @@ export type FieldDTO = {
   sortOrder: number;
   active: boolean;
   hourlyPriceCents: number | null;
+  description: string | null;
+  photoUrl: string | null;
 };
 
 export type BookingDTO = {
@@ -1088,176 +1093,302 @@ function Sheet({
 
 /* ───────── Fields + Settings ───────── */
 
+function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-4 rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
+      <div>
+        <h2 className="font-display text-lg font-bold text-ink">{title}</h2>
+        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function AdminFields({ fields, slug }: { fields: FieldDTO[]; slug: string }) {
   const [error, setError] = useState<string | null>(null);
-  const [priceSavedFieldId, setPriceSavedFieldId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const sorted = [...fields].sort((a, b) => a.sortOrder - b.sortOrder);
+  const editing = editingId ? sorted.find((f) => f.id === editingId) ?? null : null;
 
   function addField(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const fd = new FormData(form);
     startTransition(async () => {
       const result = await addFieldAction(slug, fd);
       if (!result.ok) setError(result.error);
-      else (e.target as HTMLFormElement).reset();
-    });
-  }
-
-  function toggle(fieldId: string, active: boolean) {
-    setError(null);
-    startTransition(async () => {
-      const result = await toggleFieldActiveAction(slug, fieldId, active);
-      if (!result.ok) setError(result.error);
-    });
-  }
-
-  function rename(fieldId: string, formData: FormData) {
-    setError(null);
-    startTransition(async () => {
-      const result = await renameFieldAction(slug, fieldId, formData);
-      if (!result.ok) setError(result.error);
-    });
-  }
-
-  function savePrice(fieldId: string, formData: FormData) {
-    setError(null);
-    setPriceSavedFieldId(null);
-    startTransition(async () => {
-      const result = await updateFieldPriceAction(slug, fieldId, formData);
-      if (!result.ok) setError(result.error);
-      else setPriceSavedFieldId(fieldId);
-    });
-  }
-
-  function remove(fieldId: string, name: string) {
-    if (!confirm(`Excluir permanentemente o campo "${name}"? Esta ação não pode ser desfeita.`)) {
-      return;
-    }
-    setError(null);
-    startTransition(async () => {
-      const result = await deleteFieldAction(slug, fieldId);
-      if (!result.ok) setError(result.error);
+      else form.reset();
     });
   }
 
   return (
-    <div className="space-y-4">
-      <h2 className="font-display text-xl font-bold text-ink">Campos</h2>
-
+    <SettingsSection
+      title="Campos"
+      description="Toque em um campo para mudar nome, valor, foto e descrição."
+    >
       {error && (
         <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
       )}
 
-      <ul className="space-y-3">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
         {sorted.map((f) => (
-          <li
-            key={f.id}
-            className="rounded-2xl border border-line bg-white/70 p-4"
-          >
-            <form
-              className="flex flex-wrap items-end gap-3"
-              action={(fd) => rename(f.id, fd)}
+          <li key={f.id}>
+            <button
+              type="button"
+              onClick={() => setEditingId(f.id)}
+              className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-lime-soft/40"
             >
-              <Input
-                label="Nome"
-                name="name"
-                defaultValue={f.name}
-                className="min-w-[12rem] flex-1"
-              />
-              <Button type="submit" variant="secondary" disabled={pending}>
-                Renomear
-              </Button>
-            </form>
-            <form className="mt-3" action={(fd) => savePrice(f.id, fd)}>
-              <div className="flex flex-wrap items-end gap-3">
-                <Input
-                  label="Valor por hora (R$)"
-                  name="hourlyPrice"
-                  inputMode="decimal"
-                  placeholder="Ex: 100 ou 120,50"
-                  defaultValue={centsToInput(f.hourlyPriceCents)}
-                  className="min-w-[12rem] flex-1"
-                />
-                <Button type="submit" variant="secondary" disabled={pending}>
-                  Salvar valor
-                </Button>
-              </div>
-              <p className="mt-1.5 text-xs text-muted">
-                {priceSavedFieldId === f.id
-                  ? "Valor salvo."
-                  : "Deixe vazio para mostrar “a combinar”."}
-              </p>
-            </form>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={pending}
-                onClick={() => toggle(f.id, !f.active)}
-              >
-                {f.active ? "Desativar" : "Reativar"}
-              </Button>
-              {!f.active && (
-                <Button
-                  type="button"
-                  variant="danger"
-                  disabled={pending || sorted.length <= 1}
-                  onClick={() => remove(f.id, f.name)}
-                >
-                  Excluir
-                </Button>
-              )}
-              <span className="ml-auto self-center">
-                <Badge tone={f.active ? "lime" : "muted"}>
-                  {f.active ? "Ativo" : "Inativo"}
-                </Badge>
+              <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-sand">
+                {f.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={f.photoUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="text-[10px] font-medium text-muted">Sem foto</span>
+                )}
               </span>
-            </div>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-ink">{f.name}</span>
+                <span className="block text-xs tabular-nums text-muted">
+                  {f.hourlyPriceCents !== null
+                    ? `${formatBRL(f.hourlyPriceCents)} por hora`
+                    : "Valor a combinar"}
+                </span>
+              </span>
+              {!f.active && <Badge tone="muted">Inativo</Badge>}
+              <span className="text-sm font-semibold text-turf">Editar</span>
+            </button>
           </li>
         ))}
       </ul>
 
-      <form onSubmit={addField} className="flex flex-wrap items-end gap-3 rounded-2xl border border-dashed border-line bg-white/40 p-4">
-        <Input label="Novo campo" name="name" placeholder="Ex: Campo 4" className="min-w-[12rem] flex-1" required />
-        <Button type="submit" disabled={pending}>
+      <form onSubmit={addField} className="flex flex-wrap items-end gap-3">
+        <Input
+          label="Novo campo"
+          name="name"
+          placeholder="Ex: Campo 4"
+          className="min-w-[12rem] flex-1"
+          required
+        />
+        <Button type="submit" variant="secondary" disabled={pending}>
           Adicionar
         </Button>
       </form>
-    </div>
+
+      {editing && (
+        <FieldEditSheet
+          key={editing.id}
+          slug={slug}
+          field={editing}
+          canDelete={sorted.length > 1}
+          onClose={() => setEditingId(null)}
+        />
+      )}
+    </SettingsSection>
   );
 }
 
-export function AdminSettings({
-  venue,
+function FieldEditSheet({
   slug,
+  field,
+  canDelete,
+  onClose,
 }: {
-  venue: VenueDTO;
   slug: string;
+  field: FieldDTO;
+  canDelete: boolean;
+  onClose: () => void;
 }) {
+  const [photoUrl, setPhotoUrl] = useState(field.photoUrl);
   const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [publicEnabled, setPublicEnabled] = useState(venue.publicBookingEnabled);
+  const [photoPending, startPhotoTransition] = useTransition();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    startPhotoTransition(async () => {
+      try {
+        const prepared = await shrinkFieldPhoto(file);
+        if (!prepared) {
+          setError("Não deu para ler essa foto. Use JPG, PNG ou WebP.");
+          return;
+        }
+        const fd = new FormData();
+        fd.append("photo", prepared, "foto");
+        const result = await uploadFieldPhotoAction(slug, field.id, fd);
+        if (!result.ok) setError(result.error);
+        else setPhotoUrl(result.photoUrl);
+      } catch {
+        setError("Não foi possível enviar. Tente de novo.");
+      }
+    });
+  }
+
+  function onRemove() {
+    setError(null);
+    startPhotoTransition(async () => {
+      try {
+        const result = await removeFieldPhotoAction(slug, field.id);
+        if (!result.ok) setError(result.error);
+        else setPhotoUrl(null);
+      } catch {
+        setError("Não foi possível remover. Tente de novo.");
+      }
+    });
+  }
+
+  function onSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const result = await updateFieldAction(slug, field.id, fd);
+      if (!result.ok) setError(result.error);
+      else onClose();
+    });
+  }
+
+  function toggleActive() {
+    setError(null);
+    startTransition(async () => {
+      const result = await toggleFieldActiveAction(slug, field.id, !field.active);
+      if (!result.ok) setError(result.error);
+    });
+  }
+
+  function remove() {
+    if (!confirm(`Excluir permanentemente o campo "${field.name}"? Esta ação não pode ser desfeita.`)) {
+      return;
+    }
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteFieldAction(slug, field.id);
+      if (!result.ok) setError(result.error);
+      else onClose();
+    });
+  }
+
+  return (
+    <Sheet title={field.name} onClose={onClose}>
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <p className="text-sm font-semibold text-ink">Foto do campo</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex aspect-[16/9] w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
+              {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photoUrl} alt={`Foto do ${field.name}`} className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-xs text-muted">Sem foto</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={photoPending}
+                onClick={() => inputRef.current?.click()}
+              >
+                {photoPending ? "Enviando…" : photoUrl ? "Trocar foto" : "Escolher foto"}
+              </Button>
+              {photoUrl && (
+                <Button type="button" variant="ghost" disabled={photoPending} onClick={onRemove}>
+                  Remover
+                </Button>
+              )}
+            </div>
+          </div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={onPick}
+          />
+          <p className="text-xs text-muted">A foto é salva assim que você escolhe.</p>
+        </div>
+
+        <form onSubmit={onSave} className="space-y-3 border-t border-line pt-4">
+          <Input label="Nome" name="name" defaultValue={field.name} maxLength={60} required />
+          <Input
+            label="Valor por hora (R$)"
+            name="hourlyPrice"
+            inputMode="decimal"
+            placeholder="Ex: 100 ou 120,50"
+            defaultValue={centsToInput(field.hourlyPriceCents)}
+            hint="Deixe vazio para mostrar “a combinar”."
+          />
+          <Textarea
+            label="Descrição para o cliente"
+            name="description"
+            defaultValue={field.description ?? ""}
+            maxLength={FIELD_DESCRIPTION_MAX}
+            rows={3}
+            placeholder="Ex: Society 7x7, grama sintética, coberto e iluminado. 40 x 20 m."
+            hint="Aparece para quem reserva pelo link."
+          />
+          {error && (
+            <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+          )}
+          <Button type="submit" className="w-full" disabled={pending}>
+            {pending ? "Salvando…" : "Salvar"}
+          </Button>
+        </form>
+
+        <div className="space-y-2 border-t border-line pt-4">
+          <p className="text-xs text-muted">
+            {field.active
+              ? "Campo inativo não aparece para marcar horários."
+              : "Este campo está inativo."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={toggleActive}>
+              {field.active ? "Desativar campo" : "Reativar campo"}
+            </Button>
+            {!field.active && (
+              <Button
+                type="button"
+                variant="danger"
+                disabled={pending || !canDelete}
+                onClick={remove}
+              >
+                Excluir
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function SaveFeedback({ error, ok }: { error: string | null; ok: boolean }) {
+  if (error) return <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>;
+  if (ok) return <p className="rounded-xl bg-lime-soft px-3 py-2 text-sm text-turf">Salvo.</p>;
+  return null;
+}
+
+function PublicLinkCard({ venue, slug }: { venue: VenueDTO; slug: string }) {
   const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState(false);
   const publicPath = `/a/${slug}/reservar`;
   const publicUrl = `${origin}${publicPath}`;
 
   useEffect(() => setOrigin(window.location.origin), []);
-
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    setOk(false);
-    const fd = new FormData(e.currentTarget);
-    startTransition(async () => {
-      const result = await updateVenueSettingsAction(slug, fd);
-      if (!result.ok) setError(result.error);
-      else setOk(true);
-    });
-  }
 
   async function copyLink() {
     try {
@@ -1269,11 +1400,74 @@ export function AdminSettings({
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <h2 className="font-display text-xl font-bold text-ink">Configurações</h2>
+  if (!venue.publicBookingEnabled) {
+    return (
+      <section className="rounded-2xl border border-dashed border-line bg-white/50 p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-bold text-ink">Seu link de reservas</h2>
+          <Badge tone="muted">Desligado</Badge>
+        </div>
+        <p className="mt-1 text-sm text-muted">
+          Ligue em <strong className="text-ink">Reserva pelo link e Pix</strong>, mais abaixo, para
+          seus clientes marcarem sozinhos.
+        </p>
+      </section>
+    );
+  }
 
-      <form onSubmit={onSubmit} className="space-y-3 rounded-2xl border border-line bg-white/70 p-4">
+  return (
+    <section className="space-y-3 rounded-2xl bg-turf-deep p-4 text-on-turf sm:p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold">Seu link de reservas</h2>
+        <span className="rounded-full bg-lime px-2.5 py-0.5 text-xs font-bold text-turf-deep">
+          Ligado
+        </span>
+      </div>
+      <p className="break-all rounded-lg bg-white/10 px-3 py-2 font-mono text-xs">{publicUrl}</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={copyLink}
+          className="inline-flex flex-1 items-center justify-center rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
+        >
+          {copied ? "Copiado" : "Copiar link"}
+        </button>
+        <a
+          href={publicPath}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex flex-1 items-center justify-center rounded-xl border border-white/25 px-4 py-2.5 text-sm font-semibold transition hover:bg-white/10"
+        >
+          Abrir
+        </a>
+      </div>
+      <p className="text-xs text-on-turf/70">Coloque na bio do Instagram e no WhatsApp da arena.</p>
+    </section>
+  );
+}
+
+function VenueInfoSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setOk(false);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const result = await updateVenueInfoAction(slug, fd);
+      if (!result.ok) setError(result.error);
+      else setOk(true);
+    });
+  }
+
+  return (
+    <SettingsSection title="Dados da arena">
+      <VenueLogoSettings slug={slug} logoUrl={venue.logoUrl} />
+
+      <form onSubmit={onSubmit} className="space-y-3 border-t border-line pt-4">
         <Input label="Nome" name="name" defaultValue={venue.name} required />
         <Input label="Telefone" name="phone" defaultValue={venue.phone || ""} />
         <Input label="Endereço" name="address" defaultValue={venue.address || ""} />
@@ -1293,92 +1487,85 @@ export function AdminSettings({
             ))}
           </Select>
         </div>
+        <SaveFeedback error={error} ok={ok} />
+        <Button type="submit" disabled={pending}>
+          {pending ? "Salvando…" : "Salvar dados"}
+        </Button>
+      </form>
+    </SettingsSection>
+  );
+}
 
-        {venue.publicBookingAvailable && (
-          <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
-            <p className="text-sm font-semibold text-ink">Reserva pelo link</p>
+function PublicBookingSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [publicEnabled, setPublicEnabled] = useState(venue.publicBookingEnabled);
 
-            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
-              <input
-                type="checkbox"
-                name="publicBookingEnabled"
-                checked={publicEnabled}
-                onChange={(e) => setPublicEnabled(e.target.checked)}
-                className="h-4 w-4 accent-[var(--turf)]"
-              />
-              Aceitar reservas pelo link
-            </label>
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setOk(false);
+    const fd = new FormData(e.currentTarget);
+    startTransition(async () => {
+      const result = await updateVenuePublicBookingAction(slug, fd);
+      if (!result.ok) setError(result.error);
+      else setOk(true);
+    });
+  }
 
-            {/* Escondido (não removido) para os selects continuarem indo no submit. */}
-            <div className={publicEnabled ? "space-y-3" : "hidden"}>
-              <VenueLogoSettings slug={slug} logoUrl={venue.logoUrl} />
+  return (
+    <SettingsSection
+      title="Reserva pelo link e Pix"
+      description="Regras para o cliente que marca sozinho e a chave para ele pagar."
+    >
+      <form onSubmit={onSubmit} className="space-y-3">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            name="publicBookingEnabled"
+            checked={publicEnabled}
+            onChange={(e) => setPublicEnabled(e.target.checked)}
+            className="h-4 w-4 accent-[var(--turf)]"
+          />
+          Aceitar reservas pelo link
+        </label>
 
-              <Select
-                label="Antecedência mínima para reservar"
-                name="publicMinNoticeMinutes"
-                defaultValue={String(venue.publicMinNoticeMinutes)}
-              >
-                <option value="30">30 min</option>
-                <option value="60">1 hora</option>
-                <option value="120">2 horas</option>
-                <option value="180">3 horas</option>
-                <option value="300">5 horas</option>
-                <option value="720">12 horas</option>
-                <option value="1440">24 horas</option>
-                <option value="2880">48 horas</option>
-              </Select>
+        {/* Escondido (não removido) para os campos continuarem indo no envio. */}
+        <div className={publicEnabled ? "space-y-3" : "hidden"}>
+          <Select
+            label="Antecedência mínima para reservar"
+            name="publicMinNoticeMinutes"
+            defaultValue={String(venue.publicMinNoticeMinutes)}
+          >
+            <option value="30">30 min</option>
+            <option value="60">1 hora</option>
+            <option value="120">2 horas</option>
+            <option value="180">3 horas</option>
+            <option value="300">5 horas</option>
+            <option value="720">12 horas</option>
+            <option value="1440">24 horas</option>
+            <option value="2880">48 horas</option>
+          </Select>
 
-              <PixSettings venue={venue} />
+          <PixSettings venue={venue} />
+        </div>
 
-              {venue.publicBookingEnabled ? (
-                <div className="space-y-2">
-                  <p className="break-all rounded-lg bg-sand px-3 py-2 font-mono text-xs text-ink">
-                    {publicUrl}
-                  </p>
-                  <div className="flex gap-2">
-                    <Button type="button" variant="secondary" className="flex-1" onClick={copyLink}>
-                      {copied ? "Copiado" : "Copiar link"}
-                    </Button>
-                    <a
-                      href={publicPath}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex flex-1 items-center justify-center rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-lime-soft/60"
-                    >
-                      Abrir
-                    </a>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-muted">O link aparece aqui depois de salvar.</p>
-              )}
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
-        )}
-        {ok && (
-          <p className="rounded-xl bg-lime-soft px-3 py-2 text-sm text-turf">Salvo.</p>
-        )}
-
+        <SaveFeedback error={error} ok={ok} />
         <Button type="submit" disabled={pending}>
           {pending ? "Salvando…" : "Salvar"}
         </Button>
       </form>
-    </div>
+    </SettingsSection>
   );
 }
 
 const LOGO_SHRINK_MAX_SIDE = 1024;
 
-/** Fotos grandes do celular passam do limite do envio; reduz no aparelho antes de mandar. */
-async function shrinkLogo(file: File): Promise<Blob | null> {
-  if (file.size <= LOGO_MAX_UPLOAD_BYTES) return file;
+async function resizeToJpeg(file: File, maxSide: number, quality: number): Promise<Blob | null> {
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, LOGO_SHRINK_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
@@ -1388,10 +1575,22 @@ async function shrinkLogo(file: File): Promise<Blob | null> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   } catch {
     return null;
   }
+}
+
+/** Fotos grandes do celular passam do limite do envio; reduz no aparelho antes de mandar. */
+async function shrinkLogo(file: File): Promise<Blob | null> {
+  if (file.size <= LOGO_MAX_UPLOAD_BYTES) return file;
+  return resizeToJpeg(file, LOGO_SHRINK_MAX_SIDE, 0.9);
+}
+
+async function shrinkFieldPhoto(file: File): Promise<Blob | null> {
+  const first = await resizeToJpeg(file, 1600, 0.85);
+  if (!first || first.size <= FIELD_PHOTO_MAX_UPLOAD_BYTES) return first;
+  return resizeToJpeg(file, 1280, 0.72);
 }
 
 function VenueLogoSettings({ slug, logoUrl }: { slug: string; logoUrl: string | null }) {
@@ -1956,9 +2155,11 @@ export function AdminConfigPanel({
   slug: string;
 }) {
   return (
-    <div className="space-y-10 animate-fade-up" style={{ animationDelay: "60ms" }}>
+    <div className="space-y-5 animate-fade-up" style={{ animationDelay: "60ms" }}>
+      {venue.publicBookingAvailable && <PublicLinkCard venue={venue} slug={slug} />}
       <AdminFields fields={fields} slug={slug} />
-      <AdminSettings venue={venue} slug={slug} />
+      <VenueInfoSettings venue={venue} slug={slug} />
+      {venue.publicBookingAvailable && <PublicBookingSettings venue={venue} slug={slug} />}
     </div>
   );
 }

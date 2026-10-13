@@ -109,11 +109,22 @@ model Field {
   active       Boolean        @default(true)
   /// Valor/hora exibido na reserva pelo link (centavos); null = a combinar
   hourlyPriceCents Int?
+  /// Texto livre mostrado na reserva pelo link (tamanho, piso etc.)
+  description  String?
   venue        Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
   bookings     Booking[]
   weeklySeries WeeklySeries[]
+  photo        FieldPhoto?
 
   @@index([venueId])
+}
+
+model FieldPhoto {
+  fieldId   String   @id
+  /// Mostrada na reserva pelo link
+  webp      Bytes
+  updatedAt DateTime @updatedAt
+  field     Field    @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 }
 
 model Booking {

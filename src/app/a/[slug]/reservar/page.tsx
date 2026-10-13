@@ -12,12 +12,16 @@ import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
 import { venueLogoUrl } from "@/lib/venue-logo";
+import { fieldPhotoUrl } from "@/lib/field-photo";
 
 async function loadVenue(slug: string) {
   return prisma.venue.findUnique({
     where: { slug },
     include: {
-      fields: { orderBy: { sortOrder: "asc" } },
+      fields: {
+        orderBy: { sortOrder: "asc" },
+        include: { photo: { select: { updatedAt: true } } },
+      },
       logo: { select: { updatedAt: true } },
     },
   });
@@ -80,7 +84,16 @@ export default async function PublicBookingPage({
 
   const now = nowInArenaTimeZone();
   const date = sp.date && isPublicBookingDate(sp.date, now.date) ? sp.date : now.date;
-  const fields = await getPublicAvailability(venue, date, now);
+  const availability = await getPublicAvailability(venue, date, now);
+  const fieldById = new Map(venue.fields.map((f) => [f.id, f]));
+  const fields = availability.map((slots) => {
+    const field = fieldById.get(slots.fieldId);
+    return {
+      ...slots,
+      description: field?.description ?? null,
+      photoUrl: field?.photo ? fieldPhotoUrl(slug, field.id, field.photo.updatedAt) : null,
+    };
+  });
 
   return (
     <PublicBookingBoard

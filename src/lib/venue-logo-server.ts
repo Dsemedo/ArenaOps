@@ -2,12 +2,12 @@ import sharp from "sharp";
 import { prisma } from "./db";
 
 const LOGO_MAX_SIDE = 512;
-const MAX_INPUT_PIXELS = 50_000_000;
+export const MAX_INPUT_PIXELS = 50_000_000;
 
 type LogoFormat = "jpeg" | "png" | "webp";
 
 /** Identifica pelo conteúdo, nunca pela extensão ou pelo tipo informado pelo navegador. */
-function sniffFormat(buf: Buffer): LogoFormat | null {
+export function sniffFormat(buf: Buffer): LogoFormat | null {
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpeg";
   if (
     buf.length >= 8 &&
