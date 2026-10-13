@@ -60,9 +60,9 @@ h3,
 .field-atmosphere {
   background-color: var(--sand);
   background-image:
-    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(27, 77, 54, 0.12), transparent 55%),
-    radial-gradient(ellipse 60% 40% at 90% 0%, rgba(15, 46, 32, 0.08), transparent 50%),
-    radial-gradient(ellipse 50% 30% at 50% 100%, rgba(27, 77, 54, 0.06), transparent 60%);
+    radial-gradient(ellipse 80% 50% at 10% -10%, color-mix(in srgb, var(--turf) 12%, transparent), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 90% 0%, color-mix(in srgb, var(--turf-deep) 8%, transparent), transparent 50%),
+    radial-gradient(ellipse 50% 30% at 50% 100%, color-mix(in srgb, var(--turf) 6%, transparent), transparent 60%);
 }
 
 .tabular-nums {

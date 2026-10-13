@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getVenueAccess, roleLabel } from "@/lib/auth";
+import { normalizeBrandColor } from "@/lib/brand-color";
 import {
   ensureWeeklyBookingsForDate,
   getBlockedMensalistasForDate,
@@ -76,6 +77,7 @@ export default async function AdminPage({
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
+    brandColor: normalizeBrandColor(venue.brandColor),
     // Só o dono edita o Pix; gerente não recebe esses dados.
     pix:
       access.role === "owner"

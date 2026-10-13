@@ -24,8 +24,10 @@ import {
   removeFieldPhotoAction,
   removeVenueLogoAction,
   setBookingNotRealizedAction,
+  suggestBrandColorAction,
   toggleFieldActiveAction,
   updateBookingAction,
+  updateBrandColorAction,
   updateFieldAction,
   updateVenueInfoAction,
   updateVenuePublicBookingAction,
@@ -34,6 +36,7 @@ import {
   uploadVenueLogoAction,
 } from "@/lib/actions";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
+import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME } from "@/lib/brand-color";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES } from "@/lib/field-photo";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
@@ -91,6 +94,7 @@ export type VenueDTO = {
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
   logoUrl: string | null;
+  brandColor: string | null;
   pix: {
     keyType: string | null;
     key: string | null;
@@ -1496,6 +1500,149 @@ function VenueInfoSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
   );
 }
 
+function BrandColorSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
+  // null = cores padrão do sistema.
+  const [color, setColor] = useState<string | null>(venue.brandColor);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [suggesting, startSuggest] = useTransition();
+  const [pending, startTransition] = useTransition();
+
+  const theme = color ? brandTheme(color) : DEFAULT_THEME;
+  const dirty = color !== venue.brandColor;
+
+  function pick(next: string | null) {
+    setColor(next);
+    setError(null);
+    setOk(false);
+  }
+
+  function suggest() {
+    setError(null);
+    setOk(false);
+    startSuggest(async () => {
+      const result = await suggestBrandColorAction(slug);
+      if (!result.ok) setError(result.error);
+      else setColor(result.color);
+    });
+  }
+
+  function save() {
+    setError(null);
+    setOk(false);
+    startTransition(async () => {
+      const result = await updateBrandColorAction(slug, color);
+      if (!result.ok) setError(result.error);
+      else setOk(true);
+    });
+  }
+
+  return (
+    <SettingsSection
+      title="Cor da página de reserva"
+      description="Deixe o link com a cara da sua arena. Ajustamos o tom para o texto continuar fácil de ler."
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink">
+          <input
+            type="color"
+            value={color ?? DEFAULT_BRAND_COLOR}
+            onChange={(e) => pick(e.target.value)}
+            className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+          />
+          {color ? color.toUpperCase() : "Padrão"}
+        </label>
+        {venue.logoUrl && (
+          <button
+            type="button"
+            onClick={suggest}
+            disabled={suggesting}
+            className="rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-lime-soft/60 disabled:opacity-60"
+          >
+            {suggesting ? "Lendo o logo…" : "Usar cor do logo"}
+          </button>
+        )}
+        {color && (
+          <button
+            type="button"
+            onClick={() => pick(null)}
+            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-ink"
+          >
+            Voltar ao padrão
+          </button>
+        )}
+      </div>
+
+      <div
+        aria-hidden
+        className="space-y-3 rounded-2xl border border-line p-4"
+        style={{
+          backgroundColor: "#f6f5f2",
+          backgroundImage: `radial-gradient(ellipse 80% 60% at 10% -10%, color-mix(in srgb, ${theme.turf} 14%, transparent), transparent 60%)`,
+        }}
+      >
+        <div className="flex items-center gap-3">
+          {venue.logoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={venue.logoUrl}
+              alt=""
+              className="h-10 w-10 shrink-0 rounded-xl border border-line bg-white object-contain"
+            />
+          )}
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: theme.turf }}>
+              Reservar horário
+            </p>
+            <p className="truncate font-display text-base font-bold text-ink">{venue.name}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {["18:00", "19:00", "20:00", "21:00"].map((t, i) => (
+            <span
+              key={t}
+              className="rounded-lg border px-1 py-1.5 text-center text-xs font-semibold tabular-nums"
+              style={
+                i === 1
+                  ? { backgroundColor: theme.turf, borderColor: theme.turf, color: "#f5f7f4" }
+                  : {
+                      backgroundColor: "#ffffff",
+                      borderColor: `color-mix(in srgb, ${theme.turf} 25%, transparent)`,
+                      color: theme.turf,
+                    }
+              }
+            >
+              {t}
+            </span>
+          ))}
+        </div>
+        <div
+          className="rounded-xl border p-2.5"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${theme.limeSoft} 60%, transparent)`,
+            borderColor: `color-mix(in srgb, ${theme.turf} 30%, transparent)`,
+          }}
+        >
+          <p className="text-sm font-bold" style={{ color: theme.turfDeep }}>
+            Campo 1 · 19:00 – 20:00
+          </p>
+          <span
+            className="mt-2 inline-flex rounded-lg px-2.5 py-1 text-xs font-bold"
+            style={{ backgroundColor: theme.lime, color: theme.turfDeep }}
+          >
+            Pagar com Pix
+          </span>
+        </div>
+      </div>
+
+      <SaveFeedback error={error} ok={ok} />
+      <Button type="button" onClick={save} disabled={pending || !dirty}>
+        {pending ? "Salvando…" : "Salvar cor"}
+      </Button>
+    </SettingsSection>
+  );
+}
+
 function PublicBookingSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -2159,6 +2306,7 @@ export function AdminConfigPanel({
       {venue.publicBookingAvailable && <PublicLinkCard venue={venue} slug={slug} />}
       <AdminFields fields={fields} slug={slug} />
       <VenueInfoSettings venue={venue} slug={slug} />
+      {venue.publicBookingAvailable && <BrandColorSettings venue={venue} slug={slug} />}
       {venue.publicBookingAvailable && <PublicBookingSettings venue={venue} slug={slug} />}
     </div>
   );

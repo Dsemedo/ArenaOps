@@ -13,6 +13,7 @@ import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
+import { brandThemeCss, normalizeBrandColor } from "@/lib/brand-color";
 
 async function loadVenue(slug: string) {
   return prisma.venue.findUnique({
@@ -95,23 +96,28 @@ export default async function PublicBookingPage({
     };
   });
 
+  const brandColor = normalizeBrandColor(venue.brandColor);
+
   return (
-    <PublicBookingBoard
-      slug={slug}
-      venue={{
-        name: venue.name,
-        address: venue.address,
-        phone: venue.phone,
-        logoUrl: venue.logo ? venueLogoUrl(slug, venue.logo.updatedAt) : null,
-      }}
-      acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
-      durationOptions={[...PUBLIC_DURATION_OPTIONS]}
-      minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}
-      today={now.date}
-      lastDate={publicBookingLastDate(now.date)}
-      selectedDate={date}
-      selectedDateLabel={formatDateLabel(date)}
-      fields={fields}
-    />
+    <>
+      {brandColor && <style>{brandThemeCss(brandColor)}</style>}
+      <PublicBookingBoard
+        slug={slug}
+        venue={{
+          name: venue.name,
+          address: venue.address,
+          phone: venue.phone,
+          logoUrl: venue.logo ? venueLogoUrl(slug, venue.logo.updatedAt) : null,
+        }}
+        acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
+        durationOptions={[...PUBLIC_DURATION_OPTIONS]}
+        minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}
+        today={now.date}
+        lastDate={publicBookingLastDate(now.date)}
+        selectedDate={date}
+        selectedDateLabel={formatDateLabel(date)}
+        fields={fields}
+      />
+    </>
   );
 }

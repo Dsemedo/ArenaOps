@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { prisma } from "./db";
+import { pickBrandColor } from "./brand-color";
 
 const LOGO_MAX_SIDE = 512;
 export const MAX_INPUT_PIXELS = 50_000_000;
@@ -46,6 +47,20 @@ export async function processVenueLogo(input: Buffer): Promise<{ webp: Buffer; j
       base.clone().flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer(),
     ]);
     return { webp, jpeg };
+  } catch {
+    return null;
+  }
+}
+
+/** Sugere a cor da arena a partir do logo já processado. */
+export async function suggestColorFromLogo(webp: Buffer): Promise<string | null> {
+  try {
+    const { data, info } = await sharp(webp, { limitInputPixels: MAX_INPUT_PIXELS })
+      .resize(64, 64, { fit: "inside" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return pickBrandColor(data, info.channels);
   } catch {
     return null;
   }

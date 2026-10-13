@@ -26,7 +26,8 @@ import {
 } from "./pix";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
-import { processVenueLogo } from "./venue-logo-server";
+import { processVenueLogo, suggestColorFromLogo } from "./venue-logo-server";
+import { normalizeBrandColor } from "./brand-color";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES, fieldPhotoUrl } from "./field-photo";
 import { processFieldPhoto } from "./field-photo-server";
 import {
@@ -714,6 +715,36 @@ export async function removeVenueLogoAction(slug: string) {
 
   await prisma.venueLogo.deleteMany({ where: { venue: { slug } } });
 
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function suggestBrandColorAction(slug: string) {
+  await assertVenue(slug, "owner");
+
+  const logo = await prisma.venueLogo.findFirst({ where: { venue: { slug } }, select: { webp: true } });
+  if (!logo) return { ok: false as const, error: "Envie o logo da arena primeiro." };
+
+  const color = await suggestColorFromLogo(Buffer.from(logo.webp));
+  if (!color) return { ok: false as const, error: "Não deu para tirar uma cor desse logo. Escolha manualmente." };
+  return { ok: true as const, color };
+}
+
+/** `color` null volta às cores padrão. */
+export async function updateBrandColorAction(slug: string, color: unknown) {
+  await assertVenue(slug, "owner");
+  if (!isFeatureEnabled("publicBooking", slug)) {
+    return { ok: false as const, error: "Reserva pelo link indisponível para esta arena" };
+  }
+
+  let brandColor: string | null = null;
+  if (color !== null) {
+    brandColor = normalizeBrandColor(color);
+    if (!brandColor) return { ok: false as const, error: "Cor inválida" };
+  }
+
+  await prisma.venue.update({ where: { slug }, data: { brandColor } });
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };
