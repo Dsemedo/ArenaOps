@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
@@ -20,13 +20,16 @@ import {
   createWeeklySeriesAction,
   deleteFieldAction,
   endWeeklySeriesAction,
+  removeVenueLogoAction,
   renameFieldAction,
   toggleFieldActiveAction,
   updateBookingAction,
   updateFieldPriceAction,
   updateVenueSettingsAction,
   updateWeeklySeriesAction,
+  uploadVenueLogoAction,
 } from "@/lib/actions";
+import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL } from "@/lib/money";
 import {
@@ -79,6 +82,7 @@ export type VenueDTO = {
   publicMinNoticeMinutes: number;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
+  logoUrl: string | null;
   pix: {
     keyType: string | null;
     key: string | null;
@@ -1228,6 +1232,8 @@ export function AdminSettings({
 
             {/* Escondido (não removido) para os selects continuarem indo no submit. */}
             <div className={publicEnabled ? "space-y-3" : "hidden"}>
+              <VenueLogoSettings slug={slug} logoUrl={venue.logoUrl} />
+
               <Select
                 label="Antecedência mínima para reservar"
                 name="publicMinNoticeMinutes"
@@ -1282,6 +1288,110 @@ export function AdminSettings({
           {pending ? "Salvando…" : "Salvar"}
         </Button>
       </form>
+    </div>
+  );
+}
+
+const LOGO_SHRINK_MAX_SIDE = 1024;
+
+/** Fotos grandes do celular passam do limite do envio; reduz no aparelho antes de mandar. */
+async function shrinkLogo(file: File): Promise<Blob | null> {
+  if (file.size <= LOGO_MAX_UPLOAD_BYTES) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, LOGO_SHRINK_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  } catch {
+    return null;
+  }
+}
+
+function VenueLogoSettings({ slug, logoUrl }: { slug: string; logoUrl: string | null }) {
+  const [url, setUrl] = useState(logoUrl);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const prepared = await shrinkLogo(file);
+        if (!prepared) {
+          setError("Não deu para ler essa imagem. Use JPG, PNG ou WebP.");
+          return;
+        }
+        const fd = new FormData();
+        fd.append("logo", prepared, "logo");
+        const result = await uploadVenueLogoAction(slug, fd);
+        if (!result.ok) setError(result.error);
+        else setUrl(result.logoUrl);
+      } catch {
+        setError("Não foi possível enviar. Tente de novo.");
+      }
+    });
+  }
+
+  function onRemove() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await removeVenueLogoAction(slug);
+        setUrl(null);
+      } catch {
+        setError("Não foi possível remover. Tente de novo.");
+      }
+    });
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold text-ink">Logo da arena</p>
+      <div className="flex items-center gap-3">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
+          {url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={url} alt="Logo atual" className="h-full w-full object-contain" />
+          ) : (
+            <span className="text-xs text-muted">Sem logo</span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pending}
+            onClick={() => inputRef.current?.click()}
+          >
+            {pending ? "Enviando…" : url ? "Trocar" : "Escolher imagem"}
+          </Button>
+          {url && (
+            <Button type="button" variant="ghost" disabled={pending} onClick={onRemove}>
+              Remover
+            </Button>
+          )}
+        </div>
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={onPick}
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
 }

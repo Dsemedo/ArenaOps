@@ -24,6 +24,8 @@ import {
   sanitizePixText,
 } from "./pix";
 import { ensureWeeklyBookingsForDate } from "./weekly";
+import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
+import { processVenueLogo } from "./venue-logo-server";
 import {
   USER_COOKIE,
   getCurrentUser,
@@ -590,6 +592,47 @@ export async function updateVenueSettingsAction(slug: string, formData: FormData
         : {}),
     },
   });
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function uploadVenueLogoAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+
+  const file = formData.get("logo");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false as const, error: "Escolha uma imagem." };
+  }
+  if (file.size > LOGO_MAX_UPLOAD_BYTES) {
+    return { ok: false as const, error: "Imagem muito grande. Use uma de até 900 KB." };
+  }
+
+  const processed = await processVenueLogo(Buffer.from(await file.arrayBuffer()));
+  if (!processed) {
+    return { ok: false as const, error: "Use uma imagem JPG, PNG ou WebP." };
+  }
+
+  const venue = await prisma.venue.findUnique({ where: { slug }, select: { id: true } });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  const saved = await prisma.venueLogo.upsert({
+    where: { venueId: venue.id },
+    create: { venueId: venue.id, ...processed },
+    update: processed,
+    select: { updatedAt: true },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const, logoUrl: venueLogoUrl(slug, saved.updatedAt) };
+}
+
+export async function removeVenueLogoAction(slug: string) {
+  await assertVenue(slug, "owner");
+
+  await prisma.venueLogo.deleteMany({ where: { venue: { slug } } });
 
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);

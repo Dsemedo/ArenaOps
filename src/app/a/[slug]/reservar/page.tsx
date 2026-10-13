@@ -11,11 +11,15 @@ import {
 import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
+import { venueLogoUrl } from "@/lib/venue-logo";
 
 async function loadVenue(slug: string) {
   return prisma.venue.findUnique({
     where: { slug },
-    include: { fields: { orderBy: { sortOrder: "asc" } } },
+    include: {
+      fields: { orderBy: { sortOrder: "asc" } },
+      logo: { select: { updatedAt: true } },
+    },
   });
 }
 
@@ -31,12 +35,21 @@ export async function generateMetadata({
   const { slug } = await params;
   const venue = await prisma.venue.findUnique({
     where: { slug },
-    select: { name: true, publicBookingEnabled: true },
+    select: { name: true, publicBookingEnabled: true, logo: { select: { updatedAt: true } } },
   });
   if (!venue || !acceptsPublicBooking(slug, venue)) return { title: "Reservas — ArenaOps" };
+  const title = `Reservar horário — ${venue.name}`;
+  const description = `Veja os horários livres e marque seu jogo na ${venue.name}.`;
   return {
-    title: `Reservar horário — ${venue.name}`,
-    description: `Veja os horários livres e marque seu jogo na ${venue.name}.`,
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      ...(venue.logo
+        ? { images: [{ url: venueLogoUrl(slug, venue.logo.updatedAt, "jpg"), alt: venue.name }] }
+        : {}),
+    },
   };
 }
 
@@ -72,7 +85,12 @@ export default async function PublicBookingPage({
   return (
     <PublicBookingBoard
       slug={slug}
-      venue={{ name: venue.name, address: venue.address, phone: venue.phone }}
+      venue={{
+        name: venue.name,
+        address: venue.address,
+        phone: venue.phone,
+        logoUrl: venue.logo ? venueLogoUrl(slug, venue.logo.updatedAt) : null,
+      }}
       acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
       durationOptions={[...PUBLIC_DURATION_OPTIONS]}
       minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}

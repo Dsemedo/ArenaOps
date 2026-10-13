@@ -332,7 +332,7 @@ export function PublicBookingBoard({
   fields,
 }: {
   slug: string;
-  venue: { name: string; address: string | null; phone: string | null };
+  venue: { name: string; address: string | null; phone: string | null; logoUrl: string | null };
   acceptsPix: boolean;
   durationOptions: number[];
   minNoticeMinutes: number;
@@ -405,8 +405,20 @@ export function PublicBookingBoard({
     <main className="field-atmosphere min-h-dvh">
       <div className="mx-auto max-w-2xl space-y-5 px-4 pb-16 pt-6 sm:pt-10">
         <header className="space-y-1 animate-fade-up">
-          <p className="text-xs font-semibold uppercase tracking-wide text-turf">Reservar horário</p>
-          <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">{venue.name}</h1>
+          <div className="flex items-center gap-3 sm:gap-4">
+            {venue.logoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={venue.logoUrl}
+                alt=""
+                className="h-16 w-16 shrink-0 rounded-2xl border border-line bg-white object-contain sm:h-20 sm:w-20"
+              />
+            )}
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-turf">Reservar horário</p>
+              <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">{venue.name}</h1>
+            </div>
+          </div>
           {venue.address && <p className="text-sm text-muted">{venue.address}</p>}
           <p className="text-xs text-muted">
             Reservas com pelo menos {formatNotice(minNoticeMinutes)} de antecedência.

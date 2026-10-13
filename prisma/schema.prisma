@@ -87,6 +87,18 @@ model Venue {
   updatedAt    DateTime      @updatedAt
   fields       Field[]
   members      VenueMember[]
+  logo         VenueLogo?
+}
+
+/// Logo da arena na página de reserva, já redimensionado e regravado no servidor
+model VenueLogo {
+  venueId   String   @id
+  /// Mostrado na página de reserva
+  webp      Bytes
+  /// Prévia do link (WhatsApp etc.), sem transparência
+  jpeg      Bytes
+  updatedAt DateTime @updatedAt
+  venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
 }
 
 model Field {

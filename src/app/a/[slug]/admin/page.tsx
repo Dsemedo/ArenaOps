@@ -9,6 +9,7 @@ import { todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
+import { venueLogoUrl } from "@/lib/venue-logo";
 
 export default async function AdminPage({
   params,
@@ -24,7 +25,10 @@ export default async function AdminPage({
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
-    include: { fields: { orderBy: { sortOrder: "asc" } } },
+    include: {
+      fields: { orderBy: { sortOrder: "asc" } },
+      logo: { select: { updatedAt: true } },
+    },
   });
 
   if (!venue) redirect("/");
@@ -67,6 +71,7 @@ export default async function AdminPage({
     publicMinNoticeMinutes: venue.publicMinNoticeMinutes,
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
+    logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
     // Só o dono edita o Pix; gerente não recebe esses dados.
     pix:
       access.role === "owner"
