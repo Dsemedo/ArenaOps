@@ -24,6 +24,8 @@ export type CreateBookingInput = BookingFields & {
 
 export type UpdateBookingInput = BookingFields & {
   bookingId: string;
+  /** undefined mantém o valor atual */
+  priceCents?: number | null;
 };
 
 const MAX_RETRIES = 5;
@@ -140,6 +142,10 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
             customerPhone: input.customerPhone,
             notes: input.notes || null,
             paymentMethod: input.paymentMethod || "unpaid",
+            ...(input.priceCents !== undefined ? { priceCents: input.priceCents } : {}),
+            ...(input.startMinute !== current.startMinute || input.endMinute !== current.endMinute
+              ? { notRealizedAt: null }
+              : {}),
           },
         });
       });

@@ -136,6 +136,8 @@ model Booking {
   priceCents      Int?
   /// Reserva pelo link: quando o dono confirmou (null = aguardando confirmação)
   ownerConfirmedAt DateTime?
+  /// Dono marcou que o cliente não pagou ou não veio; fica fora do faturamento realizado
+  notRealizedAt   DateTime?
   /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
   publicTokenHash String?  @unique
   createdAt       DateTime @default(now())
@@ -160,6 +162,8 @@ model WeeklySeries {
   customerPhone   String
   notes           String?
   paymentMethod   String  @default("unpaid")
+  /// Valor de cada jogo (centavos); copiado para as marcações da série
+  priceCents      Int?
   active          Boolean @default(true)
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 

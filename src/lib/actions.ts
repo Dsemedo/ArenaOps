@@ -27,6 +27,12 @@ import { ensureWeeklyBookingsForDate } from "./weekly";
 import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
 import { processVenueLogo } from "./venue-logo-server";
 import {
+  PERFORMANCE_MAX_OFFSET,
+  PERFORMANCE_MIN_OFFSET,
+  getVenuePerformance,
+} from "./performance";
+import { hasEnded, nowInArenaTimeZone } from "./time";
+import {
   USER_COOKIE,
   getCurrentUser,
   requireVenueAccess,
@@ -36,6 +42,16 @@ import { cookies } from "next/headers";
 
 async function assertVenue(slug: string, minimum: VenueRole = "manager") {
   return requireVenueAccess(slug, minimum);
+}
+
+/** Campo "price" dos formulários; vazio = a combinar. */
+function parsePriceField(formData: FormData) {
+  const raw = formData.get("price");
+  const cents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  if (cents === undefined) {
+    return { ok: false as const, error: "Valor inválido — use, por exemplo, 100 ou 120,50" };
+  }
+  return { ok: true as const, cents };
 }
 
 export async function createBookingAction(slug: string, formData: FormData) {
@@ -62,6 +78,8 @@ export async function createBookingAction(slug: string, formData: FormData) {
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
+  const price = parsePriceField(formData);
+  if (!price.ok) return { ok: false as const, error: price.error };
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
@@ -95,6 +113,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
           customerPhone: data.customerPhone,
           notes: data.notes || null,
           paymentMethod: data.paymentMethod,
+          priceCents: price.cents,
           active: true,
         },
       });
@@ -109,6 +128,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
         customerPhone: data.customerPhone,
         notes: data.notes,
         paymentMethod: data.paymentMethod,
+        priceCents: price.cents,
         recurrence: "weekly",
         seriesId: series.id,
       });
@@ -123,6 +143,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
         customerPhone: data.customerPhone,
         notes: data.notes,
         paymentMethod: data.paymentMethod,
+        priceCents: price.cents,
         recurrence: "none",
       });
     }
@@ -162,6 +183,8 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
+  const price = parsePriceField(formData);
+  if (!price.ok) return { ok: false as const, error: price.error };
 
   const booking = await prisma.booking.findUnique({
     where: { id: data.bookingId },
@@ -200,6 +223,7 @@ export async function updateBookingAction(slug: string, formData: FormData) {
       customerPhone: data.customerPhone,
       notes: data.notes,
       paymentMethod: data.paymentMethod,
+      priceCents: price.cents,
     });
 
     if (data.scope === "future" && booking.seriesId) {
@@ -214,6 +238,7 @@ export async function updateBookingAction(slug: string, formData: FormData) {
           customerPhone: data.customerPhone,
           notes: data.notes || null,
           paymentMethod: data.paymentMethod,
+          priceCents: price.cents,
         },
       });
 
@@ -237,6 +262,7 @@ export async function updateBookingAction(slug: string, formData: FormData) {
           customerPhone: data.customerPhone,
           notes: data.notes,
           paymentMethod: data.paymentMethod,
+          priceCents: price.cents,
         });
       }
     }
@@ -321,6 +347,45 @@ export async function confirmPublicBookingAction(slug: string, bookingId: string
   return { ok: true as const };
 }
 
+/** Dono marca (ou desmarca) que o cliente não pagou ou não veio — tira o jogo do faturamento realizado. */
+export async function setBookingNotRealizedAction(
+  slug: string,
+  bookingId: unknown,
+  notRealized: unknown,
+) {
+  await assertVenue(slug, "owner");
+
+  if (typeof bookingId !== "string" || !bookingId || typeof notRealized !== "boolean") {
+    return { ok: false as const, error: "Pedido inválido" };
+  }
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: {
+      date: true,
+      endMinute: true,
+      status: true,
+      field: { select: { venue: { select: { slug: true } } } },
+    },
+  });
+  if (!booking || booking.field.venue.slug !== slug) {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  if (booking.status !== "confirmed") {
+    return { ok: false as const, error: "Esta marcação foi cancelada" };
+  }
+  if (notRealized && !hasEnded(booking.date, booking.endMinute)) {
+    return { ok: false as const, error: "Só dá para marcar depois do horário do jogo" };
+  }
+
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: { notRealizedAt: notRealized ? new Date() : null },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
 /** Encerra a série do mensalista a partir de hoje (não cria mais marcações). */
 export async function endWeeklySeriesAction(slug: string, seriesId: string) {
   await assertVenue(slug, "owner");
@@ -380,6 +445,8 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
+  const price = parsePriceField(formData);
+  if (!price.ok) return { ok: false as const, error: price.error };
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
@@ -411,6 +478,7 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
       customerPhone: data.customerPhone,
       notes: data.notes || null,
       paymentMethod: data.paymentMethod,
+      priceCents: price.cents,
       active: true,
     },
   });
@@ -446,6 +514,8 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
+  const price = parsePriceField(formData);
+  if (!price.ok) return { ok: false as const, error: price.error };
 
   const series = await prisma.weeklySeries.findUnique({
     where: { id: data.seriesId },
@@ -488,6 +558,7 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
         customerPhone: data.customerPhone,
         notes: data.notes || null,
         paymentMethod: data.paymentMethod,
+        priceCents: price.cents,
       },
     });
 
@@ -521,6 +592,7 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
           customerPhone: data.customerPhone,
           notes: data.notes,
           paymentMethod: data.paymentMethod,
+          priceCents: price.cents,
         });
       }
     }
@@ -639,6 +711,25 @@ export async function removeVenueLogoAction(slug: string) {
   return { ok: true as const };
 }
 
+/** Painel de desempenho (reservas, faturamento previsto e realizado) — só o dono. */
+export async function getVenuePerformanceAction(slug: string, period: unknown, offset: unknown) {
+  const access = await assertVenue(slug, "owner");
+  if (period !== "week" && period !== "month") {
+    return { ok: false as const, error: "Período inválido" };
+  }
+  if (
+    typeof offset !== "number" ||
+    !Number.isInteger(offset) ||
+    offset < PERFORMANCE_MIN_OFFSET ||
+    offset > PERFORMANCE_MAX_OFFSET
+  ) {
+    return { ok: false as const, error: "Período inválido" };
+  }
+  const data = await getVenuePerformance(access.venueId, period, offset, nowInArenaTimeZone());
+  if (!data) return { ok: false as const, error: "Arena não encontrada" };
+  return { ok: true as const, data };
+}
+
 /** Chave vazia desliga o Pix; preenchida exige tipo válido, titular e cidade. */
 function parseVenuePix(formData: FormData) {
   const parsed = venuePixSchema.safeParse({
@@ -747,9 +838,6 @@ export async function renameFieldAction(slug: string, fieldId: string, formData:
 
 export async function updateFieldPriceAction(slug: string, fieldId: string, formData: FormData) {
   await assertVenue(slug, "owner");
-  if (!isFeatureEnabled("publicBooking", slug)) {
-    return { ok: false as const, error: "Funcionalidade indisponível para esta arena" };
-  }
 
   const raw = formData.get("hourlyPrice");
   const hourlyPriceCents = parseBRLToCents(typeof raw === "string" ? raw : "");

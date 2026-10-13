@@ -26,6 +26,17 @@ export function nowInArenaTimeZone(now: Date = new Date()): { date: string; minu
   };
 }
 
+export type ArenaNow = { date: string; minute: number };
+
+/** O jogo já terminou? (data/hora no fuso da arena) */
+export function hasEnded(
+  date: string,
+  endMinute: number,
+  now: ArenaNow = nowInArenaTimeZone(),
+): boolean {
+  return date < now.date || (date === now.date && endMinute <= now.minute);
+}
+
 export function formatDateLabel(dateISO: string): string {
   const d = parseISO(dateISO);
   const label = format(d, "EEEE, dd/MM", { locale: ptBR });

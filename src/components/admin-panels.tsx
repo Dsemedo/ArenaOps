@@ -10,6 +10,7 @@ import {
   timeToMinute,
   generateTimeOptions,
   computeFreeGaps,
+  hasEnded,
   weekdayName,
 } from "@/lib/time";
 import {
@@ -22,6 +23,7 @@ import {
   endWeeklySeriesAction,
   removeVenueLogoAction,
   renameFieldAction,
+  setBookingNotRealizedAction,
   toggleFieldActiveAction,
   updateBookingAction,
   updateFieldPriceAction,
@@ -31,7 +33,7 @@ import {
 } from "@/lib/actions";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
-import { centsToInput, formatBRL } from "@/lib/money";
+import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
 import {
   PIX_CITY_MAX,
   PIX_KEY_TYPES,
@@ -68,6 +70,7 @@ export type BookingDTO = {
   source: string;
   priceCents: number | null;
   awaitingConfirmation: boolean;
+  notRealized: boolean;
   fieldName?: string;
 };
 
@@ -101,6 +104,10 @@ function PublicLinkTag() {
 
 function AwaitingConfirmationTag() {
   return <Badge tone="warning">A confirmar</Badge>;
+}
+
+function NotRealizedTag() {
+  return <Badge tone="danger">Não pagou / não veio</Badge>;
 }
 
 function PaymentTag({ method }: { method: string }) {
@@ -157,6 +164,7 @@ export type WeeklySeriesDTO = {
   customerPhone: string;
   notes: string | null;
   paymentMethod: string;
+  priceCents: number | null;
   startDate: string;
   endDate: string | null;
 };
@@ -491,6 +499,7 @@ function Timeline({
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.source === "public" && <PublicLinkTag />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
+                  {b.notRealized && <NotRealizedTag />}
                 </span>
                 {(b.customerPhone || b.notes?.trim()) && (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -515,6 +524,36 @@ function Timeline({
 }
 
 /* ───────── Booking form sheet ───────── */
+
+function timeStrToMinute(value: string): number {
+  const [h, m] = value.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** Sugere o valor pelo preço/hora do campo até o dono digitar outro. */
+function PriceInput({
+  suggestedCents,
+  initialCents,
+  label = "Valor (R$)",
+}: {
+  suggestedCents: number | null;
+  initialCents?: number | null;
+  label?: string;
+}) {
+  const [typed, setTyped] = useState<string | null>(
+    initialCents != null ? centsToInput(initialCents) : null,
+  );
+  return (
+    <Input
+      label={label}
+      name="price"
+      inputMode="decimal"
+      placeholder="A combinar"
+      value={typed ?? centsToInput(suggestedCents)}
+      onChange={(e) => setTyped(e.target.value)}
+    />
+  );
+}
 
 function BookingFormSheet({
   slug,
@@ -556,6 +595,13 @@ function BookingFormSheet({
       defaultEnd ??
       Math.min((defaultStart ?? venue.openHour * 60) + 60, venue.closeHour * 60),
   );
+  const [fieldId, setFieldId] = useState(booking?.fieldId ?? defaultFieldId ?? fields[0]?.id);
+  const [startStr, setStartStr] = useState(defaultStartStr);
+  const [endStr, setEndStr] = useState(defaultEndStr);
+  const suggestedPrice = priceForDuration(
+    fields.find((f) => f.id === fieldId)?.hourlyPriceCents ?? null,
+    Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
+  );
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -589,6 +635,7 @@ function BookingFormSheet({
           label="Campo"
           name="fieldId"
           defaultValue={booking?.fieldId ?? defaultFieldId}
+          onChange={(e) => setFieldId(e.target.value)}
           required
         >
           {fields.map((f) => (
@@ -599,14 +646,26 @@ function BookingFormSheet({
         </Select>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <Select label="Início" name="startTime" defaultValue={defaultStartStr} required>
+          <Select
+            label="Início"
+            name="startTime"
+            defaultValue={defaultStartStr}
+            onChange={(e) => setStartStr(e.target.value)}
+            required
+          >
             {times.slice(0, -1).map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
             ))}
           </Select>
-          <Select label="Fim" name="endTime" defaultValue={defaultEndStr} required>
+          <Select
+            label="Fim"
+            name="endTime"
+            defaultValue={defaultEndStr}
+            onChange={(e) => setEndStr(e.target.value)}
+            required
+          >
             {times.slice(1).map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -628,17 +687,20 @@ function BookingFormSheet({
           required
           defaultValue={booking?.customerPhone}
         />
-        <Select
-          label="Forma de pagamento"
-          name="paymentMethod"
-          defaultValue={booking?.paymentMethod ?? "unpaid"}
-        >
-          {PAYMENT_METHODS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </Select>
+        <div className="grid grid-cols-2 gap-2.5">
+          <PriceInput suggestedCents={suggestedPrice} initialCents={booking?.priceCents} />
+          <Select
+            label="Pagamento"
+            name="paymentMethod"
+            defaultValue={booking?.paymentMethod ?? "unpaid"}
+          >
+            {PAYMENT_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        </div>
         <Textarea
           label="Observações (opcional)"
           name="notes"
@@ -751,6 +813,20 @@ function BookingDetailSheet({
     });
   }
 
+  const gameEnded = hasEnded(booking.date, booking.endMinute);
+
+  function runNotRealized(value: boolean) {
+    setError(null);
+    startTransition(async () => {
+      const result = await setBookingNotRealizedAction(slug, booking.id, value);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+    });
+  }
+
   if (editing && canManageBookings) {
     return (
       <BookingFormSheet
@@ -842,6 +918,7 @@ function BookingDetailSheet({
             {isWeekly && <MensalistaTag />}
             {booking.source === "public" && <PublicLinkTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
+            {booking.notRealized && <NotRealizedTag />}
             <PaymentTag method={booking.paymentMethod} />
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
@@ -862,7 +939,7 @@ function BookingDetailSheet({
             </div>
             {booking.priceCents !== null && (
               <div className="flex justify-between gap-3">
-                <dt className="text-muted">Valor informado no link</dt>
+                <dt className="text-muted">Valor</dt>
                 <dd className="font-medium tabular-nums text-ink">{formatBRL(booking.priceCents)}</dd>
               </div>
             )}
@@ -916,6 +993,18 @@ function BookingDetailSheet({
             >
               Editar marcação
             </Button>
+
+            {(booking.notRealized || gameEnded) && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                disabled={pending}
+                onClick={() => runNotRealized(!booking.notRealized)}
+              >
+                {booking.notRealized ? "Desfazer: não pagou / não veio" : "Não pagou / não veio"}
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -999,15 +1088,7 @@ function Sheet({
 
 /* ───────── Fields + Settings ───────── */
 
-export function AdminFields({
-  fields,
-  slug,
-  publicBookingAvailable,
-}: {
-  fields: FieldDTO[];
-  slug: string;
-  publicBookingAvailable: boolean;
-}) {
+export function AdminFields({ fields, slug }: { fields: FieldDTO[]; slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [priceSavedFieldId, setPriceSavedFieldId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -1089,28 +1170,26 @@ export function AdminFields({
                 Renomear
               </Button>
             </form>
-            {publicBookingAvailable && (
-              <form className="mt-3" action={(fd) => savePrice(f.id, fd)}>
-                <div className="flex flex-wrap items-end gap-3">
-                  <Input
-                    label="Valor por hora no link (R$)"
-                    name="hourlyPrice"
-                    inputMode="decimal"
-                    placeholder="Ex: 100 ou 120,50"
-                    defaultValue={centsToInput(f.hourlyPriceCents)}
-                    className="min-w-[12rem] flex-1"
-                  />
-                  <Button type="submit" variant="secondary" disabled={pending}>
-                    Salvar valor
-                  </Button>
-                </div>
-                <p className="mt-1.5 text-xs text-muted">
-                  {priceSavedFieldId === f.id
-                    ? "Valor salvo."
-                    : "Deixe vazio para mostrar “a combinar”."}
-                </p>
-              </form>
-            )}
+            <form className="mt-3" action={(fd) => savePrice(f.id, fd)}>
+              <div className="flex flex-wrap items-end gap-3">
+                <Input
+                  label="Valor por hora (R$)"
+                  name="hourlyPrice"
+                  inputMode="decimal"
+                  placeholder="Ex: 100 ou 120,50"
+                  defaultValue={centsToInput(f.hourlyPriceCents)}
+                  className="min-w-[12rem] flex-1"
+                />
+                <Button type="submit" variant="secondary" disabled={pending}>
+                  Salvar valor
+                </Button>
+              </div>
+              <p className="mt-1.5 text-xs text-muted">
+                {priceSavedFieldId === f.id
+                  ? "Valor salvo."
+                  : "Deixe vazio para mostrar “a combinar”."}
+              </p>
+            </form>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -1472,6 +1551,98 @@ const WEEKDAYS = [
   { value: 6, label: "Sábado" },
 ];
 
+function SeriesScheduleFields({
+  fields,
+  times,
+  initial,
+}: {
+  fields: FieldDTO[];
+  times: string[];
+  initial: {
+    fieldId?: string;
+    weekday: string;
+    start: string;
+    end: string;
+    paymentMethod: string;
+    priceCents: number | null;
+  };
+}) {
+  const [fieldId, setFieldId] = useState(initial.fieldId);
+  const [startStr, setStartStr] = useState(initial.start);
+  const [endStr, setEndStr] = useState(initial.end);
+  const suggestedPrice = priceForDuration(
+    fields.find((f) => f.id === fieldId)?.hourlyPriceCents ?? null,
+    Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
+  );
+
+  return (
+    <>
+      <Select
+        label="Campo"
+        name="fieldId"
+        defaultValue={initial.fieldId}
+        onChange={(e) => setFieldId(e.target.value)}
+        required
+      >
+        {fields.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </Select>
+      <Select label="Dia da semana" name="weekday" defaultValue={initial.weekday} required>
+        {WEEKDAYS.map((d) => (
+          <option key={d.value} value={d.value}>
+            {d.label}
+          </option>
+        ))}
+      </Select>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Select
+          label="Início"
+          name="startTime"
+          defaultValue={initial.start}
+          onChange={(e) => setStartStr(e.target.value)}
+          required
+        >
+          {times.slice(0, -1).map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Fim"
+          name="endTime"
+          defaultValue={initial.end}
+          onChange={(e) => setEndStr(e.target.value)}
+          required
+        >
+          {times.slice(1).map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <PriceInput
+          suggestedCents={suggestedPrice}
+          initialCents={initial.priceCents}
+          label="Valor por jogo (R$)"
+        />
+        <Select label="Pagamento" name="paymentMethod" defaultValue={initial.paymentMethod}>
+          {PAYMENT_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+    </>
+  );
+}
+
 export function AdminMensalistasPanel({
   series,
   slug,
@@ -1610,6 +1781,7 @@ export function AdminMensalistasPanel({
               <p className="mt-1 text-sm text-muted">
                 {`${weekdayName(s.weekday)}s`} · {minuteToTime(s.startMinute)}–
                 {minuteToTime(s.endMinute)} · {s.fieldName}
+                {s.priceCents !== null && ` · ${formatBRL(s.priceCents)}`}
               </p>
               <p className="mt-0.5 text-xs text-muted">{s.customerPhone}</p>
               <p className="mt-1 text-xs text-muted/80">
@@ -1648,43 +1820,18 @@ export function AdminMensalistasPanel({
           <form onSubmit={createSeries} className="space-y-2.5">
             <Input label="Responsável" name="responsibleName" required autoFocus />
             <PhoneInput label="Telefone" name="customerPhone" required />
-            <Select label="Campo" name="fieldId" defaultValue={activeFields[0]?.id} required>
-              {activeFields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
-            <Select label="Dia da semana" name="weekday" defaultValue={defaultWeekday} required>
-              {WEEKDAYS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </Select>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Select label="Início" name="startTime" defaultValue={defaultStart} required>
-                {times.slice(0, -1).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </Select>
-              <Select label="Fim" name="endTime" defaultValue={defaultEnd} required>
-                {times.slice(1).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Select label="Forma de pagamento" name="paymentMethod" defaultValue="unpaid">
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
+            <SeriesScheduleFields
+              fields={activeFields}
+              times={times}
+              initial={{
+                fieldId: activeFields[0]?.id,
+                weekday: defaultWeekday,
+                start: defaultStart,
+                end: defaultEnd,
+                paymentMethod: "unpaid",
+                priceCents: null,
+              }}
+            />
             <Textarea label="Observações (opcional)" name="notes" />
             <div className="flex gap-2 pt-1">
               <Button
@@ -1719,57 +1866,18 @@ export function AdminMensalistasPanel({
               required
               defaultValue={editing.customerPhone}
             />
-            <Select label="Campo" name="fieldId" defaultValue={editing.fieldId} required>
-              {activeFields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
-            <Select label="Dia da semana" name="weekday" defaultValue={String(editing.weekday)} required>
-              {WEEKDAYS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </Select>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Select
-                label="Início"
-                name="startTime"
-                defaultValue={minuteToTime(editing.startMinute)}
-                required
-              >
-                {times.slice(0, -1).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                label="Fim"
-                name="endTime"
-                defaultValue={minuteToTime(editing.endMinute)}
-                required
-              >
-                {times.slice(1).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Select
-              label="Forma de pagamento"
-              name="paymentMethod"
-              defaultValue={editing.paymentMethod || "unpaid"}
-            >
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
+            <SeriesScheduleFields
+              fields={activeFields}
+              times={times}
+              initial={{
+                fieldId: editing.fieldId,
+                weekday: String(editing.weekday),
+                start: minuteToTime(editing.startMinute),
+                end: minuteToTime(editing.endMinute),
+                paymentMethod: editing.paymentMethod || "unpaid",
+                priceCents: editing.priceCents,
+              }}
+            />
             <Textarea
               label="Observações (opcional)"
               name="notes"
@@ -1841,11 +1949,7 @@ export function AdminConfigPanel({
 }) {
   return (
     <div className="space-y-10 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <AdminFields
-        fields={fields}
-        slug={slug}
-        publicBookingAvailable={venue.publicBookingAvailable}
-      />
+      <AdminFields fields={fields} slug={slug} />
       <AdminSettings venue={venue} slug={slug} />
     </div>
   );

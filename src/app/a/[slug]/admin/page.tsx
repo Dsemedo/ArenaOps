@@ -109,6 +109,7 @@ export default async function AdminPage({
     source: b.source,
     priceCents: b.priceCents,
     awaitingConfirmation: b.source === "public" && !b.ownerConfirmedAt,
+    notRealized: b.notRealizedAt !== null,
     fieldName: fieldNameById.get(b.fieldId),
   }));
 
@@ -123,6 +124,7 @@ export default async function AdminPage({
     customerPhone: s.customerPhone,
     notes: s.notes,
     paymentMethod: s.paymentMethod,
+    priceCents: s.priceCents,
     startDate: s.startDate,
     endDate: s.endDate,
   }));

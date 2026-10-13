@@ -16,21 +16,28 @@ import {
   type WeeklySeriesDTO,
 } from "./admin-panels";
 import type { BlockedMensalista } from "@/lib/weekly";
+import { AdminPerformancePanel } from "./admin-performance";
 
-type TabId = "dia" | "mensalistas" | "config";
+type TabId = "dia" | "desempenho" | "mensalistas" | "config";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
 
 const TABS: { id: TabId; label: string; shortLabel: string }[] = [
   { id: "dia", label: "Agenda", shortLabel: "Agenda" },
+  { id: "desempenho", label: "Desempenho", shortLabel: "Desempenho" },
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas" },
-  { id: "config", label: "Configurações", shortLabel: "Configurações" },
+  { id: "config", label: "Configurações", shortLabel: "Ajustes" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
-  if (tab === "mensalistas" || tab === "config") return tab;
+  if (tab === "desempenho" || tab === "mensalistas" || tab === "config") return tab;
   return "dia";
+}
+
+/** Desempenho e Configurações são só do dono. */
+function ownerOnly(tab: TabId) {
+  return tab === "desempenho" || tab === "config";
 }
 
 function syncTabInUrl(tab: TabId, date: string) {
@@ -64,7 +71,7 @@ function NavButton({
       <button
         type="button"
         onClick={onClick}
-        className={`rounded-full px-3 py-1.5 text-sm font-semibold transition sm:px-4 sm:py-2 ${
+        className={`min-w-0 truncate rounded-full px-0.5 py-2 text-[0.7rem] font-semibold transition sm:px-4 sm:text-sm ${
           active
             ? "bg-turf text-on-turf"
             : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
@@ -128,14 +135,14 @@ export function AdminDayBoard({
   const homeHref = isSystemAdmin ? "/sistema" : "/minhas-arenas";
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const normalized = normalizeTab(tab);
-    if (normalized === "config" && !canConfigure) return "dia";
+    if (ownerOnly(normalized) && !canConfigure) return "dia";
     return normalized;
   });
   const [isDatePending, startDateTransition] = useTransition();
 
   const selectTab = useCallback(
     (next: TabId) => {
-      if (next === "config" && !canConfigure) return;
+      if (ownerOnly(next) && !canConfigure) return;
       setActiveTab(next);
       syncTabInUrl(next, date);
     },
@@ -153,7 +160,7 @@ export function AdminDayBoard({
     return () => window.clearInterval(id);
   }, [activeTab, router]);
 
-  const visibleTabs = TABS.filter((t) => t.id !== "config" || canConfigure);
+  const visibleTabs = TABS.filter((t) => !ownerOnly(t.id) || canConfigure);
 
   const content = (
     <div className={`space-y-3 transition-opacity sm:space-y-5 ${isDatePending ? "opacity-70" : "opacity-100"}`}>
@@ -178,6 +185,7 @@ export function AdminDayBoard({
           canEditMensalistas={canEditMensalistas}
         />
       )}
+      {activeTab === "desempenho" && canConfigure && <AdminPerformancePanel slug={slug} />}
       {activeTab === "mensalistas" && (
         <AdminMensalistasPanel
           series={weeklySeries}
@@ -284,7 +292,11 @@ export function AdminDayBoard({
           </header>
 
           {/* Mobile pills */}
-          <nav className="mb-3 flex gap-2 overflow-x-auto pb-0.5 lg:hidden" aria-label="Seções do painel">
+          <nav
+            className="mb-3 grid gap-1 sm:gap-2 lg:hidden"
+            style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))` }}
+            aria-label="Seções do painel"
+          >
             {visibleTabs.map((t) => (
               <NavButton
                 key={t.id}

@@ -52,6 +52,7 @@ export async function ensureWeeklyBookingsForDate(venueId: string, dateISO: stri
         customerPhone: series.customerPhone,
         notes: series.notes,
         paymentMethod: series.paymentMethod,
+        priceCents: series.priceCents,
         recurrence: "weekly",
         seriesId: series.id,
       });
