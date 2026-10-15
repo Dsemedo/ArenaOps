@@ -142,6 +142,8 @@ export async function createPublicBookingAction(
 
   const phone = formatPhoneBR(data.customerPhone);
   const venueFieldIds = venue.fields.map((f) => f.id);
+  const burstEnd = new Date();
+  const burstStart = new Date(burstEnd.getTime() - PUBLIC_VENUE_BURST_WINDOW_MINUTES * 60_000);
 
   const [upcomingForPhone, recentBurst] = await Promise.all([
     prisma.booking.count({
@@ -157,7 +159,8 @@ export async function createPublicBookingAction(
       where: {
         fieldId: { in: venueFieldIds },
         source: "public",
-        createdAt: { gte: new Date(Date.now() - PUBLIC_VENUE_BURST_WINDOW_MINUTES * 60_000) },
+        // Teto em "agora": createdAt no futuro (dados importados) não pode travar a arena.
+        createdAt: { gte: burstStart, lte: burstEnd },
       },
     }),
   ]);
