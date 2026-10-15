@@ -124,13 +124,15 @@ export const venueInfoSchema = venueSettingsSchema.pick({
   name: true,
   phone: true,
   address: true,
+});
+
+export const venueHoursSchema = venueSettingsSchema.pick({
   openHour: true,
   closeHour: true,
 });
 
-export const venuePublicBookingSchema = z.object({
+export const venuePublicRulesSchema = z.object({
   publicMinNoticeMinutes: venueSettingsSchema.shape.publicMinNoticeMinutes.unwrap(),
-  publicBookingEnabled: venueSettingsSchema.shape.publicBookingEnabled,
 });
 
 export const venuePixSchema = z.object({

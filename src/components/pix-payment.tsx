@@ -63,11 +63,7 @@ export function PixPayment({
     <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
       <div>
         <p className="text-sm font-semibold text-ink">Pagar com Pix</p>
-        <p className="text-xs text-muted">
-          {hasAmount
-            ? "O valor já vai preenchido."
-            : "Combine o valor com a arena."}
-        </p>
+        {!hasAmount && <p className="text-xs text-muted">Combine o valor com a arena.</p>}
       </div>
 
       <button
@@ -100,7 +96,7 @@ export function PixPayment({
         className="text-xs font-semibold text-turf underline-offset-2 hover:underline"
         aria-expanded={showQr}
       >
-        {showQr ? "Esconder QR Code" : "Mostrar QR Code (para pagar com outro celular)"}
+        {showQr ? "Esconder QR Code" : "Mostrar QR Code"}
       </button>
       {showQr && (
         <div className="flex justify-center">

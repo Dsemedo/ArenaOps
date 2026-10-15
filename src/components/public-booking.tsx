@@ -17,6 +17,14 @@ import {
   type PublicBookingStatus,
 } from "@/lib/public-actions";
 import type { PublicFieldSlots } from "@/lib/public-booking";
+import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL, type FieldCategory } from "@/lib/field-category";
+import {
+  SAND_SPORTS,
+  SAND_SPORT_LABEL,
+  sandSportLabel,
+  type BallOffer,
+  type SandSport,
+} from "@/lib/ball-rental";
 import { formatBRL, priceForDuration } from "@/lib/money";
 import {
   loadSavedBookings,
@@ -24,13 +32,33 @@ import {
   type SavedBooking,
 } from "@/lib/saved-bookings";
 
+type BallOffers = {
+  futebol: BallOffer | null;
+  volei: BallOffer | null;
+  futevolei: BallOffer | null;
+};
+
 type SelectedSlot = {
   fieldId: string;
   fieldName: string;
+  category: FieldCategory;
   startMinute: number;
   endMinute: number;
   priceCents: number | null;
+  balls: BallOffers;
 };
+
+function rentalText(field: { category: FieldCategory; balls: BallOffers }): string | null {
+  if (field.category !== "areia") {
+    return field.balls.futebol ? `Aluguel de bola: ${formatBRL(field.balls.futebol.cents)}` : null;
+  }
+  const offers: [string, BallOffer | null][] = [
+    ["vôlei", field.balls.volei],
+    ["futevôlei", field.balls.futevolei],
+  ];
+  const parts = offers.flatMap(([sport, offer]) => (offer ? [`${sport} ${formatBRL(offer.cents)}`] : []));
+  return parts.length > 0 ? `Aluguel de bola: ${parts.join(" · ")}` : null;
+}
 
 function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -45,7 +73,9 @@ type ConfirmedPix = Extract<PublicBookingResult, { ok: true }>["pix"];
 function bookingSummary(b: Confirmed): string {
   const range = `${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
   const price = b.priceCents !== null ? ` (${formatBRL(b.priceCents)})` : "";
-  return `${b.fieldName}, ${formatDateLabel(b.date)}, ${range}${price}`;
+  const sport = sandSportLabel(b.sandSport);
+  const ball = b.ballRentalCents ? ", com aluguel de bola" : "";
+  return `${b.fieldName}${sport ? ` (${sport})` : ""}, ${formatDateLabel(b.date)}, ${range}${price}${ball}`;
 }
 
 const STATUS_STYLE: Record<PublicBookingStatus["status"], { label: string; className: string }> = {
@@ -118,7 +148,14 @@ function SavedBookingsList({
                   {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
                 </p>
                 {b.priceCents !== null && (
-                  <p className="text-sm tabular-nums text-ink">{formatBRL(b.priceCents)}</p>
+                  <p className="text-sm tabular-nums text-ink">
+                    {formatBRL(b.priceCents)}
+                    {sandSportLabel(b.sandSport) ? ` · ${sandSportLabel(b.sandSport)}` : ""}
+                    {b.ballRentalCents ? " · com bola" : ""}
+                  </p>
+                )}
+                {b.priceCents === null && b.ballRentalCents && (
+                  <p className="text-sm text-ink">Com aluguel de bola</p>
                 )}
               </div>
               {(showPix || waHref) && (
@@ -322,7 +359,64 @@ function CalendarIcon() {
 export type PublicFieldView = PublicFieldSlots & {
   description: string | null;
   photoUrl: string | null;
+  category: FieldCategory;
+  balls: BallOffers;
 };
+
+const CATEGORY_COUNT_LABEL: Record<FieldCategory, [string, string]> = {
+  futebol: ["campo", "campos"],
+  areia: ["quadra", "quadras"],
+};
+
+function CategoryPicker({
+  categories,
+  fields,
+  value,
+  onChange,
+}: {
+  categories: FieldCategory[];
+  fields: PublicFieldView[];
+  value: FieldCategory | null;
+  onChange: (category: FieldCategory) => void;
+}) {
+  return (
+    <div className="space-y-2 animate-fade-up">
+      <p id="category-label" className="text-sm font-semibold text-ink">
+        O que você quer reservar?
+      </p>
+      <div role="radiogroup" aria-labelledby="category-label" className="grid grid-cols-2 gap-2">
+        {categories.map((category) => {
+          const active = category === value;
+          const count = fields.filter((f) => f.category === category).length;
+          const [one, many] = CATEGORY_COUNT_LABEL[category];
+          return (
+            <button
+              key={category}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => onChange(category)}
+              className={[
+                "rounded-2xl border px-3 text-left transition",
+                value ? "py-2.5" : "py-4",
+                active
+                  ? "border-turf bg-turf text-on-turf shadow-sm"
+                  : "border-line bg-white/80 text-ink hover:border-turf/40 hover:bg-lime-soft/60",
+              ].join(" ")}
+            >
+              <span className="block font-display text-sm font-bold sm:text-base">
+                {FIELD_CATEGORY_LABEL[category]}
+              </span>
+              <span className={`block text-xs ${active ? "text-on-turf/80" : "text-muted"}`}>
+                {count} {count === 1 ? one : many}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function FieldPhoto({ url, fieldName }: { url: string; fieldName: string }) {
   const [open, setOpen] = useState(false);
@@ -446,7 +540,13 @@ export function PublicBookingBoard({
     ? whatsappHref(venue.phone, "Olá! Vim pelo link de reservas.")
     : null;
 
-  const fieldsForDuration = fields.map((field) => ({
+  const categories = FIELD_CATEGORIES.filter((c) => fields.some((f) => f.category === c));
+  const needsCategory = categories.length > 1;
+  const [category, setCategory] = useState<FieldCategory | null>(null);
+  const showSlots = !needsCategory || category !== null;
+  const visibleFields = needsCategory ? fields.filter((f) => f.category === category) : fields;
+
+  const fieldsForDuration = visibleFields.map((field) => ({
     ...field,
     priceCents: priceForDuration(field.hourlyPriceCents, duration),
     freeStarts: field.starts.filter((s) => s.freeMinutes >= duration),
@@ -504,15 +604,26 @@ export function PublicBookingBoard({
           />
         )}
 
-        <PublicDateNav
-          today={today}
-          lastDate={lastDate}
-          selectedDate={selectedDate}
-          selectedDateLabel={selectedDateLabel}
-          onChange={goToDate}
-        />
+        {needsCategory && (
+          <CategoryPicker
+            categories={categories}
+            fields={fields}
+            value={category}
+            onChange={setCategory}
+          />
+        )}
 
-        <div className="space-y-2 animate-fade-up">
+        {showSlots && (
+          <PublicDateNav
+            today={today}
+            lastDate={lastDate}
+            selectedDate={selectedDate}
+            selectedDateLabel={selectedDateLabel}
+            onChange={goToDate}
+          />
+        )}
+
+        <div className={showSlots ? "space-y-2 animate-fade-up" : "hidden"}>
           <p id="duration-label" className="text-sm font-semibold text-ink">
             Quanto tempo de jogo?
           </p>
@@ -547,14 +658,9 @@ export function PublicBookingBoard({
 
         <section
           aria-busy={navigating}
-          className={`space-y-4 transition-opacity ${navigating ? "opacity-50" : ""}`}
+          className={`space-y-4 transition-opacity ${navigating ? "opacity-50" : ""} ${showSlots ? "" : "hidden"}`}
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-ink">Horários disponíveis</h2>
-            <p className="text-xs text-muted">
-              {totalFree} {totalFree === 1 ? "opção" : "opções"} de {formatDuration(duration)}
-            </p>
-          </div>
+          <h2 className="font-display text-lg font-bold text-ink">Horários disponíveis</h2>
 
           {totalFree === 0 ? (
             <div className="rounded-2xl border border-line bg-white/70 px-4 py-6 text-center">
@@ -589,9 +695,11 @@ export function PublicBookingBoard({
                     {field.description}
                   </p>
                 )}
+                {rentalText(field) && <p className="-mt-1 mb-3 text-xs text-muted">{rentalText(field)}</p>}
                 {field.freeStarts.length === 0 ? (
                   <p className="rounded-xl bg-sand px-3 py-2.5 text-sm text-muted">
-                    Sem horário livre de {formatDuration(duration)} neste campo.
+                    Sem horário livre de {formatDuration(duration)}{" "}
+                    {field.category === "areia" ? "nesta quadra" : "neste campo"}.
                   </p>
                 ) : (
                   <ul className="grid grid-cols-4 gap-2 sm:grid-cols-6">
@@ -609,6 +717,8 @@ export function PublicBookingBoard({
                                 startMinute: start.startMinute,
                                 endMinute,
                                 priceCents: field.priceCents,
+                                category: field.category,
+                                balls: field.balls,
                               })
                             }
                             aria-label={`${field.fieldName}, ${minuteToTime(start.startMinute)} às ${minuteToTime(endMinute)}`}
@@ -671,7 +781,19 @@ function BookingSheet({
   const [slotTaken, setSlotTaken] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [pix, setPix] = useState<ConfirmedPix>(null);
+  const [sport, setSport] = useState<SandSport | null>(null);
+  const [wantsBall, setWantsBall] = useState(false);
   const range = `${minuteToTime(slot.startMinute)}–${minuteToTime(slot.endMinute)}`;
+  const ball =
+    slot.category === "areia"
+      ? sport === "volei"
+        ? slot.balls.volei
+        : sport === "futevolei"
+          ? slot.balls.futevolei
+          : null
+      : slot.balls.futebol;
+  const ballCents = wantsBall && ball ? ball.cents : 0;
+  const totalCents = slot.priceCents === null ? null : slot.priceCents + ballCents;
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -705,7 +827,10 @@ function BookingSheet({
       <Sheet title={pix ? "Falta o pagamento" : "Reserva enviada"} onClose={() => onClose(true)}>
         <div className="space-y-3">
           <div className="rounded-xl border border-turf/30 bg-lime-soft/60 p-3">
-            <p className="font-display text-base font-bold text-turf-deep">{confirmed.fieldName}</p>
+            <p className="font-display text-base font-bold text-turf-deep">
+              {confirmed.fieldName}
+              {sandSportLabel(confirmed.sandSport) ? ` · ${sandSportLabel(confirmed.sandSport)}` : ""}
+            </p>
             <p className="text-sm font-semibold text-ink">{formatDateLabel(confirmed.date)}</p>
             <p className="font-sans text-sm font-semibold tabular-nums text-turf">{confirmedRange}</p>
             <p className="mt-1.5 text-sm text-ink">
@@ -718,6 +843,17 @@ function BookingSheet({
                 "Valor a combinar com a arena."
               )}
             </p>
+            {confirmed.ballRentalCents && (
+              <p className="text-xs text-muted">
+                Inclui aluguel de{" "}
+                {confirmed.sandSport === "volei"
+                  ? "bola de vôlei"
+                  : confirmed.sandSport === "futevolei"
+                    ? "bola de futevôlei"
+                    : "bola"}{" "}
+                ({formatBRL(confirmed.ballRentalCents)}).
+              </p>
+            )}
           </div>
           {pix ? (
             <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
@@ -758,16 +894,70 @@ function BookingSheet({
           <p className="text-sm text-muted">{formatDateLabel(date)}</p>
           <p className="font-sans text-sm font-semibold tabular-nums text-turf">{range}</p>
           <p className="mt-1.5 text-sm text-ink">
-            {slot.priceCents !== null ? (
+            {totalCents !== null ? (
               <>
-                Valor: <span className="font-bold tabular-nums">{formatBRL(slot.priceCents)}</span>{" "}
-                ({formatDuration(slot.endMinute - slot.startMinute)})
+                Valor: <span className="font-bold tabular-nums">{formatBRL(totalCents)}</span>{" "}
+                ({formatDuration(slot.endMinute - slot.startMinute)}
+                {ballCents > 0 ? " + bola" : ""})
               </>
             ) : (
               "Valor a combinar com a arena."
             )}
           </p>
         </div>
+
+        {slot.category === "areia" && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-ink">
+              Para jogar o quê?
+              <span className="ml-0.5 text-danger" aria-hidden>
+                *
+              </span>
+            </legend>
+            <div className="grid grid-cols-3 gap-2">
+              {SAND_SPORTS.map((option) => (
+                <label
+                  key={option}
+                  className={`cursor-pointer rounded-xl border px-2 py-2.5 text-center text-sm font-semibold transition ${
+                    sport === option
+                      ? "border-turf bg-turf text-on-turf"
+                      : "border-line bg-white text-ink hover:border-turf/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="sandSport"
+                    value={option}
+                    required
+                    checked={sport === option}
+                    disabled={slotTaken}
+                    onChange={() => {
+                      setSport(option);
+                      setWantsBall(false);
+                    }}
+                    className="sr-only"
+                  />
+                  {SAND_SPORT_LABEL[option]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {ball && (
+          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-white/80 p-3">
+            <input
+              type="checkbox"
+              name="ballRental"
+              checked={wantsBall}
+              onChange={(e) => setWantsBall(e.target.checked)}
+              disabled={slotTaken}
+              className="h-5 w-5 shrink-0 accent-[var(--turf)]"
+            />
+            <span className="min-w-0 flex-1 text-sm font-semibold text-ink">Alugar {ball.label.toLowerCase()}</span>
+            <span className="shrink-0 text-sm font-bold tabular-nums text-turf">+ {formatBRL(ball.cents)}</span>
+          </label>
+        )}
 
         <input type="hidden" name="fieldId" value={slot.fieldId} />
         <input type="hidden" name="date" value={date} />

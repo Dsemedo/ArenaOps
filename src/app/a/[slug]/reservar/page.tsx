@@ -14,6 +14,8 @@ import { isPixKeyType } from "@/lib/pix";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
 import { brandThemeCss, normalizeBrandColor } from "@/lib/brand-color";
+import { fieldCategoryOf } from "@/lib/field-category";
+import { ballOfferFor } from "@/lib/ball-rental";
 
 async function loadVenue(slug: string) {
   return prisma.venue.findUnique({
@@ -89,9 +91,16 @@ export default async function PublicBookingPage({
   const fieldById = new Map(venue.fields.map((f) => [f.id, f]));
   const fields = availability.map((slots) => {
     const field = fieldById.get(slots.fieldId);
+    const category = fieldCategoryOf(field?.category);
     return {
       ...slots,
       description: field?.description ?? null,
+      category,
+      balls: {
+        futebol: ballOfferFor(venue, "futebol", null),
+        volei: ballOfferFor(venue, "areia", "volei"),
+        futevolei: ballOfferFor(venue, "areia", "futevolei"),
+      },
       photoUrl: field?.photo ? fieldPhotoUrl(slug, field.id, field.photo.updatedAt) : null,
     };
   });

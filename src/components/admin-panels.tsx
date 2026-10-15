@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
@@ -15,40 +21,26 @@ import {
   weekdayName,
 } from "@/lib/time";
 import {
-  addFieldAction,
   cancelBookingAction,
   confirmPublicBookingAction,
   createBookingAction,
   createWeeklySeriesAction,
-  deleteFieldAction,
   endWeeklySeriesAction,
-  removeFieldPhotoAction,
-  removeVenueLogoAction,
   setBookingNotRealizedAction,
-  suggestBrandColorAction,
-  toggleFieldActiveAction,
   updateBookingAction,
-  updateBrandColorAction,
-  updateFieldAction,
-  updateVenueInfoAction,
-  updateVenuePublicBookingAction,
   updateWeeklySeriesAction,
-  uploadFieldPhotoAction,
-  uploadVenueLogoAction,
 } from "@/lib/actions";
-import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
-import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME } from "@/lib/brand-color";
-import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES } from "@/lib/field-photo";
+import type { FieldCategory } from "@/lib/field-category";
+import {
+  SAND_SPORTS,
+  SAND_SPORT_LABEL,
+  ballOfferFor,
+  normalizeSandSport,
+  sandSportLabel,
+  toVenueBallSettings,
+} from "@/lib/ball-rental";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
-import {
-  PIX_CITY_MAX,
-  PIX_KEY_TYPES,
-  PIX_RECEIVER_NAME_MAX,
-  formatPixKey,
-  isPixKeyType,
-  type PixKeyType,
-} from "@/lib/pix";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 
@@ -59,6 +51,7 @@ export type FieldDTO = {
   active: boolean;
   hourlyPriceCents: number | null;
   description: string | null;
+  category: FieldCategory;
   photoUrl: string | null;
 };
 
@@ -78,6 +71,8 @@ export type BookingDTO = {
   seriesId: string | null;
   source: string;
   priceCents: number | null;
+  ballRentalCents: number | null;
+  sandSport: string | null;
   awaitingConfirmation: boolean;
   notRealized: boolean;
   fieldName?: string;
@@ -96,6 +91,11 @@ export type VenueDTO = {
   publicBookingAvailable: boolean;
   logoUrl: string | null;
   brandColor: string | null;
+  ballRental: {
+    futebolCents: number | null;
+    voleiCents: number | null;
+    futevoleiCents: number | null;
+  };
   pix: {
     keyType: string | null;
     key: string | null;
@@ -113,6 +113,8 @@ export type PendingPublicDTO = {
   responsibleName: string;
   paymentMethod: string;
   priceCents: number | null;
+  ballRentalCents: number | null;
+  sandSport: string | null;
 };
 
 /** Reservas pelo link de qualquer dia que o dono ainda não confirmou. */
@@ -231,6 +233,8 @@ function PendingPublicList({
                 <p className="mt-0.5 truncate text-xs text-muted">
                   {b.fieldName} · {b.responsibleName}
                   {b.priceCents !== null ? ` · ${formatBRL(b.priceCents)}` : ""}
+                  {sandSportLabel(b.sandSport) ? ` · ${sandSportLabel(b.sandSport)}` : ""}
+                  {b.ballRentalCents !== null ? " · com bola" : ""}
                 </p>
               </div>
               <PaymentTag method={b.paymentMethod} />
@@ -273,6 +277,10 @@ function MensalistaTag() {
 
 function PublicLinkTag() {
   return <Badge tone="default">Link</Badge>;
+}
+
+function BallRentalTag() {
+  return <Badge tone="default">Com bola</Badge>;
 }
 
 function AwaitingConfirmationTag() {
@@ -338,6 +346,8 @@ export type WeeklySeriesDTO = {
   notes: string | null;
   paymentMethod: string;
   priceCents: number | null;
+  ballRentalCents: number | null;
+  sandSport: string | null;
   startDate: string;
   endDate: string | null;
 };
@@ -671,6 +681,8 @@ function Timeline({
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.source === "public" && <PublicLinkTag />}
+                  {sandSportLabel(b.sandSport) && <Badge tone="lime">{sandSportLabel(b.sandSport)}</Badge>}
+                  {b.ballRentalCents !== null && <BallRentalTag />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                   {b.notRealized && <NotRealizedTag />}
                 </span>
@@ -728,6 +740,71 @@ function PriceInput({
   );
 }
 
+/** Modalidade da areia e, se o dono oferece, a bola daquela modalidade. */
+function CourtExtrasFields({
+  category,
+  balls,
+  initialSport,
+  initialWantsBall,
+  onBallCents,
+}: {
+  category: FieldCategory;
+  balls: VenueDTO["ballRental"];
+  initialSport: string | null;
+  initialWantsBall: boolean;
+  onBallCents: (cents: number) => void;
+}) {
+  const [sport, setSport] = useState(initialSport ?? "");
+  const [wantsBall, setWantsBall] = useState(initialWantsBall);
+  if (category !== "areia") return null;
+  const offer = ballOfferFor(toVenueBallSettings(balls), "areia", normalizeSandSport(sport));
+
+  return (
+    <>
+      <Select
+        label="Modalidade"
+        name="sandSport"
+        value={sport}
+        required
+        onChange={(e) => {
+          setSport(e.target.value);
+          setWantsBall(false);
+          onBallCents(0);
+        }}
+      >
+        <option value="">Selecione</option>
+        {SAND_SPORTS.map((option) => (
+          <option key={option} value={option}>
+            {SAND_SPORT_LABEL[option]}
+          </option>
+        ))}
+      </Select>
+      {offer && (
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-white/80 px-3 py-2.5">
+          <input
+            type="checkbox"
+            name="ballRental"
+            checked={wantsBall}
+            onChange={(e) => {
+              setWantsBall(e.target.checked);
+              onBallCents(e.target.checked ? offer.cents : 0);
+            }}
+            className="mt-0.5 h-4 w-4 accent-turf"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-ink">
+              Alugar {offer.label.toLowerCase()} (+ {formatBRL(offer.cents)})
+            </span>
+            <span className="block text-xs text-muted">
+              Enquanto o valor não for digitado, a sugestão já inclui a bola.
+            </span>
+          </span>
+        </label>
+      )}
+    </>
+  );
+}
+
 function BookingFormSheet({
   slug,
   date,
@@ -771,10 +848,13 @@ function BookingFormSheet({
   const [fieldId, setFieldId] = useState(booking?.fieldId ?? defaultFieldId ?? fields[0]?.id);
   const [startStr, setStartStr] = useState(defaultStartStr);
   const [endStr, setEndStr] = useState(defaultEndStr);
-  const suggestedPrice = priceForDuration(
-    fields.find((f) => f.id === fieldId)?.hourlyPriceCents ?? null,
+  const [ballExtra, setBallExtra] = useState(booking?.ballRentalCents ?? 0);
+  const selectedField = fields.find((f) => f.id === fieldId);
+  const fieldPrice = priceForDuration(
+    selectedField?.hourlyPriceCents ?? null,
     Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
   );
+  const suggestedPrice = fieldPrice === null ? null : fieldPrice + ballExtra;
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -808,7 +888,10 @@ function BookingFormSheet({
           label="Campo"
           name="fieldId"
           defaultValue={booking?.fieldId ?? defaultFieldId}
-          onChange={(e) => setFieldId(e.target.value)}
+          onChange={(e) => {
+            setFieldId(e.target.value);
+            setBallExtra(0);
+          }}
           required
         >
           {fields.map((f) => (
@@ -817,6 +900,17 @@ function BookingFormSheet({
             </option>
           ))}
         </Select>
+
+        {selectedField && (
+          <CourtExtrasFields
+            key={fieldId}
+            category={selectedField.category}
+            balls={venue.ballRental}
+            initialSport={booking && booking.fieldId === fieldId ? booking.sandSport : null}
+            initialWantsBall={Boolean(booking && booking.fieldId === fieldId && booking.ballRentalCents !== null)}
+            onBallCents={setBallExtra}
+          />
+        )}
 
         <div className="grid grid-cols-2 gap-2.5">
           <Select
@@ -1090,6 +1184,10 @@ function BookingDetailSheet({
             </p>
             {isWeekly && <MensalistaTag />}
             {booking.source === "public" && <PublicLinkTag />}
+            {sandSportLabel(booking.sandSport) && (
+              <Badge tone="lime">{sandSportLabel(booking.sandSport)}</Badge>
+            )}
+            {booking.ballRentalCents !== null && <BallRentalTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             {booking.notRealized && <NotRealizedTag />}
             <PaymentTag method={booking.paymentMethod} />
@@ -1114,6 +1212,24 @@ function BookingDetailSheet({
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Valor</dt>
                 <dd className="font-medium tabular-nums text-ink">{formatBRL(booking.priceCents)}</dd>
+              </div>
+            )}
+            {(sandSportLabel(booking.sandSport) ||
+              fields.find((f) => f.id === booking.fieldId)?.category === "areia") && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Modalidade</dt>
+                <dd className="font-medium text-ink">{sandSportLabel(booking.sandSport) ?? "Não informada"}</dd>
+              </div>
+            )}
+            {booking.ballRentalCents !== null && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Bola alugada</dt>
+                <dd className="font-medium tabular-nums text-ink">
+                  {formatBRL(booking.ballRentalCents)}
+                  {booking.priceCents !== null && (
+                    <span className="font-normal text-muted"> (já no valor)</span>
+                  )}
+                </dd>
               </div>
             )}
             <div className="pt-0.5">
@@ -1207,7 +1323,7 @@ function BookingDetailSheet({
   );
 }
 
-function Sheet({
+export function Sheet({
   title,
   onClose,
   children,
@@ -1259,798 +1375,6 @@ function Sheet({
   );
 }
 
-/* ───────── Fields + Settings ───────── */
-
-function SettingsSection({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-4 rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
-      <div>
-        <h2 className="font-display text-lg font-bold text-ink">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-export function AdminFields({ fields, slug }: { fields: FieldDTO[]; slug: string }) {
-  const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const sorted = [...fields].sort((a, b) => a.sortOrder - b.sortOrder);
-  const editing = editingId ? sorted.find((f) => f.id === editingId) ?? null : null;
-
-  function addField(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    const form = e.currentTarget;
-    const fd = new FormData(form);
-    startTransition(async () => {
-      const result = await addFieldAction(slug, fd);
-      if (!result.ok) setError(result.error);
-      else form.reset();
-    });
-  }
-
-  return (
-    <SettingsSection
-      title="Campos"
-      description="Toque em um campo para mudar nome, valor, foto e descrição."
-    >
-      {error && (
-        <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
-      )}
-
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
-        {sorted.map((f) => (
-          <li key={f.id}>
-            <button
-              type="button"
-              onClick={() => setEditingId(f.id)}
-              className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-lime-soft/40"
-            >
-              <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-sand">
-                {f.photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.photoUrl} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <span className="text-[10px] font-medium text-muted">Sem foto</span>
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-ink">{f.name}</span>
-                <span className="block text-xs tabular-nums text-muted">
-                  {f.hourlyPriceCents !== null
-                    ? `${formatBRL(f.hourlyPriceCents)} por hora`
-                    : "Valor a combinar"}
-                </span>
-              </span>
-              {!f.active && <Badge tone="muted">Inativo</Badge>}
-              <span className="text-sm font-semibold text-turf">Editar</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <form onSubmit={addField} className="flex flex-wrap items-end gap-3">
-        <Input
-          label="Novo campo"
-          name="name"
-          placeholder="Ex: Campo 4"
-          className="min-w-[12rem] flex-1"
-          required
-        />
-        <Button type="submit" variant="secondary" disabled={pending}>
-          Adicionar
-        </Button>
-      </form>
-
-      {editing && (
-        <FieldEditSheet
-          key={editing.id}
-          slug={slug}
-          field={editing}
-          canDelete={sorted.length > 1}
-          onClose={() => setEditingId(null)}
-        />
-      )}
-    </SettingsSection>
-  );
-}
-
-function FieldEditSheet({
-  slug,
-  field,
-  canDelete,
-  onClose,
-}: {
-  slug: string;
-  field: FieldDTO;
-  canDelete: boolean;
-  onClose: () => void;
-}) {
-  const [photoUrl, setPhotoUrl] = useState(field.photoUrl);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const [photoPending, startPhotoTransition] = useTransition();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setError(null);
-    startPhotoTransition(async () => {
-      try {
-        const prepared = await shrinkFieldPhoto(file);
-        if (!prepared) {
-          setError("Não deu para ler essa foto. Use JPG, PNG ou WebP.");
-          return;
-        }
-        const fd = new FormData();
-        fd.append("photo", prepared, "foto");
-        const result = await uploadFieldPhotoAction(slug, field.id, fd);
-        if (!result.ok) setError(result.error);
-        else setPhotoUrl(result.photoUrl);
-      } catch {
-        setError("Não foi possível enviar. Tente de novo.");
-      }
-    });
-  }
-
-  function onRemove() {
-    setError(null);
-    startPhotoTransition(async () => {
-      try {
-        const result = await removeFieldPhotoAction(slug, field.id);
-        if (!result.ok) setError(result.error);
-        else setPhotoUrl(null);
-      } catch {
-        setError("Não foi possível remover. Tente de novo.");
-      }
-    });
-  }
-
-  function onSave(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    const fd = new FormData(e.currentTarget);
-    startTransition(async () => {
-      const result = await updateFieldAction(slug, field.id, fd);
-      if (!result.ok) setError(result.error);
-      else onClose();
-    });
-  }
-
-  function toggleActive() {
-    setError(null);
-    startTransition(async () => {
-      const result = await toggleFieldActiveAction(slug, field.id, !field.active);
-      if (!result.ok) setError(result.error);
-    });
-  }
-
-  function remove() {
-    if (!confirm(`Excluir permanentemente o campo "${field.name}"? Esta ação não pode ser desfeita.`)) {
-      return;
-    }
-    setError(null);
-    startTransition(async () => {
-      const result = await deleteFieldAction(slug, field.id);
-      if (!result.ok) setError(result.error);
-      else onClose();
-    });
-  }
-
-  return (
-    <Sheet title={field.name} onClose={onClose}>
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold text-ink">Foto do campo</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex aspect-[16/9] w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
-              {photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={photoUrl} alt={`Foto do ${field.name}`} className="h-full w-full object-cover" />
-              ) : (
-                <span className="text-xs text-muted">Sem foto</span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={photoPending}
-                onClick={() => inputRef.current?.click()}
-              >
-                {photoPending ? "Enviando…" : photoUrl ? "Trocar foto" : "Escolher foto"}
-              </Button>
-              {photoUrl && (
-                <Button type="button" variant="ghost" disabled={photoPending} onClick={onRemove}>
-                  Remover
-                </Button>
-              )}
-            </div>
-          </div>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={onPick}
-          />
-          <p className="text-xs text-muted">A foto é salva assim que você escolhe.</p>
-        </div>
-
-        <form onSubmit={onSave} className="space-y-3 border-t border-line pt-4">
-          <Input label="Nome" name="name" defaultValue={field.name} maxLength={60} required />
-          <Input
-            label="Valor por hora (R$)"
-            name="hourlyPrice"
-            inputMode="decimal"
-            placeholder="Ex: 100 ou 120,50"
-            defaultValue={centsToInput(field.hourlyPriceCents)}
-            hint="Deixe vazio para mostrar “a combinar”."
-          />
-          <Textarea
-            label="Descrição para o cliente"
-            name="description"
-            defaultValue={field.description ?? ""}
-            maxLength={FIELD_DESCRIPTION_MAX}
-            rows={3}
-            placeholder="Ex: Society 7x7, grama sintética, coberto e iluminado. 40 x 20 m."
-            hint="Aparece para quem reserva pelo link."
-          />
-          {error && (
-            <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
-          )}
-          <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Salvando…" : "Salvar"}
-          </Button>
-        </form>
-
-        <div className="space-y-2 border-t border-line pt-4">
-          <p className="text-xs text-muted">
-            {field.active
-              ? "Campo inativo não aparece para marcar horários."
-              : "Este campo está inativo."}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="ghost" disabled={pending} onClick={toggleActive}>
-              {field.active ? "Desativar campo" : "Reativar campo"}
-            </Button>
-            {!field.active && (
-              <Button
-                type="button"
-                variant="danger"
-                disabled={pending || !canDelete}
-                onClick={remove}
-              >
-                Excluir
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-    </Sheet>
-  );
-}
-
-function SaveFeedback({ error, ok }: { error: string | null; ok: boolean }) {
-  if (error) return <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>;
-  if (ok) return <p className="rounded-xl bg-lime-soft px-3 py-2 text-sm text-turf">Salvo.</p>;
-  return null;
-}
-
-function PublicLinkCard({ venue, slug }: { venue: VenueDTO; slug: string }) {
-  const [origin, setOrigin] = useState("");
-  const [copied, setCopied] = useState(false);
-  const publicPath = `/a/${slug}/reservar`;
-  const publicUrl = `${origin}${publicPath}`;
-
-  useEffect(() => setOrigin(window.location.origin), []);
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(publicUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  if (!venue.publicBookingEnabled) {
-    return (
-      <section className="rounded-2xl border border-dashed border-line bg-white/50 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-bold text-ink">Seu link de reservas</h2>
-          <Badge tone="muted">Desligado</Badge>
-        </div>
-        <p className="mt-1 text-sm text-muted">
-          Ligue em <strong className="text-ink">Reserva pelo link e Pix</strong>, mais abaixo, para
-          seus clientes marcarem sozinhos.
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <section className="space-y-3 rounded-2xl bg-turf-deep p-4 text-on-turf sm:p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-bold">Seu link de reservas</h2>
-        <span className="rounded-full bg-lime px-2.5 py-0.5 text-xs font-bold text-turf-deep">
-          Ligado
-        </span>
-      </div>
-      <p className="break-all rounded-lg bg-white/10 px-3 py-2 font-mono text-xs">{publicUrl}</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={copyLink}
-          className="inline-flex flex-1 items-center justify-center rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
-        >
-          {copied ? "Copiado" : "Copiar link"}
-        </button>
-        <a
-          href={publicPath}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex flex-1 items-center justify-center rounded-xl border border-white/25 px-4 py-2.5 text-sm font-semibold transition hover:bg-white/10"
-        >
-          Abrir
-        </a>
-      </div>
-      <p className="text-xs text-on-turf/70">Coloque na bio do Instagram e no WhatsApp da arena.</p>
-    </section>
-  );
-}
-
-function VenueInfoSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const [pending, startTransition] = useTransition();
-
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    setOk(false);
-    const fd = new FormData(e.currentTarget);
-    startTransition(async () => {
-      const result = await updateVenueInfoAction(slug, fd);
-      if (!result.ok) setError(result.error);
-      else setOk(true);
-    });
-  }
-
-  return (
-    <SettingsSection title="Dados da arena">
-      <VenueLogoSettings slug={slug} logoUrl={venue.logoUrl} />
-
-      <form onSubmit={onSubmit} className="space-y-3 border-t border-line pt-4">
-        <Input label="Nome" name="name" defaultValue={venue.name} required />
-        <Input label="Telefone" name="phone" defaultValue={venue.phone || ""} />
-        <Input label="Endereço" name="address" defaultValue={venue.address || ""} />
-        <div className="grid grid-cols-2 gap-3">
-          <Select label="Abre" name="openHour" defaultValue={String(venue.openHour)}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h} value={h}>
-                {String(h).padStart(2, "0")}:00
-              </option>
-            ))}
-          </Select>
-          <Select label="Fecha" name="closeHour" defaultValue={String(venue.closeHour)}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h + 1} value={h + 1}>
-                {String(h + 1).padStart(2, "0")}:00
-              </option>
-            ))}
-          </Select>
-        </div>
-        <SaveFeedback error={error} ok={ok} />
-        <Button type="submit" disabled={pending}>
-          {pending ? "Salvando…" : "Salvar dados"}
-        </Button>
-      </form>
-    </SettingsSection>
-  );
-}
-
-function BrandColorSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
-  // null = cores padrão do sistema.
-  const [color, setColor] = useState<string | null>(venue.brandColor);
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const [suggesting, startSuggest] = useTransition();
-  const [pending, startTransition] = useTransition();
-
-  const theme = color ? brandTheme(color) : DEFAULT_THEME;
-  const dirty = color !== venue.brandColor;
-
-  function pick(next: string | null) {
-    setColor(next);
-    setError(null);
-    setOk(false);
-  }
-
-  function suggest() {
-    setError(null);
-    setOk(false);
-    startSuggest(async () => {
-      const result = await suggestBrandColorAction(slug);
-      if (!result.ok) setError(result.error);
-      else setColor(result.color);
-    });
-  }
-
-  function save() {
-    setError(null);
-    setOk(false);
-    startTransition(async () => {
-      const result = await updateBrandColorAction(slug, color);
-      if (!result.ok) setError(result.error);
-      else setOk(true);
-    });
-  }
-
-  return (
-    <SettingsSection
-      title="Cor da página de reserva"
-      description="Deixe o link com a cara da sua arena. Ajustamos o tom para o texto continuar fácil de ler."
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink">
-          <input
-            type="color"
-            value={color ?? DEFAULT_BRAND_COLOR}
-            onChange={(e) => pick(e.target.value)}
-            className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
-          />
-          {color ? color.toUpperCase() : "Padrão"}
-        </label>
-        {venue.logoUrl && (
-          <button
-            type="button"
-            onClick={suggest}
-            disabled={suggesting}
-            className="rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:bg-lime-soft/60 disabled:opacity-60"
-          >
-            {suggesting ? "Lendo o logo…" : "Usar cor do logo"}
-          </button>
-        )}
-        {color && (
-          <button
-            type="button"
-            onClick={() => pick(null)}
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-ink"
-          >
-            Voltar ao padrão
-          </button>
-        )}
-      </div>
-
-      <div
-        aria-hidden
-        className="space-y-3 rounded-2xl border border-line p-4"
-        style={{
-          backgroundColor: "#f6f5f2",
-          backgroundImage: `radial-gradient(ellipse 80% 60% at 10% -10%, color-mix(in srgb, ${theme.turf} 14%, transparent), transparent 60%)`,
-        }}
-      >
-        <div className="flex items-center gap-3">
-          {venue.logoUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={venue.logoUrl}
-              alt=""
-              className="h-10 w-10 shrink-0 rounded-xl border border-line bg-white object-contain"
-            />
-          )}
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: theme.turf }}>
-              Reservar horário
-            </p>
-            <p className="truncate font-display text-base font-bold text-ink">{venue.name}</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-4 gap-1.5">
-          {["18:00", "19:00", "20:00", "21:00"].map((t, i) => (
-            <span
-              key={t}
-              className="rounded-lg border px-1 py-1.5 text-center text-xs font-semibold tabular-nums"
-              style={
-                i === 1
-                  ? { backgroundColor: theme.turf, borderColor: theme.turf, color: "#f5f7f4" }
-                  : {
-                      backgroundColor: "#ffffff",
-                      borderColor: `color-mix(in srgb, ${theme.turf} 25%, transparent)`,
-                      color: theme.turf,
-                    }
-              }
-            >
-              {t}
-            </span>
-          ))}
-        </div>
-        <div
-          className="rounded-xl border p-2.5"
-          style={{
-            backgroundColor: `color-mix(in srgb, ${theme.limeSoft} 60%, transparent)`,
-            borderColor: `color-mix(in srgb, ${theme.turf} 30%, transparent)`,
-          }}
-        >
-          <p className="text-sm font-bold" style={{ color: theme.turfDeep }}>
-            Campo 1 · 19:00 – 20:00
-          </p>
-          <span
-            className="mt-2 inline-flex rounded-lg px-2.5 py-1 text-xs font-bold"
-            style={{ backgroundColor: theme.lime, color: theme.turfDeep }}
-          >
-            Pagar com Pix
-          </span>
-        </div>
-      </div>
-
-      <SaveFeedback error={error} ok={ok} />
-      <Button type="button" onClick={save} disabled={pending || !dirty}>
-        {pending ? "Salvando…" : "Salvar cor"}
-      </Button>
-    </SettingsSection>
-  );
-}
-
-function PublicBookingSettings({ venue, slug }: { venue: VenueDTO; slug: string }) {
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const [publicEnabled, setPublicEnabled] = useState(venue.publicBookingEnabled);
-
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    setOk(false);
-    const fd = new FormData(e.currentTarget);
-    startTransition(async () => {
-      const result = await updateVenuePublicBookingAction(slug, fd);
-      if (!result.ok) setError(result.error);
-      else setOk(true);
-    });
-  }
-
-  return (
-    <SettingsSection
-      title="Reserva pelo link e Pix"
-      description="Regras para o cliente que marca sozinho e a chave para ele pagar."
-    >
-      <form onSubmit={onSubmit} className="space-y-3">
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
-          <input
-            type="checkbox"
-            name="publicBookingEnabled"
-            checked={publicEnabled}
-            onChange={(e) => setPublicEnabled(e.target.checked)}
-            className="h-4 w-4 accent-[var(--turf)]"
-          />
-          Aceitar reservas pelo link
-        </label>
-
-        {/* Escondido (não removido) para os campos continuarem indo no envio. */}
-        <div className={publicEnabled ? "space-y-3" : "hidden"}>
-          <Select
-            label="Antecedência mínima para reservar"
-            name="publicMinNoticeMinutes"
-            defaultValue={String(venue.publicMinNoticeMinutes)}
-          >
-            <option value="30">30 min</option>
-            <option value="60">1 hora</option>
-            <option value="120">2 horas</option>
-            <option value="180">3 horas</option>
-            <option value="300">5 horas</option>
-            <option value="720">12 horas</option>
-            <option value="1440">24 horas</option>
-            <option value="2880">48 horas</option>
-          </Select>
-
-          <PixSettings venue={venue} />
-        </div>
-
-        <SaveFeedback error={error} ok={ok} />
-        <Button type="submit" disabled={pending}>
-          {pending ? "Salvando…" : "Salvar"}
-        </Button>
-      </form>
-    </SettingsSection>
-  );
-}
-
-const LOGO_SHRINK_MAX_SIDE = 1024;
-
-async function resizeToJpeg(file: File, maxSide: number, quality: number): Promise<Blob | null> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-  } catch {
-    return null;
-  }
-}
-
-/** Fotos grandes do celular passam do limite do envio; reduz no aparelho antes de mandar. */
-async function shrinkLogo(file: File): Promise<Blob | null> {
-  if (file.size <= LOGO_MAX_UPLOAD_BYTES) return file;
-  return resizeToJpeg(file, LOGO_SHRINK_MAX_SIDE, 0.9);
-}
-
-async function shrinkFieldPhoto(file: File): Promise<Blob | null> {
-  const first = await resizeToJpeg(file, 1600, 0.85);
-  if (!first || first.size <= FIELD_PHOTO_MAX_UPLOAD_BYTES) return first;
-  return resizeToJpeg(file, 1280, 0.72);
-}
-
-function VenueLogoSettings({ slug, logoUrl }: { slug: string; logoUrl: string | null }) {
-  const [url, setUrl] = useState(logoUrl);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setError(null);
-    startTransition(async () => {
-      try {
-        const prepared = await shrinkLogo(file);
-        if (!prepared) {
-          setError("Não deu para ler essa imagem. Use JPG, PNG ou WebP.");
-          return;
-        }
-        const fd = new FormData();
-        fd.append("logo", prepared, "logo");
-        const result = await uploadVenueLogoAction(slug, fd);
-        if (!result.ok) setError(result.error);
-        else setUrl(result.logoUrl);
-      } catch {
-        setError("Não foi possível enviar. Tente de novo.");
-      }
-    });
-  }
-
-  function onRemove() {
-    setError(null);
-    startTransition(async () => {
-      try {
-        await removeVenueLogoAction(slug);
-        setUrl(null);
-      } catch {
-        setError("Não foi possível remover. Tente de novo.");
-      }
-    });
-  }
-
-  return (
-    <div className="space-y-2">
-      <p className="text-sm font-semibold text-ink">Logo da arena</p>
-      <div className="flex items-center gap-3">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white">
-          {url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={url} alt="Logo atual" className="h-full w-full object-contain" />
-          ) : (
-            <span className="text-xs text-muted">Sem logo</span>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={() => inputRef.current?.click()}
-          >
-            {pending ? "Enviando…" : url ? "Trocar" : "Escolher imagem"}
-          </Button>
-          {url && (
-            <Button type="button" variant="ghost" disabled={pending} onClick={onRemove}>
-              Remover
-            </Button>
-          )}
-        </div>
-      </div>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        onChange={onPick}
-      />
-      {error && <p className="text-xs text-danger">{error}</p>}
-    </div>
-  );
-}
-
-const PIX_KEY_PLACEHOLDER: Record<PixKeyType, string> = {
-  cpf: "000.000.000-00",
-  cnpj: "00.000.000/0000-00",
-  phone: "(62) 99999-0000",
-  email: "financeiro@arena.com",
-  random: "123e4567-e89b-12d3-a456-426614174000",
-};
-
-function PixSettings({ venue }: { venue: VenueDTO }) {
-  const pix = venue.pix;
-  const [keyType, setKeyType] = useState<string>(pix?.keyType ?? "");
-
-  return (
-    <div className="space-y-3 border-t border-line pt-3">
-      <div>
-        <p className="text-sm font-semibold text-ink">Pix para o cliente</p>
-        <p className="text-xs text-muted">Deixe em branco para não mostrar Pix.</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
-        <Select
-          label="Tipo da chave"
-          name="pixKeyType"
-          value={keyType}
-          onChange={(e) => setKeyType(e.target.value)}
-        >
-          <option value="">Selecione</option>
-          {PIX_KEY_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label="Chave Pix"
-          name="pixKey"
-          defaultValue={pix?.key && pix.keyType ? formatPixKey(pix.keyType, pix.key) : ""}
-          placeholder={isPixKeyType(keyType) ? PIX_KEY_PLACEHOLDER[keyType] : "Escolha o tipo ao lado"}
-          maxLength={100}
-          autoComplete="off"
-        />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
-        <Input
-          label="Nome do titular"
-          name="pixReceiverName"
-          defaultValue={pix?.receiverName ?? ""}
-          maxLength={PIX_RECEIVER_NAME_MAX}
-          hint={`Como está no banco (até ${PIX_RECEIVER_NAME_MAX} letras).`}
-        />
-        <Input
-          label="Cidade"
-          name="pixCity"
-          defaultValue={pix?.city ?? ""}
-          maxLength={PIX_CITY_MAX}
-        />
-      </div>
-      {!venue.phone && (
-        <p className="rounded-lg bg-sand px-3 py-2 text-xs text-ink">
-          Preencha o <strong>Telefone</strong> da arena, acima, para o cliente conseguir mandar o
-          comprovante pelo WhatsApp.
-        </p>
-      )}
-    </div>
-  );
-}
-
 const WEEKDAYS = [
   { value: 0, label: "Domingo" },
   { value: 1, label: "Segunda" },
@@ -2063,10 +1387,12 @@ const WEEKDAYS = [
 
 function SeriesScheduleFields({
   fields,
+  balls,
   times,
   initial,
 }: {
   fields: FieldDTO[];
+  balls: VenueDTO["ballRental"];
   times: string[];
   initial: {
     fieldId?: string;
@@ -2075,15 +1401,24 @@ function SeriesScheduleFields({
     end: string;
     paymentMethod: string;
     priceCents: number | null;
+    sandSport: string | null;
+    wantsBall: boolean;
   };
 }) {
   const [fieldId, setFieldId] = useState(initial.fieldId);
   const [startStr, setStartStr] = useState(initial.start);
   const [endStr, setEndStr] = useState(initial.end);
-  const suggestedPrice = priceForDuration(
-    fields.find((f) => f.id === fieldId)?.hourlyPriceCents ?? null,
+  const [ballExtra, setBallExtra] = useState(() =>
+    initial.wantsBall
+      ? (ballOfferFor(toVenueBallSettings(balls), "areia", normalizeSandSport(initial.sandSport))?.cents ?? 0)
+      : 0,
+  );
+  const selectedField = fields.find((f) => f.id === fieldId);
+  const fieldPrice = priceForDuration(
+    selectedField?.hourlyPriceCents ?? null,
     Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
   );
+  const suggestedPrice = fieldPrice === null ? null : fieldPrice + ballExtra;
 
   return (
     <>
@@ -2091,7 +1426,10 @@ function SeriesScheduleFields({
         label="Campo"
         name="fieldId"
         defaultValue={initial.fieldId}
-        onChange={(e) => setFieldId(e.target.value)}
+        onChange={(e) => {
+          setFieldId(e.target.value);
+          setBallExtra(0);
+        }}
         required
       >
         {fields.map((f) => (
@@ -2100,6 +1438,16 @@ function SeriesScheduleFields({
           </option>
         ))}
       </Select>
+      {selectedField && (
+        <CourtExtrasFields
+          key={fieldId}
+          category={selectedField.category}
+          balls={balls}
+          initialSport={fieldId === initial.fieldId ? initial.sandSport : null}
+          initialWantsBall={fieldId === initial.fieldId && initial.wantsBall}
+          onBallCents={setBallExtra}
+        />
+      )}
       <Select label="Dia da semana" name="weekday" defaultValue={initial.weekday} required>
         {WEEKDAYS.map((d) => (
           <option key={d.value} value={d.value}>
@@ -2299,6 +1647,7 @@ export function AdminMensalistasPanel({
               <p className="mt-1 text-sm text-muted">
                 {`${weekdayName(s.weekday)}s`} · {minuteToTime(s.startMinute)}–
                 {minuteToTime(s.endMinute)} · {s.fieldName}
+                {sandSportLabel(s.sandSport) ? ` · ${sandSportLabel(s.sandSport)}` : ""}
                 {s.priceCents !== null && ` · ${formatBRL(s.priceCents)}`}
               </p>
               <p className="mt-0.5 text-xs text-muted">{s.customerPhone}</p>
@@ -2340,6 +1689,7 @@ export function AdminMensalistasPanel({
             <PhoneInput label="Telefone" name="customerPhone" required />
             <SeriesScheduleFields
               fields={activeFields}
+              balls={venue.ballRental}
               times={times}
               initial={{
                 fieldId: activeFields[0]?.id,
@@ -2348,6 +1698,8 @@ export function AdminMensalistasPanel({
                 end: defaultEnd,
                 paymentMethod: "unpaid",
                 priceCents: null,
+                sandSport: null,
+                wantsBall: false,
               }}
             />
             <Textarea label="Observações (opcional)" name="notes" />
@@ -2386,6 +1738,7 @@ export function AdminMensalistasPanel({
             />
             <SeriesScheduleFields
               fields={activeFields}
+              balls={venue.ballRental}
               times={times}
               initial={{
                 fieldId: editing.fieldId,
@@ -2394,6 +1747,8 @@ export function AdminMensalistasPanel({
                 end: minuteToTime(editing.endMinute),
                 paymentMethod: editing.paymentMethod || "unpaid",
                 priceCents: editing.priceCents,
+                sandSport: editing.sandSport,
+                wantsBall: editing.ballRentalCents !== null,
               }}
             />
             <Textarea
@@ -2452,26 +1807,6 @@ export function AdminMensalistasPanel({
           </div>
         </Sheet>
       )}
-    </div>
-  );
-}
-
-export function AdminConfigPanel({
-  fields,
-  venue,
-  slug,
-}: {
-  fields: FieldDTO[];
-  venue: VenueDTO;
-  slug: string;
-}) {
-  return (
-    <div className="space-y-5 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      {venue.publicBookingAvailable && <PublicLinkCard venue={venue} slug={slug} />}
-      <AdminFields fields={fields} slug={slug} />
-      <VenueInfoSettings venue={venue} slug={slug} />
-      {venue.publicBookingAvailable && <BrandColorSettings venue={venue} slug={slug} />}
-      {venue.publicBookingAvailable && <PublicBookingSettings venue={venue} slug={slug} />}
     </div>
   );
 }

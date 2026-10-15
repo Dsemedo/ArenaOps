@@ -11,6 +11,8 @@ import { formatNotice, nowInArenaTimeZone } from "./time";
 import { isFeatureEnabled } from "./features";
 import { priceForDuration } from "./money";
 import { buildPixCode, isPixKeyType } from "./pix";
+import { resolveCourtExtras } from "./ball-rental";
+import { fieldCategoryOf } from "./field-category";
 import {
   PUBLIC_MAX_UPCOMING_PER_PHONE,
   PUBLIC_VENUE_BURST_LIMIT,
@@ -30,6 +32,8 @@ export type PublicBookingResult =
         startMinute: number;
         endMinute: number;
         priceCents: number | null;
+        ballRentalCents: number | null;
+        sandSport: string | null;
       };
       pix: { keyType: string; key: string; receiverName: string; code: string } | null;
       /** Código secreto para o aparelho do cliente consultar o status depois. */
@@ -109,7 +113,18 @@ export async function createPublicBookingAction(
       error: `Reservas pelo link precisam de pelo menos ${formatNotice(normalizeMinNotice(venue.publicMinNoticeMinutes))} de antecedência. Escolha outro horário.`,
     };
   }
-  const priceCents = priceForDuration(field.hourlyPriceCents, slot.endMinute - slot.startMinute);
+  const category = fieldCategoryOf(field.category);
+  const extras = resolveCourtExtras(
+    venue,
+    category,
+    formData.get("sandSport"),
+    formData.get("ballRental") === "on",
+  );
+  if (!extras.ok) return { ok: false, error: extras.error };
+  const { sandSport, ballRentalCents } = extras;
+  const fieldPriceCents = priceForDuration(field.hourlyPriceCents, slot.endMinute - slot.startMinute);
+  // Sem valor do campo, o total fica a combinar; a bola segue registrada à parte.
+  const priceCents = fieldPriceCents === null ? null : fieldPriceCents + (ballRentalCents ?? 0);
   const pix =
     venue.pixKey && venue.pixKeyType && isPixKeyType(venue.pixKeyType)
       ? {
@@ -178,6 +193,8 @@ export async function createPublicBookingAction(
       recurrence: "none",
       source: "public",
       priceCents,
+      ballRentalCents,
+      sandSport,
       publicTokenHash: hashStatusToken(statusToken),
     });
   } catch (err) {
@@ -203,6 +220,8 @@ export async function createPublicBookingAction(
       startMinute: slot.startMinute,
       endMinute: slot.endMinute,
       priceCents,
+      ballRentalCents,
+      sandSport,
     },
     pix,
     statusToken,

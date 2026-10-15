@@ -19,6 +19,8 @@ export type BookingFields = {
 export type CreateBookingInput = BookingFields & {
   source?: "panel" | "public";
   priceCents?: number | null;
+  ballRentalCents?: number | null;
+  sandSport?: string | null;
   publicTokenHash?: string | null;
 };
 
@@ -26,6 +28,8 @@ export type UpdateBookingInput = BookingFields & {
   bookingId: string;
   /** undefined mantém o valor atual */
   priceCents?: number | null;
+  ballRentalCents?: number | null;
+  sandSport?: string | null;
 };
 
 const MAX_RETRIES = 5;
@@ -79,6 +83,8 @@ export async function createBookingAtomic(input: CreateBookingInput) {
             status: input.status || "confirmed",
             source: input.source || "panel",
             priceCents: input.priceCents ?? null,
+            ballRentalCents: input.ballRentalCents ?? null,
+            sandSport: input.sandSport ?? null,
             publicTokenHash: input.publicTokenHash ?? null,
           },
         });
@@ -143,6 +149,8 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
             notes: input.notes || null,
             paymentMethod: input.paymentMethod || "unpaid",
             ...(input.priceCents !== undefined ? { priceCents: input.priceCents } : {}),
+            ...(input.ballRentalCents !== undefined ? { ballRentalCents: input.ballRentalCents } : {}),
+            ...(input.sandSport !== undefined ? { sandSport: input.sandSport } : {}),
             ...(input.startMinute !== current.startMinute || input.endMinute !== current.endMinute
               ? { notRealizedAt: null }
               : {}),

@@ -85,6 +85,10 @@ model Venue {
   pixCity         String?
   /// Cor da página de reserva (#rrggbb); null = cores padrão
   brandColor      String?
+  /// Aluguel de bola (centavos, por reserva); null = não oferece essa bola
+  ballFutebolCents    Int?
+  ballVoleiCents      Int?
+  ballFutevoleiCents  Int?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]
@@ -113,6 +117,8 @@ model Field {
   hourlyPriceCents Int?
   /// Texto livre mostrado na reserva pelo link (tamanho, piso etc.)
   description  String?
+  /// "futebol" ou "areia" — o cliente escolhe o tipo antes de ver os horários
+  category     String         @default("futebol")
   venue        Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
   bookings     Booking[]
   weeklySeries WeeklySeries[]
@@ -147,6 +153,10 @@ model Booking {
   source          String   @default("panel")
   /// Valor informado ao cliente no momento da reserva (centavos)
   priceCents      Int?
+  /// Bola alugada junto (centavos, já incluído em priceCents); null = sem bola
+  ballRentalCents Int?
+  /// Quadra de areia: volei | beach_tenis | futevolei. Null em campo de futebol.
+  sandSport       String?
   /// Reserva pelo link: quando o dono confirmou (null = aguardando confirmação)
   ownerConfirmedAt DateTime?
   /// Dono marcou que o cliente não pagou ou não veio; fica fora do faturamento realizado
@@ -177,6 +187,10 @@ model WeeklySeries {
   paymentMethod   String  @default("unpaid")
   /// Valor de cada jogo (centavos); copiado para as marcações da série
   priceCents      Int?
+  /// Bola de cada jogo (centavos); copiado para as marcações da série
+  ballRentalCents Int?
+  /// Quadra de areia: volei | beach_tenis | futevolei
+  sandSport       String?
   active          Boolean @default(true)
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
 

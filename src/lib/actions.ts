@@ -10,9 +10,10 @@ import {
   fieldSchema,
   updateBookingSchema,
   updateWeeklySeriesSchema,
+  venueHoursSchema,
   venueInfoSchema,
   venuePixSchema,
-  venuePublicBookingSchema,
+  venuePublicRulesSchema,
 } from "./validators";
 import { createBookingAtomic, updateBookingAtomic } from "./bookings";
 import { isFeatureEnabled } from "./features";
@@ -28,6 +29,8 @@ import { ensureWeeklyBookingsForDate } from "./weekly";
 import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
 import { processVenueLogo, suggestColorFromLogo } from "./venue-logo-server";
 import { normalizeBrandColor } from "./brand-color";
+import { DEFAULT_FIELD_CATEGORY, fieldCategoryOf, normalizeFieldCategory } from "./field-category";
+import { BALL_RENTAL_MAX_CENTS, resolveCourtExtras } from "./ball-rental";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES, fieldPhotoUrl } from "./field-photo";
 import { processFieldPhoto } from "./field-photo-server";
 import {
@@ -56,6 +59,24 @@ function parsePriceField(formData: FormData) {
     return { ok: false as const, error: "Valor inválido — use, por exemplo, 100 ou 120,50" };
   }
   return { ok: true as const, cents };
+}
+
+/** Modalidade da areia e bola. O preço da bola é o cadastrado na arena. */
+function courtExtras(
+  venue: {
+    ballFutebolCents: number | null;
+    ballVoleiCents: number | null;
+    ballFutevoleiCents: number | null;
+  },
+  category: string,
+  formData: FormData,
+) {
+  return resolveCourtExtras(
+    venue,
+    fieldCategoryOf(category),
+    formData.get("sandSport"),
+    formData.get("ballRental") === "on",
+  );
 }
 
 export async function createBookingAction(slug: string, formData: FormData) {
@@ -94,6 +115,9 @@ export async function createBookingAction(slug: string, formData: FormData) {
   const field = venue.fields.find((f) => f.id === data.fieldId);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
+  const extras = courtExtras(venue, field.category, formData);
+  if (!extras.ok) return { ok: false as const, error: extras.error };
+
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
   if (data.startMinute < openM || data.endMinute > closeM) {
@@ -118,6 +142,8 @@ export async function createBookingAction(slug: string, formData: FormData) {
           notes: data.notes || null,
           paymentMethod: data.paymentMethod,
           priceCents: price.cents,
+          ballRentalCents: extras.ballRentalCents,
+          sandSport: extras.sandSport,
           active: true,
         },
       });
@@ -133,6 +159,8 @@ export async function createBookingAction(slug: string, formData: FormData) {
         notes: data.notes,
         paymentMethod: data.paymentMethod,
         priceCents: price.cents,
+        ballRentalCents: extras.ballRentalCents,
+        sandSport: extras.sandSport,
         recurrence: "weekly",
         seriesId: series.id,
       });
@@ -148,6 +176,8 @@ export async function createBookingAction(slug: string, formData: FormData) {
         notes: data.notes,
         paymentMethod: data.paymentMethod,
         priceCents: price.cents,
+        ballRentalCents: extras.ballRentalCents,
+        sandSport: extras.sandSport,
         recurrence: "none",
       });
     }
@@ -209,6 +239,9 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   const field = venue.fields.find((f) => f.id === data.fieldId);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
+  const extras = courtExtras(venue, field.category, formData);
+  if (!extras.ok) return { ok: false as const, error: extras.error };
+
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
   if (data.startMinute < openM || data.endMinute > closeM) {
@@ -228,6 +261,8 @@ export async function updateBookingAction(slug: string, formData: FormData) {
       notes: data.notes,
       paymentMethod: data.paymentMethod,
       priceCents: price.cents,
+      ballRentalCents: extras.ballRentalCents,
+      sandSport: extras.sandSport,
     });
 
     if (data.scope === "future" && booking.seriesId) {
@@ -243,6 +278,8 @@ export async function updateBookingAction(slug: string, formData: FormData) {
           notes: data.notes || null,
           paymentMethod: data.paymentMethod,
           priceCents: price.cents,
+          ballRentalCents: extras.ballRentalCents,
+          sandSport: extras.sandSport,
         },
       });
 
@@ -267,6 +304,8 @@ export async function updateBookingAction(slug: string, formData: FormData) {
           notes: data.notes,
           paymentMethod: data.paymentMethod,
           priceCents: price.cents,
+          ballRentalCents: extras.ballRentalCents,
+          sandSport: extras.sandSport,
         });
       }
     }
@@ -461,6 +500,9 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
   const field = venue.fields.find((f) => f.id === data.fieldId);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
+  const extras = courtExtras(venue, field.category, formData);
+  if (!extras.ok) return { ok: false as const, error: extras.error };
+
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
   if (data.startMinute < openM || data.endMinute > closeM) {
@@ -483,6 +525,8 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
       notes: data.notes || null,
       paymentMethod: data.paymentMethod,
       priceCents: price.cents,
+      ballRentalCents: extras.ballRentalCents,
+      sandSport: extras.sandSport,
       active: true,
     },
   });
@@ -540,6 +584,9 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
   const field = venue.fields.find((f) => f.id === data.fieldId);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
+  const extras = courtExtras(venue, field.category, formData);
+  if (!extras.ok) return { ok: false as const, error: extras.error };
+
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
   if (data.startMinute < openM || data.endMinute > closeM) {
@@ -563,6 +610,8 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
         notes: data.notes || null,
         paymentMethod: data.paymentMethod,
         priceCents: price.cents,
+        ballRentalCents: extras.ballRentalCents,
+        sandSport: extras.sandSport,
       },
     });
 
@@ -597,6 +646,8 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
           notes: data.notes,
           paymentMethod: data.paymentMethod,
           priceCents: price.cents,
+          ballRentalCents: extras.ballRentalCents,
+          sandSport: extras.sandSport,
         });
       }
     }
@@ -619,8 +670,6 @@ export async function updateVenueInfoAction(slug: string, formData: FormData) {
     name: formData.get("name"),
     phone: formData.get("phone") || undefined,
     address: formData.get("address") || undefined,
-    openHour: formData.get("openHour"),
-    closeHour: formData.get("closeHour"),
   });
 
   if (!parsed.success) {
@@ -628,18 +677,12 @@ export async function updateVenueInfoAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
-  if (data.closeHour <= data.openHour) {
-    return { ok: false as const, error: "Fechamento deve ser após abertura" };
-  }
-
   await prisma.venue.update({
     where: { slug },
     data: {
       name: data.name,
       phone: data.phone || null,
       address: data.address || null,
-      openHour: data.openHour,
-      closeHour: data.closeHour,
     },
   });
 
@@ -648,32 +691,79 @@ export async function updateVenueInfoAction(slug: string, formData: FormData) {
   return { ok: true as const };
 }
 
-export async function updateVenuePublicBookingAction(slug: string, formData: FormData) {
+export async function updateVenueHoursAction(slug: string, formData: FormData) {
   await assertVenue(slug, "owner");
-  if (!isFeatureEnabled("publicBooking", slug)) {
-    return { ok: false as const, error: "Reserva pelo link indisponível para esta arena" };
+
+  const parsed = venueHoursSchema.safeParse({
+    openHour: formData.get("openHour"),
+    closeHour: formData.get("closeHour"),
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Horário inválido" };
+  }
+  if (parsed.data.closeHour <= parsed.data.openHour) {
+    return { ok: false as const, error: "Fechamento deve ser após abertura" };
   }
 
-  const parsed = venuePublicBookingSchema.safeParse({
+  await prisma.venue.update({
+    where: { slug },
+    data: { openHour: parsed.data.openHour, closeHour: parsed.data.closeHour },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+function publicBookingUnavailable(slug: string) {
+  return isFeatureEnabled("publicBooking", slug)
+    ? null
+    : { ok: false as const, error: "Reserva pelo link indisponível para esta arena" };
+}
+
+/** Liga/desliga na hora, pelo interruptor da lista de Ajustes. */
+export async function setPublicBookingEnabledAction(slug: string, enabled: unknown) {
+  await assertVenue(slug, "owner");
+  const unavailable = publicBookingUnavailable(slug);
+  if (unavailable) return unavailable;
+  if (typeof enabled !== "boolean") return { ok: false as const, error: "Pedido inválido" };
+
+  await prisma.venue.update({ where: { slug }, data: { publicBookingEnabled: enabled } });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function updatePublicRulesAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+  const unavailable = publicBookingUnavailable(slug);
+  if (unavailable) return unavailable;
+
+  const parsed = venuePublicRulesSchema.safeParse({
     publicMinNoticeMinutes: formData.get("publicMinNoticeMinutes"),
-    publicBookingEnabled: formData.get("publicBookingEnabled"),
   });
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
   }
 
+  await prisma.venue.update({
+    where: { slug },
+    data: { publicMinNoticeMinutes: parsed.data.publicMinNoticeMinutes },
+  });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+export async function updateVenuePixAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+  const unavailable = publicBookingUnavailable(slug);
+  if (unavailable) return unavailable;
+
   const pix = parseVenuePix(formData);
   if (!pix.ok) return { ok: false as const, error: pix.error };
 
-  await prisma.venue.update({
-    where: { slug },
-    data: {
-      publicMinNoticeMinutes: parsed.data.publicMinNoticeMinutes,
-      publicBookingEnabled: parsed.data.publicBookingEnabled,
-      ...pix.data,
-    },
-  });
-
+  await prisma.venue.update({ where: { slug }, data: pix.data });
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };
@@ -750,6 +840,75 @@ export async function updateBrandColorAction(slug: string, color: unknown) {
   return { ok: true as const };
 }
 
+/**
+ * Valor por hora de cada campo (`price_<fieldId>`) e da bola por tipo de campo, salvos juntos.
+ * Campo ausente no envio mantém o valor atual; vazio = a combinar / não oferece bola.
+ */
+export async function updatePricesAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+
+  const venue = await prisma.venue.findUnique({
+    where: { slug },
+    select: { id: true, fields: { select: { id: true, name: true } } },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  const readCents = (name: string, max?: number): { value: number | null | undefined } | null => {
+    const raw = formData.get(name);
+    if (raw === null) return { value: undefined };
+    if (typeof raw !== "string") return null;
+    const cents = parseBRLToCents(raw);
+    if (cents === undefined || (cents !== null && max !== undefined && cents > max)) return null;
+    return { value: cents };
+  };
+
+  const fieldPrices: { id: string; cents: number | null }[] = [];
+  for (const field of venue.fields) {
+    const price = readCents(`price_${field.id}`);
+    if (!price) {
+      return {
+        ok: false as const,
+        error: `${field.name}: valor inválido — use, por exemplo, 100 ou 120,50`,
+      };
+    }
+    if (price.value !== undefined) fieldPrices.push({ id: field.id, cents: price.value });
+  }
+
+  const ballFutebol = readCents("ballFutebol", BALL_RENTAL_MAX_CENTS);
+  const ballVolei = readCents("ballVolei", BALL_RENTAL_MAX_CENTS);
+  const ballFutevolei = readCents("ballFutevolei", BALL_RENTAL_MAX_CENTS);
+  if (!ballFutebol || !ballVolei || !ballFutevolei) {
+    return { ok: false as const, error: "Valor da bola inválido — use, por exemplo, 10 ou 12,50 (até R$ 1.000)" };
+  }
+  const touchesBall =
+    ballFutebol.value !== undefined || ballVolei.value !== undefined || ballFutevolei.value !== undefined;
+  if (touchesBall && !isFeatureEnabled("publicBooking", slug)) {
+    return { ok: false as const, error: "Aluguel de bola indisponível para esta arena" };
+  }
+
+  await prisma.$transaction([
+    ...fieldPrices.map((p) =>
+      prisma.field.update({ where: { id: p.id }, data: { hourlyPriceCents: p.cents } }),
+    ),
+    ...(touchesBall
+      ? [
+          prisma.venue.update({
+            where: { id: venue.id },
+            data: {
+              ballFutebolCents: ballFutebol.value,
+              ballVoleiCents: ballVolei.value,
+              ballFutevoleiCents: ballFutevolei.value,
+            },
+          }),
+        ]
+      : []),
+  ]);
+
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
 /** Painel de desempenho (reservas, faturamento previsto e realizado) — só o dono. */
 export async function getVenuePerformanceAction(slug: string, period: unknown, offset: unknown) {
   const access = await assertVenue(slug, "owner");
@@ -818,6 +977,10 @@ export async function addFieldAction(slug: string, formData: FormData) {
   if (!parsed.success) {
     return { ok: false as const, error: "Nome do campo obrigatório" };
   }
+  const rawCategory = formData.get("category");
+  const category =
+    rawCategory === null ? DEFAULT_FIELD_CATEGORY : normalizeFieldCategory(rawCategory);
+  if (!category) return { ok: false as const, error: "Tipo inválido" };
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
@@ -892,13 +1055,19 @@ export async function updateFieldAction(slug: string, fieldId: string, formData:
     return { ok: false as const, error: `Descrição muito longa — até ${FIELD_DESCRIPTION_MAX} caracteres` };
   }
 
+  // Ausente = mantém o tipo atual.
+  const rawCategory = formData.get("category");
+  const category = rawCategory === null ? undefined : normalizeFieldCategory(rawCategory);
+  if (category === null) return { ok: false as const, error: "Tipo inválido" };
+
   const field = await findVenueField(slug, fieldId);
   if (!field) return { ok: false as const, error: "Campo não encontrado" };
 
   await prisma.field.update({
     where: { id: field.id },
-    data: { name: parsed.data.name, hourlyPriceCents, description: description || null },
+    data: { name: parsed.data.name, hourlyPriceCents, description: description || null, category },
   });
+
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };

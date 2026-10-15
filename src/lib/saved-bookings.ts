@@ -45,12 +45,19 @@ function parseBooking(value: unknown): SavedBooking | null {
   const pix = parsePix(b.pix);
   if (pix === undefined) return null;
   if (b.token !== undefined && !(typeof b.token === "string" && TOKEN_RE.test(b.token))) return null;
+  // Ausente nas reservas salvas antes de existir o aluguel de bola.
+  const ballRentalCents =
+    Number.isInteger(b.ballRentalCents) && (b.ballRentalCents as number) > 0 ? (b.ballRentalCents as number) : null;
+  const sandSport =
+    b.sandSport === "volei" || b.sandSport === "beach_tenis" || b.sandSport === "futevolei" ? b.sandSport : null;
   return {
     fieldName: b.fieldName,
     date: b.date,
     startMinute: b.startMinute,
     endMinute: b.endMinute,
     priceCents: b.priceCents as number | null,
+    ballRentalCents,
+    sandSport,
     pix,
     savedAt: b.savedAt,
     ...(b.token ? { token: b.token as string } : {}),

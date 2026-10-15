@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getVenueAccess, roleLabel } from "@/lib/auth";
 import { normalizeBrandColor } from "@/lib/brand-color";
+import { fieldCategoryOf } from "@/lib/field-category";
 import {
   ensureWeeklyBookingsForDate,
   getBlockedMensalistasForDate,
@@ -84,6 +85,8 @@ export default async function AdminPage({
         responsibleName: true,
         paymentMethod: true,
         priceCents: true,
+        ballRentalCents: true,
+        sandSport: true,
       },
     }),
   ]);
@@ -101,6 +104,11 @@ export default async function AdminPage({
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
     brandColor: normalizeBrandColor(venue.brandColor),
+    ballRental: {
+      futebolCents: venue.ballFutebolCents,
+      voleiCents: venue.ballVoleiCents,
+      futevoleiCents: venue.ballFutevoleiCents,
+    },
     // Só o dono edita o Pix; gerente não recebe esses dados.
     pix:
       access.role === "owner"
@@ -120,6 +128,7 @@ export default async function AdminPage({
     active: f.active,
     hourlyPriceCents: f.hourlyPriceCents,
     description: f.description,
+    category: fieldCategoryOf(f.category),
     photoUrl: f.photo ? fieldPhotoUrl(venue.slug, f.id, f.photo.updatedAt) : null,
   }));
 
@@ -139,6 +148,8 @@ export default async function AdminPage({
     seriesId: b.seriesId,
     source: b.source,
     priceCents: b.priceCents,
+    ballRentalCents: b.ballRentalCents,
+    sandSport: b.sandSport,
     awaitingConfirmation: b.source === "public" && !b.ownerConfirmedAt,
     notRealized: b.notRealizedAt !== null,
     fieldName: fieldNameById.get(b.fieldId),
@@ -155,6 +166,8 @@ export default async function AdminPage({
       responsibleName: b.responsibleName,
       paymentMethod: b.paymentMethod,
       priceCents: b.priceCents,
+      ballRentalCents: b.ballRentalCents,
+      sandSport: b.sandSport,
     }));
 
   const weeklySeriesDTO = weeklySeriesRows.map((s) => ({
@@ -169,6 +182,8 @@ export default async function AdminPage({
     notes: s.notes,
     paymentMethod: s.paymentMethod,
     priceCents: s.priceCents,
+    ballRentalCents: s.ballRentalCents,
+    sandSport: s.sandSport,
     startDate: s.startDate,
     endDate: s.endDate,
   }));

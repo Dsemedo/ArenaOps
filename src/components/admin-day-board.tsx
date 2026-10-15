@@ -6,8 +6,8 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
 import { AppUsageTracker, InstallAppButton } from "./install-app";
+import { AdminConfigPanel, confirmDiscardSettings } from "./admin-settings";
 import {
-  AdminConfigPanel,
   AdminMensalistasPanel,
   AdminSchedule,
   PendingPublicBookings,
@@ -148,9 +148,11 @@ export function AdminDayBoard({
     (next: TabId) => {
       if (ownerOnly(next) && !canConfigure) return;
       setActiveTab(next);
+      if (activeTab === "config" && next !== "config" && !confirmDiscardSettings()) return;
+      setActiveTab(next);
       syncTabInUrl(next, date);
     },
-    [canConfigure, date],
+    [activeTab, canConfigure, date],
   );
 
   useEffect(() => {
@@ -217,7 +219,7 @@ export function AdminDayBoard({
         />
       )}
       {activeTab === "config" && canConfigure && (
-        <AdminConfigPanel fields={fields} venue={venue} slug={slug} />
+        <AdminConfigPanel fields={fields} venue={venue} slug={slug} logoutAction={logoutAction} />
       )}
     </div>
   );
@@ -288,18 +290,21 @@ export function AdminDayBoard({
               <Link href={homeHref} className="font-display text-xs font-bold text-turf">
                 ArenaOps
               </Link>
-              <div className="-mr-3 flex shrink-0 items-center">
-                <ChangePasswordButton />
-                <InstallAppButton />
-                <form action={logoutAction}>
-                  <button
-                    type="submit"
-                    className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
-                  >
-                    Sair
-                  </button>
-                </form>
-              </div>
+              {/* O dono acha estas opções em Ajustes › Conta. */}
+              {!canConfigure && (
+                <div className="-mr-3 flex shrink-0 items-center">
+                  <ChangePasswordButton />
+                  <InstallAppButton />
+                  <form action={logoutAction}>
+                    <button
+                      type="submit"
+                      className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+                    >
+                      Sair
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
             <h1 className="truncate font-display text-xl font-bold text-ink">{venueName}</h1>
             {isSystemAdmin ? (
