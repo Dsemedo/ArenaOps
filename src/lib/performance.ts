@@ -10,18 +10,20 @@ import {
   startOfWeek,
 } from "date-fns";
 import { prisma } from "./db";
+import { fieldCategoryOf, normalizeFieldCategory, type FieldCategory } from "./field-category";
 import { priceForDuration } from "./money";
 import { addDaysISO, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
 
 export type PerformancePeriod = "week" | "month";
+
+/** Recorte do painel: arena toda, um campo ou uma modalidade. */
+export type PerformanceScope = "all" | `campo:${string}` | `modalidade:${FieldCategory}`;
 
 /** Até quantos períodos para trás/frente o painel navega. */
 export const PERFORMANCE_MIN_OFFSET = -24;
 export const PERFORMANCE_MAX_OFFSET = 6;
 const TOP_CUSTOMERS = 5;
 
-/** Horário nobre: seg a sex, desta hora até o fechamento. Fim de semana fica de fora. */
-export const PEAK_WEEKDAY_FROM_HOUR = 18;
 const HEATMAP_DAYS = 28;
 const DAY_BANDS = [
   { label: "Manhã", from: 0, to: 12 },
@@ -100,16 +102,6 @@ export type VenuePerformance = {
   }[];
   daily: { date: string; bookings: number; revenueCents: number }[];
   /**
-   * Ocupação no horário nobre. No período em andamento, só os dias que já terminaram;
-   * o anterior é cortado no mesmo número de dias.
-   */
-  occupancy: {
-    peak: number | null;
-    previousPeak: number | null;
-    peakFromHour: number;
-    peakToHour: number;
-  };
-  /**
    * Ocupação por dia da semana (seg..dom) × hora e × faixa do dia, nas 4 semanas que
    * terminam no fim do período (ou ontem, se ele ainda não acabou).
    */
@@ -121,8 +113,11 @@ export type VenuePerformance = {
     rows: { weekday: number; cells: (number | null)[]; bands: (number | null)[] }[];
   };
   topCustomers: { name: string; bookings: number; revenueCents: number }[];
-  /** Só no período atual: clientes frequentes que pararam de jogar */
+  /** Só no período atual: clientes frequentes que pararam de jogar (sempre da arena toda) */
   lapsedCustomers: LapsedCustomer[];
+  scope: PerformanceScope;
+  /** Campos ativos da arena, para o seletor de recorte */
+  fieldOptions: { id: string; name: string; category: FieldCategory }[];
 };
 
 type FieldRow = {
@@ -130,6 +125,7 @@ type FieldRow = {
   name: string;
   active: boolean;
   sortOrder: number;
+  category: string;
   hourlyPriceCents: number | null;
 };
 
@@ -212,40 +208,6 @@ function previousDayCut(range: { prevStart: string; prevEnd: string }, elapsedDa
 export function heatmapWindow(end: string, today: string) {
   const last = end < today ? end : addDaysISO(today, -1);
   return { start: addDaysISO(last, -(HEATMAP_DAYS - 1)), end: last };
-}
-
-function peakWindow(date: string, openHour: number, closeHour: number): [number, number] {
-  const weekday = weekdayOf(date);
-  if (weekday === 0 || weekday === 6) return [0, 0];
-  return [Math.max(openHour, PEAK_WEEKDAY_FROM_HOUR) * 60, closeHour * 60];
-}
-
-/** Minutos reservados ÷ minutos disponíveis na janela de cada dia; com `until`, só o tempo já passado. */
-function occupancyIn(
-  occurrences: Occurrence[],
-  dates: string[],
-  activeIds: Set<string>,
-  windowOf: (date: string) => [number, number],
-  until?: ArenaNow,
-): number | null {
-  const byDate = new Map<string, Occurrence[]>();
-  for (const o of occurrences) {
-    if (!activeIds.has(o.fieldId)) continue;
-    byDate.set(o.date, [...(byDate.get(o.date) ?? []), o]);
-  }
-  let capacity = 0;
-  let booked = 0;
-  for (const date of dates) {
-    if (until && date > until.date) break;
-    const [from, windowEnd] = windowOf(date);
-    const to = until && date === until.date ? Math.min(windowEnd, until.minute) : windowEnd;
-    if (to <= from) continue;
-    capacity += (to - from) * activeIds.size;
-    for (const o of byDate.get(date) ?? []) {
-      booked += Math.max(0, Math.min(o.endMinute, to) - Math.max(o.startMinute, from));
-    }
-  }
-  return capacity > 0 ? Math.min(1, booked / capacity) : null;
 }
 
 function datesBetween(start: string, end: string): string[] {
@@ -519,16 +481,6 @@ export function buildPerformance(input: {
     };
   });
 
-  const peakOf = (date: string) => peakWindow(date, openHour, closeHour);
-  const prevDates = datesBetween(range.prevStart, range.prevEnd);
-  const cut = ongoing ? dayCut : undefined;
-  const occupancy = {
-    peak: occupancyIn(occ, dates, activeIds, peakOf, cut),
-    previousPeak: occupancyIn(previous.occurrences, prevDates, activeIds, peakOf, prevNow),
-    peakFromHour: Math.max(openHour, PEAK_WEEKDAY_FROM_HOUR),
-    peakToHour: closeHour,
-  };
-
   const heatRange = heatmapWindow(range.end, today);
   const heatDates = datesBetween(heatRange.start, heatRange.end);
   const heatOcc = collectOccurrences(fields, bookings, series, heatRange.start, heatRange.end).occurrences;
@@ -619,11 +571,32 @@ export function buildPerformance(input: {
     ).size,
     byField,
     daily,
-    occupancy,
     heatmap,
     topCustomers,
     lapsedCustomers: [],
+    scope: "all",
+    fieldOptions: [],
   };
+}
+
+/** Só valida o formato; se o campo é da arena, quem confere é `fieldsInScope`. */
+export function parsePerformanceScope(value: unknown): PerformanceScope | null {
+  if (value === undefined || value === "all") return "all";
+  if (typeof value !== "string" || value.length > 100) return null;
+  if (value.startsWith("campo:") && value.length > "campo:".length) return value as PerformanceScope;
+  if (value.startsWith("modalidade:") && normalizeFieldCategory(value.slice("modalidade:".length))) {
+    return value as PerformanceScope;
+  }
+  return null;
+}
+
+/** Campos da arena dentro do recorte; null se o recorte não bate com nenhum deles. */
+function fieldsInScope(fields: FieldRow[], scope: PerformanceScope): FieldRow[] | null {
+  if (scope === "all") return fields;
+  const picked = scope.startsWith("campo:")
+    ? fields.filter((f) => f.id === scope.slice("campo:".length))
+    : fields.filter((f) => fieldCategoryOf(f.category) === scope.slice("modalidade:".length));
+  return picked.length > 0 ? picked : null;
 }
 
 export async function getVenuePerformance(
@@ -631,6 +604,7 @@ export async function getVenuePerformance(
   period: PerformancePeriod,
   offset: number,
   now: ArenaNow,
+  scope: PerformanceScope = "all",
 ) {
   const today = now.date;
   const venue = await prisma.venue.findUnique({
@@ -639,11 +613,20 @@ export async function getVenuePerformance(
       openHour: true,
       closeHour: true,
       fields: {
-        select: { id: true, name: true, active: true, sortOrder: true, hourlyPriceCents: true },
+        select: {
+          id: true,
+          name: true,
+          active: true,
+          sortOrder: true,
+          category: true,
+          hourlyPriceCents: true,
+        },
       },
     },
   });
-  if (!venue) return null;
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+  const scopedFields = fieldsInScope(venue.fields, scope);
+  if (!scopedFields) return { ok: false as const, error: "Campo não encontrado" };
 
   const range = performanceRange(period, today, offset);
   const heatRange = heatmapWindow(range.end, today);
@@ -698,16 +681,23 @@ export async function getVenuePerformance(
     }),
   ]);
 
+  const scopedIds = new Set(scopedFields.map((f) => f.id));
   const performance = buildPerformance({
     period,
     offset,
     now,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
-    fields: venue.fields,
-    bookings,
-    series,
+    fields: scopedFields,
+    bookings: bookings.filter((b) => scopedIds.has(b.fieldId)),
+    series: series.filter((s) => scopedIds.has(s.fieldId)),
   });
+  // Sumido é cliente da arena: quem só trocou de campo não sumiu.
   if (withLapsed) performance.lapsedCustomers = lapsedCustomers(venue.fields, bookings, series, now);
-  return performance;
+  performance.scope = scope;
+  performance.fieldOptions = venue.fields
+    .filter((f) => f.active)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((f) => ({ id: f.id, name: f.name, category: fieldCategoryOf(f.category) }));
+  return { ok: true as const, data: performance };
 }

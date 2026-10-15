@@ -41,6 +41,7 @@ import {
   PERFORMANCE_MAX_OFFSET,
   PERFORMANCE_MIN_OFFSET,
   getVenuePerformance,
+  parsePerformanceScope,
 } from "./performance";
 import { hasEnded, isISODate, nowInArenaTimeZone } from "./time";
 import {
@@ -920,7 +921,12 @@ export async function updatePricesAction(slug: string, formData: FormData) {
 }
 
 /** Painel de desempenho (reservas, faturamento previsto e realizado) — só o dono. */
-export async function getVenuePerformanceAction(slug: string, period: unknown, offset: unknown) {
+export async function getVenuePerformanceAction(
+  slug: string,
+  period: unknown,
+  offset: unknown,
+  scope?: unknown,
+) {
   const access = await assertVenue(slug, "owner");
   if (period !== "week" && period !== "month") {
     return { ok: false as const, error: "Período inválido" };
@@ -933,9 +939,9 @@ export async function getVenuePerformanceAction(slug: string, period: unknown, o
   ) {
     return { ok: false as const, error: "Período inválido" };
   }
-  const data = await getVenuePerformance(access.venueId, period, offset, nowInArenaTimeZone());
-  if (!data) return { ok: false as const, error: "Arena não encontrada" };
-  return { ok: true as const, data };
+  const parsedScope = parsePerformanceScope(scope);
+  if (!parsedScope) return { ok: false as const, error: "Filtro inválido" };
+  return getVenuePerformance(access.venueId, period, offset, nowInArenaTimeZone(), parsedScope);
 }
 
 /** Chave vazia desliga o Pix; preenchida exige tipo válido, titular e cidade. */

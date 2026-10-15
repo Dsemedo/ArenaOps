@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { getVenuePerformanceAction } from "@/lib/actions";
+import type { FieldCategory } from "@/lib/field-category";
 import { formatBRL } from "@/lib/money";
-import type { PerformancePeriod, PerformanceTotals, VenuePerformance } from "@/lib/performance";
+import type {
+  PerformancePeriod,
+  PerformanceScope,
+  PerformanceTotals,
+  VenuePerformance,
+} from "@/lib/performance";
 import { whatsappHref } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "./whatsapp-icon";
 
@@ -18,6 +24,11 @@ const PERIODS: { id: PerformancePeriod; label: string }[] = [
 ];
 
 const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
+  futebol: { group: "Futebol", all: "Todo o futebol" },
+  areia: { group: "Areia", all: "Toda a areia" },
+};
 
 function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -140,21 +151,40 @@ function Kpi({
   );
 }
 
+/** Nome do recorte aplicado (campo ou modalidade); null com a arena toda. */
+const ScopeLabelContext = createContext<string | null>(null);
+
+function ScopeTag() {
+  const label = useContext(ScopeLabelContext);
+  if (!label) return null;
+  return (
+    <span className="max-w-40 truncate rounded-full bg-lime-soft px-2 py-0.5 text-xs font-semibold text-turf-deep">
+      {label}
+    </span>
+  );
+}
+
 function Card({
   title,
   action,
   children,
   className = "",
+  wholeArena = false,
 }: {
   title: string;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** Seção que ignora o recorte */
+  wholeArena?: boolean;
 }) {
   return (
     <section className={`space-y-3 rounded-2xl border border-line bg-white/80 p-4 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-base font-bold text-ink">{title}</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="font-display text-base font-bold text-ink">{title}</h3>
+          {!wholeArena && <ScopeTag />}
+        </div>
         {action}
       </div>
       {children}
@@ -212,9 +242,12 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
 
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-white/80 p-4 sm:p-5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-        {isWeek ? "Faturamento da semana" : `Faturamento de ${monthName(data.start)}`}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+          {isWeek ? "Faturamento da semana" : `Faturamento de ${monthName(data.start)}`}
+        </p>
+        <ScopeTag />
+      </div>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p className="font-display text-3xl font-bold tabular-nums text-ink sm:text-4xl">
           {formatBRLShort(notStarted ? c.revenueCents : c.realizedCents)}
@@ -332,36 +365,6 @@ function comparison(data: VenuePerformance) {
     label,
     pointsLabel: isWeek ? "na semana anterior" : `em ${label}`,
   };
-}
-
-function PeakOccupancy({ data }: { data: VenuePerformance }) {
-  const o = data.occupancy;
-  if (o.peak === null) return null;
-  const notStarted = data.start > data.today;
-  const cmp = comparison(data);
-  const scope = cmp.currentRange ?? (notStarted ? "Já reservado" : null);
-  return (
-    <section className="space-y-2 rounded-2xl border border-line bg-white/80 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Ocupação no horário nobre</p>
-        <p className="text-xs text-muted">
-          Seg a sex, das {o.peakFromHour}h às {o.peakToHour}h
-        </p>
-      </div>
-      <div className="flex items-center gap-3">
-        <p className="font-display text-2xl font-bold tabular-nums text-ink">{percent(o.peak)}</p>
-        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-line/60">
-          <div className="h-full rounded-full bg-turf" style={{ width: percent(o.peak) }} />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {scope && <p className="text-xs text-muted">{scope}</p>}
-        {cmp.show && data.previous.bookings > 0 && (
-          <Delta current={o.peak} previous={o.previousPeak} points label={cmp.label} pointsLabel={cmp.pointsLabel} />
-        )}
-      </div>
-    </section>
-  );
 }
 
 function KpiGrid({ data }: { data: VenuePerformance }) {
@@ -645,34 +648,60 @@ function Heatmap({ data }: { data: VenuePerformance }) {
   );
 }
 
-function FieldsCard({ data }: { data: VenuePerformance }) {
-  if (data.byField.length === 0) return null;
+function FieldsCard({
+  data,
+  onSelect,
+}: {
+  data: VenuePerformance;
+  onSelect: (scope: PerformanceScope) => void;
+}) {
+  // Com um campo escolhido, a página inteira já é dele.
+  if (data.byField.length === 0 || data.scope.startsWith("campo:")) return null;
+  const selectable = new Set(data.fieldOptions.length > 1 ? data.fieldOptions.map((f) => f.id) : []);
   return (
     <Card title="Por campo">
-      <ul className="space-y-3">
-        {data.byField.map((f) => (
-          <li key={f.id} className="space-y-1.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <p className="text-sm font-semibold text-ink">{f.name}</p>
-              <p className="text-sm font-semibold tabular-nums text-ink">
-                {formatBRL(f.revenueCents)}
-              </p>
-            </div>
-            {f.occupancy !== null && (
-              <div className="flex items-center gap-2">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-line/60">
-                  <div className="h-full rounded-full bg-turf" style={{ width: percent(f.occupancy) }} />
-                </div>
-                <span className="w-9 text-right text-xs font-semibold tabular-nums text-muted">
-                  {percent(f.occupancy)}
-                </span>
+      {selectable.size > 0 && <p className="text-xs text-muted">Toque num campo para ver só ele.</p>}
+      <ul className="space-y-1">
+        {data.byField.map((f) => {
+          const content = (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <p className="text-sm font-semibold text-ink">{f.name}</p>
+                <p className="text-sm font-semibold tabular-nums text-ink">
+                  {formatBRL(f.revenueCents)}
+                </p>
               </div>
-            )}
-            <p className="text-xs tabular-nums text-muted">
-              {f.bookings} {f.bookings === 1 ? "reserva" : "reservas"} · {formatHours(f.bookedMinutes)}
-            </p>
-          </li>
-        ))}
+              {f.occupancy !== null && (
+                <div className="flex items-center gap-2">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-line/60">
+                    <div className="h-full rounded-full bg-turf" style={{ width: percent(f.occupancy) }} />
+                  </div>
+                  <span className="w-9 text-right text-xs font-semibold tabular-nums text-muted">
+                    {percent(f.occupancy)}
+                  </span>
+                </div>
+              )}
+              <p className="text-xs tabular-nums text-muted">
+                {f.bookings} {f.bookings === 1 ? "reserva" : "reservas"} · {formatHours(f.bookedMinutes)}
+              </p>
+            </>
+          );
+          return (
+            <li key={f.id}>
+              {selectable.has(f.id) ? (
+                <button
+                  type="button"
+                  onClick={() => onSelect(`campo:${f.id}`)}
+                  className="block w-full space-y-1.5 rounded-xl px-2 py-2 text-left transition hover:bg-lime-soft/50"
+                >
+                  {content}
+                </button>
+              ) : (
+                <div className="space-y-1.5 px-2 py-2">{content}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
@@ -764,8 +793,11 @@ function TopCustomersCard({ data }: { data: VenuePerformance }) {
 function LapsedCustomersCard({ data }: { data: VenuePerformance }) {
   if (data.lapsedCustomers.length === 0) return null;
   return (
-    <Card title="Clientes que sumiram">
-      <p className="text-xs text-muted">Jogaram 3 vezes ou mais e não voltam há mais de 2 semanas.</p>
+    <Card title="Clientes que sumiram" wholeArena>
+      <p className="text-xs text-muted">
+        Jogaram 3 vezes ou mais e não voltam há mais de 2 semanas
+        {data.scope === "all" ? "." : " (considerando a arena toda)."}
+      </p>
       <ul className="space-y-2.5">
         {data.lapsedCustomers.map((c, i) => {
           const firstName = c.name.split(" ")[0];
@@ -802,24 +834,101 @@ function LapsedCustomersCard({ data }: { data: VenuePerformance }) {
   );
 }
 
+function scopeName(data: VenuePerformance): string | null {
+  if (data.scope === "all") return null;
+  if (data.scope.startsWith("campo:")) {
+    const id = data.scope.slice("campo:".length);
+    return data.fieldOptions.find((f) => f.id === id)?.name ?? data.byField[0]?.name ?? null;
+  }
+  return CATEGORY_SCOPE[data.scope.slice("modalidade:".length) as FieldCategory]?.all ?? null;
+}
+
+function ScopeSelect({
+  options,
+  value,
+  onChange,
+}: {
+  options: VenuePerformance["fieldOptions"];
+  value: PerformanceScope;
+  onChange: (scope: PerformanceScope) => void;
+}) {
+  if (options.length < 2 && value === "all") return null;
+  const categories = [...new Set(options.map((f) => f.category))];
+  const active = value !== "all";
+  return (
+    <div className="relative">
+      <select
+        aria-label="Filtrar por campo"
+        value={value}
+        onChange={(e) => onChange(e.target.value as PerformanceScope)}
+        className={`max-w-44 appearance-none truncate rounded-full border py-1.5 pl-3 text-sm font-semibold transition ${
+          active
+            ? "border-turf bg-lime-soft pr-9 text-turf-deep"
+            : "border-line bg-white pr-7 text-ink hover:bg-lime-soft/60"
+        }`}
+      >
+        <option value="all">Todos os campos</option>
+        {categories.length > 1
+          ? categories.map((c) => (
+              <optgroup key={c} label={CATEGORY_SCOPE[c].group}>
+                <option value={`modalidade:${c}`}>{CATEGORY_SCOPE[c].all}</option>
+                {options
+                  .filter((f) => f.category === c)
+                  .map((f) => (
+                    <option key={f.id} value={`campo:${f.id}`}>
+                      {f.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))
+          : options.map((f) => (
+              <option key={f.id} value={`campo:${f.id}`}>
+                {f.name}
+              </option>
+            ))}
+      </select>
+      {active ? (
+        <button
+          type="button"
+          aria-label="Ver todos os campos"
+          title="Ver todos os campos"
+          onClick={() => onChange("all")}
+          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-xs text-turf-deep transition hover:bg-turf/10"
+        >
+          ✕
+        </button>
+      ) : (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted"
+        >
+          ▾
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function AdminPerformancePanel({ slug }: { slug: string }) {
   const [period, setPeriod] = useState<PerformancePeriod>("week");
   const [offset, setOffset] = useState(0);
+  const [scope, setScope] = useState<PerformanceScope>("all");
   const [cache, setCache] = useState<Record<string, VenuePerformance>>({});
   const [shown, setShown] = useState<VenuePerformance | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const key = `${period}|${offset}`;
+  const topRef = useRef<HTMLDivElement>(null);
+  const key = `${period}|${offset}|${scope}`;
 
   useEffect(() => {
     let active = true;
     setError(null);
     setLoading(true);
-    getVenuePerformanceAction(slug, period, offset)
+    getVenuePerformanceAction(slug, period, offset, scope)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
-          setCache((prev) => ({ ...prev, [`${period}|${offset}`]: result.data }));
+          setCache((prev) => ({ ...prev, [`${period}|${offset}|${scope}`]: result.data }));
           setShown(result.data);
         } else {
           setError(result.error);
@@ -834,26 +943,37 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
     return () => {
       active = false;
     };
-  }, [slug, period, offset]);
+  }, [slug, period, offset, scope]);
 
   // Mostra o período já visto (ou o último carregado) enquanto busca o novo, sem piscar.
   const display = cache[key] ?? shown;
   const title = periodTitle(period, offset);
-  const isCurrent = !!display && display.period === period && display.offset === offset;
+  const isCurrent =
+    !!display && display.period === period && display.offset === offset && display.scope === scope;
   const stale = loading && !isCurrent;
 
+  const scopeLabel = shown ? scopeName(shown) : null;
+
+  const selectFromCard = (next: PerformanceScope) => {
+    setScope(next);
+    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
-    <div className="space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-bold text-ink">Desempenho</h2>
-        <Toggle
-          options={PERIODS}
-          value={period}
-          onChange={(p) => {
-            setPeriod(p);
-            setOffset(0);
-          }}
-        />
+    <div ref={topRef} className="scroll-mt-4 space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 className="w-full font-display text-xl font-bold text-ink sm:w-auto">Desempenho</h2>
+        {shown && <ScopeSelect options={shown.fieldOptions} value={scope} onChange={setScope} />}
+        <div className="ml-auto">
+          <Toggle
+            options={PERIODS}
+            value={period}
+            onChange={(p) => {
+              setPeriod(p);
+              setOffset(0);
+            }}
+          />
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
@@ -914,40 +1034,43 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
           </div>
         )
       ) : (
-        <div className={`space-y-4 transition-opacity ${stale ? "opacity-50" : ""}`}>
-          <RevenueHero data={shown} />
-          <PeakOccupancy data={shown} />
-          <div className="space-y-2">
-            <KpiGrid data={shown} />
-            {shown.toDate && (
+        <ScopeLabelContext.Provider value={scopeLabel}>
+          <div className={`space-y-4 transition-opacity ${stale ? "opacity-50" : ""}`}>
+            <RevenueHero data={shown} />
+            <div className="space-y-2">
+              <KpiGrid data={shown} />
+              {shown.toDate && (
+                <p className="text-xs text-muted">
+                  Comparações com os dias que já terminaram:{" "}
+                  {dayRange(shown.start, shown.toDate.currentEnd)} contra{" "}
+                  {dayRange(shown.previousStart, shown.toDate.previousEnd)}.
+                </p>
+              )}
+            </div>
+            <DailyChart data={shown} />
+            <Heatmap data={shown} />
+            <div
+              className={`grid grid-cols-1 gap-4 ${shown.scope.startsWith("campo:") ? "" : "lg:grid-cols-2"}`}
+            >
+              <FieldsCard data={shown} onSelect={selectFromCard} />
+              <div className="space-y-4">
+                <SourcesCard data={shown} />
+                <TopCustomersCard data={shown} />
+                <LapsedCustomersCard data={shown} />
+              </div>
+            </div>
+            {(shown.estimatedCents > 0 || shown.withoutPrice > 0) && (
               <p className="text-xs text-muted">
-                Comparações com os dias que já terminaram:{" "}
-                {dayRange(shown.start, shown.toDate.currentEnd)} contra{" "}
-                {dayRange(shown.previousStart, shown.toDate.previousEnd)}.
+                {shown.estimatedCents > 0 &&
+                  `${formatBRL(shown.estimatedCents)} do faturamento foi estimado pelo preço do campo (reservas sem valor informado). `}
+                {shown.withoutPrice > 0 &&
+                  (shown.withoutPrice === 1
+                    ? "1 reserva sem valor ficou fora."
+                    : `${shown.withoutPrice} reservas sem valor ficaram fora.`)}
               </p>
             )}
           </div>
-          <DailyChart data={shown} />
-          <Heatmap data={shown} />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <FieldsCard data={shown} />
-            <div className="space-y-4">
-              <SourcesCard data={shown} />
-              <TopCustomersCard data={shown} />
-              <LapsedCustomersCard data={shown} />
-            </div>
-          </div>
-          {(shown.estimatedCents > 0 || shown.withoutPrice > 0) && (
-            <p className="text-xs text-muted">
-              {shown.estimatedCents > 0 &&
-                `${formatBRL(shown.estimatedCents)} do faturamento foi estimado pelo preço do campo (reservas sem valor informado). `}
-              {shown.withoutPrice > 0 &&
-                (shown.withoutPrice === 1
-                  ? "1 reserva sem valor ficou fora."
-                  : `${shown.withoutPrice} reservas sem valor ficaram fora.`)}
-            </p>
-          )}
-        </div>
+        </ScopeLabelContext.Provider>
       )}
     </div>
   );
