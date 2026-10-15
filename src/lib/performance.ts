@@ -20,6 +20,31 @@ export const PERFORMANCE_MIN_OFFSET = -24;
 export const PERFORMANCE_MAX_OFFSET = 6;
 const TOP_CUSTOMERS = 5;
 
+/** Horário nobre: seg a sex, desta hora até o fechamento. Fim de semana fica de fora. */
+export const PEAK_WEEKDAY_FROM_HOUR = 18;
+const HEATMAP_DAYS = 28;
+const DAY_BANDS = [
+  { label: "Manhã", from: 0, to: 12 },
+  { label: "Tarde", from: 12, to: 18 },
+  { label: "Noite", from: 18, to: 24 },
+];
+
+/** Sumido: jogou ao menos N vezes, o último jogo foi entre 14 e 60 dias atrás e não tem nada marcado. */
+const LAPSED_MIN_GAMES = 3;
+const LAPSED_FROM_DAYS = 14;
+const LAPSED_TO_DAYS = 60;
+const LAPSED_LOOKBACK_DAYS = 180;
+const LAPSED_LOOKAHEAD_DAYS = 90;
+const LAPSED_MAX = 5;
+
+export type LapsedCustomer = {
+  name: string;
+  phone: string;
+  games: number;
+  revenueCents: number;
+  lastDate: string;
+};
+
 export type PerformanceTotals = {
   bookings: number;
   revenueCents: number;
@@ -44,10 +69,27 @@ export type VenuePerformance = {
   nowMinute: number;
   current: PerformanceTotals;
   previous: PerformanceTotals;
+  previousStart: string;
+  previousEnd: string;
+  /** Hoje está dentro do período */
+  ongoing: boolean;
+  /**
+   * Período em andamento com ao menos um dia completo: os dias que já terminaram
+   * (início até ontem) contra o mesmo número de dias do início do período anterior.
+   */
+  toDate: {
+    current: PerformanceTotals;
+    previous: PerformanceTotals;
+    currentEnd: string;
+    previousEnd: string;
+  } | null;
   /** Parte do faturamento estimada pelo preço/hora atual do campo */
   estimatedCents: number;
   withoutPrice: number;
   bySource: { link: number; panel: number; mensalista: number };
+  bySourceRevenueCents: { link: number; panel: number; mensalista: number };
+  /** Mensalistas diferentes com jogo no período */
+  mensalistas: number;
   byField: {
     id: string;
     name: string;
@@ -57,9 +99,30 @@ export type VenuePerformance = {
     occupancy: number | null;
   }[];
   daily: { date: string; bookings: number; revenueCents: number }[];
-  /** Ocupação por dia da semana (seg..dom) × hora de abertura */
-  heatmap: { hours: number[]; rows: { weekday: number; cells: (number | null)[] }[] };
+  /**
+   * Ocupação no horário nobre. No período em andamento, só os dias que já terminaram;
+   * o anterior é cortado no mesmo número de dias.
+   */
+  occupancy: {
+    peak: number | null;
+    previousPeak: number | null;
+    peakFromHour: number;
+    peakToHour: number;
+  };
+  /**
+   * Ocupação por dia da semana (seg..dom) × hora e × faixa do dia, nas 4 semanas que
+   * terminam no fim do período (ou ontem, se ele ainda não acabou).
+   */
+  heatmap: {
+    start: string;
+    end: string;
+    hours: number[];
+    bands: { label: string; from: number; to: number }[];
+    rows: { weekday: number; cells: (number | null)[]; bands: (number | null)[] }[];
+  };
   topCustomers: { name: string; bookings: number; revenueCents: number }[];
+  /** Só no período atual: clientes frequentes que pararam de jogar */
+  lapsedCustomers: LapsedCustomer[];
 };
 
 type FieldRow = {
@@ -107,6 +170,7 @@ type Occurrence = {
   priceCents: number | null;
   estimated: boolean;
   origin: "link" | "panel" | "mensalista";
+  seriesId: string | null;
   customerName: string;
   customerPhone: string;
   notRealized: boolean;
@@ -135,6 +199,55 @@ export function performanceRange(period: PerformancePeriod, today: string, offse
   };
 }
 
+/**
+ * Corte do período anterior com o mesmo número de dias completos (início até ontem).
+ * Se o anterior for mais curto (mês de 30 contra 31), vale ele inteiro.
+ */
+function previousDayCut(range: { prevStart: string; prevEnd: string }, elapsedDays: number): ArenaNow {
+  const date = addDaysISO(range.prevStart, elapsedDays);
+  return { date: date > range.prevEnd ? addDaysISO(range.prevEnd, 1) : date, minute: 0 };
+}
+
+/** 4 semanas que terminam no fim do período, ou ontem se o período ainda não acabou. */
+export function heatmapWindow(end: string, today: string) {
+  const last = end < today ? end : addDaysISO(today, -1);
+  return { start: addDaysISO(last, -(HEATMAP_DAYS - 1)), end: last };
+}
+
+function peakWindow(date: string, openHour: number, closeHour: number): [number, number] {
+  const weekday = weekdayOf(date);
+  if (weekday === 0 || weekday === 6) return [0, 0];
+  return [Math.max(openHour, PEAK_WEEKDAY_FROM_HOUR) * 60, closeHour * 60];
+}
+
+/** Minutos reservados ÷ minutos disponíveis na janela de cada dia; com `until`, só o tempo já passado. */
+function occupancyIn(
+  occurrences: Occurrence[],
+  dates: string[],
+  activeIds: Set<string>,
+  windowOf: (date: string) => [number, number],
+  until?: ArenaNow,
+): number | null {
+  const byDate = new Map<string, Occurrence[]>();
+  for (const o of occurrences) {
+    if (!activeIds.has(o.fieldId)) continue;
+    byDate.set(o.date, [...(byDate.get(o.date) ?? []), o]);
+  }
+  let capacity = 0;
+  let booked = 0;
+  for (const date of dates) {
+    if (until && date > until.date) break;
+    const [from, windowEnd] = windowOf(date);
+    const to = until && date === until.date ? Math.min(windowEnd, until.minute) : windowEnd;
+    if (to <= from) continue;
+    capacity += (to - from) * activeIds.size;
+    for (const o of byDate.get(date) ?? []) {
+      booked += Math.max(0, Math.min(o.endMinute, to) - Math.max(o.startMinute, from));
+    }
+  }
+  return capacity > 0 ? Math.min(1, booked / capacity) : null;
+}
+
 function datesBetween(start: string, end: string): string[] {
   const out: string[] = [];
   for (let d = start; d <= end; d = addDaysISO(d, 1)) out.push(d);
@@ -151,7 +264,8 @@ function seriesRunsOn(s: SeriesRow, date: string): boolean {
 
 /**
  * Marcações confirmadas do período + mensalistas que ainda não viraram marcação
- * (a Agenda só cria a marcação quando o dia é aberto).
+ * (a Agenda só cria a marcação quando o dia é aberto). Com `until`, só entra o que
+ * já terminou até aquele momento.
  */
 export function collectOccurrences(
   fields: FieldRow[],
@@ -159,6 +273,7 @@ export function collectOccurrences(
   series: SeriesRow[],
   start: string,
   end: string,
+  until?: ArenaNow,
 ) {
   const fieldById = new Map(fields.map((f) => [f.id, f]));
   const seriesById = new Map(series.map((s) => [s.id, s]));
@@ -173,14 +288,16 @@ export function collectOccurrences(
   for (const b of bookings) {
     if (b.date < start || b.date > end) continue;
     if (b.seriesId) materialized.add(`${b.seriesId}|${b.date}`);
+    const inWindow = !until || hasEnded(b.date, b.endMinute, until);
     if (b.status === "cancelled") {
-      cancelled++;
+      if (inWindow) cancelled++;
       continue;
     }
     if (b.status !== "confirmed") continue;
 
     const key = `${b.fieldId}|${b.date}`;
     confirmedBySlot.set(key, [...(confirmedBySlot.get(key) ?? []), b]);
+    if (!inWindow) continue;
 
     const minutes = b.endMinute - b.startMinute;
     const known =
@@ -194,6 +311,7 @@ export function collectOccurrences(
       priceCents: known ?? estimated,
       estimated: known === null && estimated !== null,
       origin: b.source === "public" ? "link" : b.recurrence === "weekly" ? "mensalista" : "panel",
+      seriesId: b.seriesId,
       customerName: b.responsibleName,
       customerPhone: b.customerPhone,
       notRealized: b.notRealizedAt !== null,
@@ -209,6 +327,7 @@ export function collectOccurrences(
         rangesOverlap(s.startMinute, s.endMinute, b.startMinute, b.endMinute),
       );
       if (taken) continue;
+      if (until && !hasEnded(date, s.endMinute, until)) continue;
 
       const estimated =
         s.priceCents === null ? estimate(s.fieldId, s.endMinute - s.startMinute) : null;
@@ -220,6 +339,7 @@ export function collectOccurrences(
         priceCents: s.priceCents ?? estimated,
         estimated: s.priceCents === null && estimated !== null,
         origin: "mensalista",
+        seriesId: s.id,
         customerName: s.responsibleName,
         customerPhone: s.customerPhone,
         notRealized: false,
@@ -282,6 +402,52 @@ function customerKey(o: Occurrence): string {
   return `${digits}|${name}`;
 }
 
+export function lapsedCustomers(
+  fields: FieldRow[],
+  bookings: BookingRow[],
+  series: SeriesRow[],
+  now: ArenaNow,
+): LapsedCustomer[] {
+  const { occurrences } = collectOccurrences(
+    fields,
+    bookings,
+    series,
+    addDaysISO(now.date, -LAPSED_LOOKBACK_DAYS),
+    addDaysISO(now.date, LAPSED_LOOKAHEAD_DAYS),
+  );
+  const customers = new Map<string, LapsedCustomer & { upcoming: boolean }>();
+  for (const o of occurrences) {
+    const key = customerKey(o);
+    const entry = customers.get(key) ?? {
+      name: o.customerName.trim().replace(/\s+/g, " "),
+      phone: o.customerPhone,
+      games: 0,
+      revenueCents: 0,
+      lastDate: "",
+      upcoming: false,
+    };
+    customers.set(key, entry);
+    if (!hasEnded(o.date, o.endMinute, now)) {
+      entry.upcoming = true;
+      continue;
+    }
+    if (o.notRealized) continue;
+    entry.games++;
+    entry.revenueCents += o.priceCents ?? 0;
+    if (o.date > entry.lastDate) entry.lastDate = o.date;
+  }
+  const oldest = addDaysISO(now.date, -LAPSED_TO_DAYS);
+  const newest = addDaysISO(now.date, -LAPSED_FROM_DAYS);
+  return [...customers.values()]
+    .filter(
+      (c) =>
+        !c.upcoming && c.games >= LAPSED_MIN_GAMES && c.lastDate >= oldest && c.lastDate <= newest,
+    )
+    .sort((a, b) => b.revenueCents - a.revenueCents || b.games - a.games)
+    .slice(0, LAPSED_MAX)
+    .map(({ name, phone, games, revenueCents, lastDate }) => ({ name, phone, games, revenueCents, lastDate }));
+}
+
 export function buildPerformance(input: {
   period: PerformancePeriod;
   offset: number;
@@ -305,6 +471,24 @@ export function buildPerformance(input: {
   const openPerField = openHours * 60 * daysOf(range.start, range.end);
   const prevOpenPerField = openHours * 60 * daysOf(range.prevStart, range.prevEnd);
   const occ = current.occurrences;
+
+  const ongoing = range.start <= today && today <= range.end;
+  // Comparações do período em andamento usam só dias completos: corte à meia-noite de hoje.
+  const dayCut: ArenaNow = { date: today, minute: 0 };
+  const elapsedDays = ongoing ? differenceInCalendarDays(parseISO(today), parseISO(range.start)) : 0;
+  const prevNow = ongoing ? previousDayCut(range, elapsedDays) : undefined;
+  let toDate: VenuePerformance["toDate"] = null;
+  if (prevNow && elapsedDays > 0) {
+    const elapsedOpen = openHours * 60 * elapsedDays;
+    const cur = collectOccurrences(fields, bookings, series, range.start, range.end, dayCut);
+    const prev = collectOccurrences(fields, bookings, series, range.prevStart, range.prevEnd, prevNow);
+    toDate = {
+      current: totals(cur.occurrences, cur.cancelled, activeIds, elapsedOpen, dayCut),
+      previous: totals(prev.occurrences, prev.cancelled, activeIds, elapsedOpen, prevNow),
+      currentEnd: addDaysISO(today, -1),
+      previousEnd: addDaysISO(prevNow.date, -1),
+    };
+  }
 
   const byField = [...fields]
     .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -335,10 +519,28 @@ export function buildPerformance(input: {
     };
   });
 
+  const peakOf = (date: string) => peakWindow(date, openHour, closeHour);
+  const prevDates = datesBetween(range.prevStart, range.prevEnd);
+  const cut = ongoing ? dayCut : undefined;
+  const occupancy = {
+    peak: occupancyIn(occ, dates, activeIds, peakOf, cut),
+    previousPeak: occupancyIn(previous.occurrences, prevDates, activeIds, peakOf, prevNow),
+    peakFromHour: Math.max(openHour, PEAK_WEEKDAY_FROM_HOUR),
+    peakToHour: closeHour,
+  };
+
+  const heatRange = heatmapWindow(range.end, today);
+  const heatDates = datesBetween(heatRange.start, heatRange.end);
+  const heatOcc = collectOccurrences(fields, bookings, series, heatRange.start, heatRange.end).occurrences;
   const hours = Array.from({ length: openHours }, (_, i) => openHour + i);
+  const bands = DAY_BANDS.map((b) => ({
+    label: b.label,
+    from: Math.max(b.from, openHour),
+    to: Math.min(b.to, closeHour),
+  })).filter((b) => b.to > b.from);
   const weekdays = [1, 2, 3, 4, 5, 6, 0];
   const booked = new Map<string, number>();
-  for (const o of occ) {
+  for (const o of heatOcc) {
     if (!activeIds.has(o.fieldId)) continue;
     const wd = weekdayOf(o.date);
     for (const h of hours) {
@@ -347,15 +549,22 @@ export function buildPerformance(input: {
     }
   }
   const heatmap = {
+    start: heatRange.start,
+    end: heatRange.end,
     hours,
+    bands,
     rows: weekdays.map((weekday) => {
-      const daysWithWeekday = dates.filter((d) => weekdayOf(d) === weekday).length;
+      const daysWithWeekday = heatDates.filter((d) => weekdayOf(d) === weekday).length;
       const capacity = daysWithWeekday * activeIds.size * 60;
+      const bookedAt = (h: number) => booked.get(`${weekday}|${h}`) ?? 0;
       return {
         weekday,
-        cells: hours.map((h) =>
-          capacity > 0 ? Math.min(1, (booked.get(`${weekday}|${h}`) ?? 0) / capacity) : null,
-        ),
+        cells: hours.map((h) => (capacity > 0 ? Math.min(1, bookedAt(h) / capacity) : null)),
+        bands: bands.map((b) => {
+          const bandHours = hours.filter((h) => h >= b.from && h < b.to);
+          const bandCapacity = capacity * bandHours.length;
+          return bandCapacity > 0 ? Math.min(1, sumBy(bandHours, bookedAt) / bandCapacity) : null;
+        }),
       };
     }),
   };
@@ -386,6 +595,10 @@ export function buildPerformance(input: {
     nowMinute: now.minute,
     current: totals(occ, current.cancelled, activeIds, openPerField, now),
     previous: totals(previous.occurrences, previous.cancelled, activeIds, prevOpenPerField, now),
+    previousStart: range.prevStart,
+    previousEnd: range.prevEnd,
+    ongoing,
+    toDate,
     estimatedCents: sumBy(
       occ.filter((o) => o.estimated),
       (o) => o.priceCents ?? 0,
@@ -396,10 +609,20 @@ export function buildPerformance(input: {
       panel: occ.filter((o) => o.origin === "panel").length,
       mensalista: occ.filter((o) => o.origin === "mensalista").length,
     },
+    bySourceRevenueCents: {
+      link: sumBy(occ.filter((o) => o.origin === "link"), (o) => o.priceCents ?? 0),
+      panel: sumBy(occ.filter((o) => o.origin === "panel"), (o) => o.priceCents ?? 0),
+      mensalista: sumBy(occ.filter((o) => o.origin === "mensalista"), (o) => o.priceCents ?? 0),
+    },
+    mensalistas: new Set(
+      occ.flatMap((o) => (o.origin === "mensalista" && o.seriesId ? [o.seriesId] : [])),
+    ).size,
     byField,
     daily,
+    occupancy,
     heatmap,
     topCustomers,
+    lapsedCustomers: [],
   };
 }
 
@@ -423,10 +646,21 @@ export async function getVenuePerformance(
   if (!venue) return null;
 
   const range = performanceRange(period, today, offset);
+  const heatRange = heatmapWindow(range.end, today);
+  // Clientes sumidos só fazem sentido olhando para hoje: busca o histórico só no período atual.
+  const withLapsed = offset === 0;
+  const candidatesFrom = [range.prevStart, heatRange.start];
+  const candidatesTo = [range.end];
+  if (withLapsed) {
+    candidatesFrom.push(addDaysISO(today, -LAPSED_LOOKBACK_DAYS));
+    candidatesTo.push(addDaysISO(today, LAPSED_LOOKAHEAD_DAYS));
+  }
+  const from = candidatesFrom.sort()[0];
+  const to = candidatesTo.sort().at(-1) ?? range.end;
   const fieldIds = venue.fields.map((f) => f.id);
   const [bookings, series] = await Promise.all([
     prisma.booking.findMany({
-      where: { fieldId: { in: fieldIds }, date: { gte: range.prevStart, lte: range.end } },
+      where: { fieldId: { in: fieldIds }, date: { gte: from, lte: to } },
       select: {
         fieldId: true,
         date: true,
@@ -445,8 +679,8 @@ export async function getVenuePerformance(
     prisma.weeklySeries.findMany({
       where: {
         fieldId: { in: fieldIds },
-        startDate: { lte: range.end },
-        OR: [{ endDate: null }, { endDate: { gte: range.prevStart } }],
+        startDate: { lte: to },
+        OR: [{ endDate: null }, { endDate: { gte: from } }],
       },
       select: {
         id: true,
@@ -464,7 +698,7 @@ export async function getVenuePerformance(
     }),
   ]);
 
-  return buildPerformance({
+  const performance = buildPerformance({
     period,
     offset,
     now,
@@ -474,4 +708,6 @@ export async function getVenuePerformance(
     bookings,
     series,
   });
+  if (withLapsed) performance.lapsedCustomers = lapsedCustomers(venue.fields, bookings, series, now);
+  return performance;
 }

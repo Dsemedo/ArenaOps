@@ -6,6 +6,8 @@ import { ptBR } from "date-fns/locale";
 import { getVenuePerformanceAction } from "@/lib/actions";
 import { formatBRL } from "@/lib/money";
 import type { PerformancePeriod, PerformanceTotals, VenuePerformance } from "@/lib/performance";
+import { whatsappHref } from "@/lib/whatsapp";
+import { WhatsAppIcon } from "./whatsapp-icon";
 
 const MIN_OFFSET = -24;
 const MAX_OFFSET = 6;
@@ -71,6 +73,7 @@ function Delta({
   inverted = false,
   label,
   pointsLabel,
+  scope,
 }: {
   current: number | null;
   previous: number | null;
@@ -82,6 +85,8 @@ function Delta({
   label: string;
   /** Ex.: "na semana anterior" */
   pointsLabel?: string;
+  /** Ex.: "de 1 a 14/10", antes do "vs." */
+  scope?: string;
 }) {
   if (current === null || previous === null) return null;
   let change: number;
@@ -98,12 +103,17 @@ function Delta({
     change = Math.round(((current - previous) / previous) * 100);
     text = (
       <>
-        {Math.abs(change)}% <span className="font-normal text-muted">vs. {label}</span>
+        {Math.abs(change)}%{" "}
+        <span className="font-normal text-muted">
+          {scope && `${scope} `}vs. {label}
+        </span>
       </>
     );
   }
   const good = inverted ? change < 0 : change > 0;
-  const tone = change === 0 ? "text-muted" : good ? "text-turf" : "text-danger";
+  // Variação relativa pequena não merece alarme verde/vermelho.
+  const small = change === 0 || (!points && Math.abs(change) < 5);
+  const tone = small ? "text-muted" : good ? "text-turf" : "text-danger";
   const arrow = change > 0 ? "▲" : change < 0 ? "▼" : "•";
   return (
     <p className={`text-xs font-semibold ${tone}`}>
@@ -182,67 +192,216 @@ function Toggle<T extends string>({
   );
 }
 
+function monthName(dateISO: string) {
+  return format(parseISO(dateISO), "MMMM", { locale: ptBR });
+}
+
+function RevenueHero({ data }: { data: VenuePerformance }) {
+  const c = data.current;
+  const isWeek = data.period === "week";
+  const notStarted = data.start > data.today;
+  const previousClosed = data.previousEnd < data.today && data.previous.bookings > 0;
+  const prevMonth = monthName(data.previousStart);
+  const cmp = comparison(data);
+  const upcomingCents = Math.max(0, c.revenueCents - c.realizedCents - c.notRealizedCents);
+  const segments = [
+    { key: "realized", value: c.realizedCents, color: "bg-turf" },
+    { key: "missed", value: c.notRealizedCents, color: "bg-danger" },
+    { key: "upcoming", value: upcomingCents, color: "bg-turf/30" },
+  ];
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-white/80 p-4 sm:p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+        {isWeek ? "Faturamento da semana" : `Faturamento de ${monthName(data.start)}`}
+      </p>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p className="font-display text-3xl font-bold tabular-nums text-ink sm:text-4xl">
+          {formatBRLShort(notStarted ? c.revenueCents : c.realizedCents)}
+        </p>
+        <p className="text-sm text-muted">
+          {notStarted
+            ? `já marcado · ${isWeek ? "a semana" : "o mês"} ainda não começou`
+            : data.ongoing
+              ? "realizado até agora"
+              : "realizado"}
+        </p>
+      </div>
+      {cmp.show && (
+        <Delta
+          current={cmp.base.current.realizedCents}
+          previous={cmp.base.previous.realizedCents}
+          label={cmp.label}
+          scope={cmp.currentRange ? `de ${cmp.currentRange}` : undefined}
+        />
+      )}
+
+      {c.revenueCents > 0 && (
+        <>
+          <div className="flex h-3 overflow-hidden rounded-full bg-line/60">
+            {segments.map(
+              (s) =>
+                s.value > 0 && (
+                  <div
+                    key={s.key}
+                    className={s.color}
+                    style={{ width: `${(s.value / c.revenueCents) * 100}%` }}
+                  />
+                ),
+            )}
+          </div>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            {c.realizedCents > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-turf" /> Realizado
+              </li>
+            )}
+            {c.notRealized > 0 && (
+              <li className="flex items-center gap-1.5 font-semibold text-danger">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-danger" />
+                {c.notRealized} {c.notRealized === 1 ? "não pagou / não veio" : "não pagaram / não vieram"}
+                {c.notRealizedCents > 0 && ` · ${formatBRLShort(c.notRealizedCents)}`}
+              </li>
+            )}
+            {upcomingCents > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-turf/30" /> Ainda vai acontecer ·{" "}
+                {formatBRLShort(upcomingCents)}
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+
+      {((!notStarted && upcomingCents > 0) || previousClosed) && (
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-muted">
+          {!notStarted && upcomingCents > 0 && (
+            <p>
+              <span className="font-semibold tabular-nums text-ink">{formatBRLShort(c.revenueCents)}</span> com
+              o que já está marcado até {format(parseISO(data.end), "dd/MM")}
+            </p>
+          )}
+          {previousClosed && (
+            <p>
+              {isWeek ? "A semana anterior" : capitalize(prevMonth)} fechou em{" "}
+              <span className="font-semibold tabular-nums text-ink">
+                {formatBRLShort(data.previous.realizedCents)}
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** "14/10", "1 a 14/10" ou "28/09 a 4/10" */
+function dayRange(start: string, end: string) {
+  const s = parseISO(start);
+  const e = parseISO(end);
+  if (start === end) return format(e, "d/MM");
+  return format(s, "MM") === format(e, "MM")
+    ? `${format(s, "d")} a ${format(e, "d/MM")}`
+    : `${format(s, "d/MM")} a ${format(e, "d/MM")}`;
+}
+
+/**
+ * Base e rótulos das comparações. Período em andamento: só os dias que já terminaram,
+ * contra os mesmos dias do anterior. Período fechado: inteiro contra inteiro.
+ */
+function comparison(data: VenuePerformance) {
+  const isWeek = data.period === "week";
+  const notStarted = data.start > data.today;
+  if (data.toDate) {
+    const previousRange = dayRange(data.previousStart, data.toDate.previousEnd);
+    return {
+      show: true,
+      base: { current: data.toDate.current, previous: data.toDate.previous },
+      currentRange: dayRange(data.start, data.toDate.currentEnd),
+      previousRange,
+      label: previousRange,
+      pointsLabel: `de ${previousRange}`,
+    };
+  }
+  const label = isWeek ? "semana anterior" : monthName(data.previousStart);
+  return {
+    show: !notStarted && !data.ongoing,
+    base: { current: data.current, previous: data.previous },
+    currentRange: null,
+    previousRange: null,
+    label,
+    pointsLabel: isWeek ? "na semana anterior" : `em ${label}`,
+  };
+}
+
+function PeakOccupancy({ data }: { data: VenuePerformance }) {
+  const o = data.occupancy;
+  if (o.peak === null) return null;
+  const notStarted = data.start > data.today;
+  const cmp = comparison(data);
+  const scope = cmp.currentRange ?? (notStarted ? "Já reservado" : null);
+  return (
+    <section className="space-y-2 rounded-2xl border border-line bg-white/80 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Ocupação no horário nobre</p>
+        <p className="text-xs text-muted">
+          Seg a sex, das {o.peakFromHour}h às {o.peakToHour}h
+        </p>
+      </div>
+      <div className="flex items-center gap-3">
+        <p className="font-display text-2xl font-bold tabular-nums text-ink">{percent(o.peak)}</p>
+        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-line/60">
+          <div className="h-full rounded-full bg-turf" style={{ width: percent(o.peak) }} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {scope && <p className="text-xs text-muted">{scope}</p>}
+        {cmp.show && data.previous.bookings > 0 && (
+          <Delta current={o.peak} previous={o.previousPeak} points label={cmp.label} pointsLabel={cmp.pointsLabel} />
+        )}
+      </div>
+    </section>
+  );
+}
+
 function KpiGrid({ data }: { data: VenuePerformance }) {
   const c: PerformanceTotals = data.current;
-  const p: PerformanceTotals = data.previous;
-  const isWeek = data.period === "week";
-  const previousLabel = isWeek ? "semana anterior" : "mês anterior";
-  const pointsLabel = isWeek ? "na semana anterior" : "no mês anterior";
-  const notStarted = data.start > data.today;
-  const ongoing = !notStarted && data.end >= data.today;
+  const cmp = comparison(data);
+  const base = cmp.base;
+  const delta = (pick: (t: PerformanceTotals) => number | null) =>
+    cmp.show ? <Delta current={pick(base.current)} previous={pick(base.previous)} label={cmp.label} /> : null;
+
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      <Kpi label="Faturamento previsto" value={formatBRLShort(c.revenueCents)}>
-        <Delta current={c.revenueCents} previous={p.revenueCents} label={previousLabel} />
-      </Kpi>
-      <Kpi
-        label="Faturamento realizado"
-        value={notStarted ? "—" : formatBRLShort(c.realizedCents)}
-      >
-        {notStarted ? (
-          <p className="text-xs text-muted">
-            {isWeek ? "A semana ainda não começou" : "O mês ainda não começou"}
-          </p>
-        ) : ongoing ? (
-          <p className="text-xs text-muted">Até agora</p>
-        ) : (
-          <Delta current={c.realizedCents} previous={p.realizedCents} label={previousLabel} />
-        )}
-        {c.notRealized > 0 && (
-          <p className="text-xs font-semibold text-danger">
-            {c.notRealized} {c.notRealized === 1 ? "não pagou / não veio" : "não pagaram / não vieram"}
-            {c.notRealizedCents > 0 && ` · ${formatBRLShort(c.notRealizedCents)}`}
-          </p>
-        )}
-      </Kpi>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <Kpi label="Reservas" value={String(c.bookings)}>
-        <Delta current={c.bookings} previous={p.bookings} label={previousLabel} />
+        {delta((t) => t.bookings)}
       </Kpi>
       <Kpi
         label="Ticket médio"
         value={c.averageTicketCents === null ? "—" : formatBRLShort(c.averageTicketCents)}
       >
-        <Delta
-          current={c.averageTicketCents}
-          previous={p.averageTicketCents}
-          label={previousLabel}
-        />
+        {delta((t) => t.averageTicketCents)}
       </Kpi>
       <Kpi label="Horas reservadas" value={formatHours(c.bookedMinutes)}>
-        <Delta current={c.bookedMinutes} previous={p.bookedMinutes} label={previousLabel} />
+        {delta((t) => t.bookedMinutes)}
       </Kpi>
       <Kpi label="Cancelamentos" value={String(c.cancelled)}>
-        {c.cancellationRate !== null && c.cancelled > 0 && (
-          <p className="text-xs text-muted">{percent(c.cancellationRate)} das reservas</p>
+        {base.current.cancellationRate !== null && base.current.cancelled > 0 && (
+          <p className="text-xs text-muted">
+            {percent(base.current.cancellationRate)} das reservas
+            {cmp.currentRange && ` de ${cmp.currentRange}`}
+          </p>
         )}
-        <Delta
-          current={c.cancellationRate}
-          previous={p.cancellationRate}
-          points
-          inverted
-          label={previousLabel}
-          pointsLabel={pointsLabel}
-        />
+        {cmp.show && (
+          <Delta
+            current={base.current.cancellationRate}
+            previous={base.previous.cancellationRate}
+            points
+            inverted
+            label={cmp.label}
+            pointsLabel={cmp.pointsLabel}
+          />
+        )}
       </Kpi>
     </div>
   );
@@ -344,15 +503,83 @@ function DailyChart({ data }: { data: VenuePerformance }) {
   );
 }
 
+type HeatmapView = "bands" | "hours";
+
+function BandsTable({ data }: { data: VenuePerformance }) {
+  const { bands, rows } = data.heatmap;
+  return (
+    <table className="w-full table-fixed border-separate border-spacing-1 text-xs">
+      <thead>
+        <tr>
+          <th className="w-9" />
+          {bands.map((b) => (
+            <th key={b.label} className="pb-1 text-center font-medium text-muted">
+              <span className="block font-semibold text-ink">{b.label}</span>
+              {b.from}h–{b.to}h
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.weekday}>
+            <th className="pr-1 text-left font-semibold text-muted">{WEEKDAY_SHORT[row.weekday]}</th>
+            {row.bands.map((value, i) => (
+              <td key={bands[i].label} className="p-0">
+                <div className="relative h-9 overflow-hidden rounded-lg bg-line/60">
+                  {value !== null && value > 0 && (
+                    <div
+                      className="absolute inset-0"
+                      style={{ backgroundColor: "var(--turf)", opacity: 0.15 + 0.85 * value }}
+                    />
+                  )}
+                  <span
+                    className={`relative flex h-full items-center justify-center tabular-nums ${
+                      value !== null && value >= 0.45 ? "font-semibold text-on-turf" : "text-ink"
+                    }`}
+                  >
+                    {value === null ? "—" : percent(value)}
+                  </span>
+                </div>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Heatmap({ data }: { data: VenuePerformance }) {
+  const [view, setView] = useState<HeatmapView>("bands");
   const { hours, rows } = data.heatmap;
   if (hours.length === 0) return null;
   const hasData = rows.some((r) => r.cells.some((c) => (c ?? 0) > 0));
+  const windowLabel = `Últimas 4 semanas · ${format(parseISO(data.heatmap.start), "dd/MM")} a ${format(
+    parseISO(data.heatmap.end),
+    "dd/MM",
+  )}`;
 
   return (
-    <Card title="Horários mais cheios">
+    <Card
+      title="Horários mais cheios"
+      action={
+        <Toggle
+          small
+          value={view}
+          onChange={setView}
+          options={[
+            { id: "bands", label: "Por faixa" },
+            { id: "hours", label: "Hora a hora" },
+          ]}
+        />
+      }
+    >
+      <p className="text-xs text-muted">{windowLabel}</p>
       {!hasData ? (
-        <p className="py-6 text-center text-sm text-muted">Sem reservas neste período.</p>
+        <p className="py-6 text-center text-sm text-muted">Sem reservas nessas semanas.</p>
+      ) : view === "bands" ? (
+        <BandsTable data={data} />
       ) : (
         <>
           <div className="pb-1">
@@ -453,24 +680,42 @@ function FieldsCard({ data }: { data: VenuePerformance }) {
 
 function SourcesCard({ data }: { data: VenuePerformance }) {
   const total = data.current.bookings;
+  const revenue = data.current.revenueCents;
+  const r = data.bySourceRevenueCents;
   const sources = [
-    { label: "Link", value: data.bySource.link, color: "bg-turf" },
-    { label: "Painel", value: data.bySource.panel, color: "bg-lime" },
-    { label: "Mensalistas", value: data.bySource.mensalista, color: "bg-amber-300" },
+    { label: "Link", value: data.bySource.link, cents: r.link, color: "bg-turf" },
+    { label: "Painel", value: data.bySource.panel, cents: r.panel, color: "bg-lime" },
+    { label: "Mensalistas", value: data.bySource.mensalista, cents: r.mensalista, color: "bg-amber-300" },
   ];
+  const share = (cents: number) => (revenue > 0 ? Math.round((cents / revenue) * 100) : 0);
   return (
     <Card title="Origem das reservas">
       {total === 0 ? (
         <p className="text-sm text-muted">Sem reservas neste período.</p>
       ) : (
         <>
+          {(r.link > 0 || r.mensalista > 0) && (
+            <div className="space-y-1">
+              {r.link > 0 && (
+                <p className="text-sm text-ink">
+                  O link trouxe <span className="font-semibold tabular-nums">{formatBRL(r.link)}</span>{" "}
+                  <span className="text-muted">· {share(r.link)}% do faturamento</span>
+                </p>
+              )}
+              {r.mensalista > 0 && (
+                <p className="text-sm text-ink">
+                  {data.mensalistas} {data.mensalistas === 1 ? "mensalista garante" : "mensalistas garantem"}{" "}
+                  <span className="font-semibold tabular-nums">{formatBRL(r.mensalista)}</span>{" "}
+                  <span className="text-muted">· {share(r.mensalista)}%</span>
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex h-3 overflow-hidden rounded-full bg-line/60">
-            {sources.map(
-              (s) =>
-                s.value > 0 && (
-                  <div key={s.label} className={s.color} style={{ width: `${(s.value / total) * 100}%` }} />
-                ),
-            )}
+            {sources.map((s) => {
+              const width = revenue > 0 ? s.cents / revenue : s.value / total;
+              return width > 0 && <div key={s.label} className={s.color} style={{ width: `${width * 100}%` }} />;
+            })}
           </div>
           <ul className="space-y-1.5">
             {sources.map((s) => (
@@ -480,8 +725,8 @@ function SourcesCard({ data }: { data: VenuePerformance }) {
                   {s.label}
                 </span>
                 <span className="tabular-nums text-muted">
-                  <span className="font-semibold text-ink">{s.value}</span> ·{" "}
-                  {Math.round((s.value / total) * 100)}%
+                  {s.value} {s.value === 1 ? "reserva" : "reservas"} ·{" "}
+                  <span className="font-semibold text-ink">{formatBRL(s.cents)}</span>
                 </span>
               </li>
             ))}
@@ -512,6 +757,47 @@ function TopCustomersCard({ data }: { data: VenuePerformance }) {
           </li>
         ))}
       </ol>
+    </Card>
+  );
+}
+
+function LapsedCustomersCard({ data }: { data: VenuePerformance }) {
+  if (data.lapsedCustomers.length === 0) return null;
+  return (
+    <Card title="Clientes que sumiram">
+      <p className="text-xs text-muted">Jogaram 3 vezes ou mais e não voltam há mais de 2 semanas.</p>
+      <ul className="space-y-2.5">
+        {data.lapsedCustomers.map((c, i) => {
+          const firstName = c.name.split(" ")[0];
+          const href = whatsappHref(
+            c.phone,
+            `Olá, ${firstName}! Faz tempo que você não joga com a gente. Quer marcar um horário?`,
+          );
+          return (
+            <li key={`${c.name}-${i}`} className="flex items-center justify-between gap-3 text-sm">
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-ink">{c.name}</span>
+                <span className="text-xs tabular-nums text-muted">
+                  {c.games} jogos · {formatBRL(c.revenueCents)} · último em{" "}
+                  {format(parseISO(c.lastDate), "dd/MM")}
+                </span>
+              </span>
+              {href && (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`WhatsApp ${c.name}`}
+                  title="Abrir WhatsApp"
+                  className="flex h-9 shrink-0 items-center justify-center rounded-xl border border-turf/20 bg-lime-soft/50 px-3 text-turf transition hover:border-turf/40 hover:bg-lime-soft"
+                >
+                  <WhatsAppIcon className="h-5 w-5" />
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </Card>
   );
 }
@@ -618,15 +904,29 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
 
       {!shown ? (
         !error && (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-24 animate-pulse rounded-2xl border border-line bg-white/50" />
-            ))}
+          <div className="space-y-3">
+            <div className="h-44 animate-pulse rounded-2xl border border-line bg-white/50" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl border border-line bg-white/50" />
+              ))}
+            </div>
           </div>
         )
       ) : (
         <div className={`space-y-4 transition-opacity ${stale ? "opacity-50" : ""}`}>
-          <KpiGrid data={shown} />
+          <RevenueHero data={shown} />
+          <PeakOccupancy data={shown} />
+          <div className="space-y-2">
+            <KpiGrid data={shown} />
+            {shown.toDate && (
+              <p className="text-xs text-muted">
+                Comparações com os dias que já terminaram:{" "}
+                {dayRange(shown.start, shown.toDate.currentEnd)} contra{" "}
+                {dayRange(shown.previousStart, shown.toDate.previousEnd)}.
+              </p>
+            )}
+          </div>
           <DailyChart data={shown} />
           <Heatmap data={shown} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -634,6 +934,7 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
             <div className="space-y-4">
               <SourcesCard data={shown} />
               <TopCustomersCard data={shown} />
+              <LapsedCustomersCard data={shown} />
             </div>
           </div>
           {(shown.estimatedCents > 0 || shown.withoutPrice > 0) && (
