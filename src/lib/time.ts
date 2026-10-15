@@ -5,6 +5,14 @@ export function todayISO(): string {
   return format(new Date(), "yyyy-MM-dd");
 }
 
+/** "yyyy-MM-dd" que existe no calendário (recusa 2026-02-31, 2026-13-01 etc.). */
+export function isISODate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 const ARENA_TIME_ZONE = "America/Sao_Paulo";
 
 /** Data e minuto do dia no fuso das arenas — o servidor (Vercel) roda em UTC. */

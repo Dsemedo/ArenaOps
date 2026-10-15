@@ -7,7 +7,7 @@ import {
   ensureWeeklyBookingsForDate,
   getBlockedMensalistasForDate,
 } from "@/lib/weekly";
-import { hasEnded, nowInArenaTimeZone, todayISO } from "@/lib/time";
+import { hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
@@ -23,7 +23,7 @@ export default async function AdminPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : todayISO();
+  const date = sp.date && isISODate(sp.date) ? sp.date : todayISO();
   const tab = sp.tab || null;
 
   const venue = await prisma.venue.findUnique({

@@ -44,12 +44,15 @@ function sign(payload: string) {
 export type UserSessionPayload = {
   userId: string;
   exp: number;
+  /** Deve bater com `User.sessionVersion`; tokens sem versão são recusados. */
+  v: number;
 };
 
-export function createUserSessionToken(userId: string): string {
+export function createUserSessionToken(userId: string, sessionVersion: number): string {
   const payload: UserSessionPayload = {
     userId,
     exp: Date.now() + SESSION_TTL_MS,
+    v: sessionVersion,
   };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   return `${body}.${sign(body)}`;
@@ -69,6 +72,7 @@ export function verifyUserSessionToken(token: string): UserSessionPayload | null
   try {
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as UserSessionPayload;
     if (!payload.exp || payload.exp < Date.now() || !payload.userId) return null;
+    if (!Number.isInteger(payload.v)) return null;
     return payload;
   } catch {
     return null;
@@ -96,15 +100,28 @@ export async function getUserSession(): Promise<UserSessionPayload | null> {
 export async function getCurrentUser() {
   const session = await getUserSession();
   if (!session) return null;
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: {
       id: true,
       email: true,
       name: true,
       isSystemAdmin: true,
+      sessionVersion: true,
     },
   });
+  if (!user || user.sessionVersion !== session.v) return null;
+  return { id: user.id, email: user.email, name: user.name, isSystemAdmin: user.isSystemAdmin };
+}
+
+/** Derruba todas as sessões do usuário (todos os aparelhos) e devolve a nova versão. */
+export async function revokeUserSessions(userId: string) {
+  const { sessionVersion } = await prisma.user.update({
+    where: { id: userId },
+    data: { sessionVersion: { increment: 1 } },
+    select: { sessionVersion: true },
+  });
+  return sessionVersion;
 }
 
 export async function homePathForUser(user: { id: string; isSystemAdmin: boolean }) {

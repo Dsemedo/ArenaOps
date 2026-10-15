@@ -7,6 +7,7 @@ import { PwaInstallHint } from "@/components/pwa-install-hint";
 const LOGIN_ERRORS: Record<string, string> = {
   missing: "Informe e-mail e senha.",
   invalid: "E-mail ou senha incorretos.",
+  throttled: "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
 };
 
 export function UserLoginForm({ redirectTo }: { redirectTo?: string }) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
+import { isISODate } from "./time";
 
 export const slugSchema = z
   .string()
@@ -63,7 +64,7 @@ export const resetPasswordSchema = z
 
 export const bookingSchema = z.object({
   fieldId: z.string().min(1).max(64),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z.string().refine(isISODate, "Data inválida"),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
   customerName: z.string().max(120).optional(),
@@ -148,7 +149,7 @@ export const venuePixSchema = z.object({
 
 export const publicBookingSchema = z.object({
   fieldId: z.string().min(1).max(64),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida"),
+  date: z.string().refine(isISODate, "Data inválida"),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   durationMinutes: z.coerce
     .number()

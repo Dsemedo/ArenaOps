@@ -15,7 +15,11 @@ import {
   venuePixSchema,
   venuePublicRulesSchema,
 } from "./validators";
-import { createBookingAtomic, updateBookingAtomic } from "./bookings";
+import {
+  createBookingAtomic,
+  createWeeklySeriesWithFirstBookingAtomic,
+  updateBookingAtomic,
+} from "./bookings";
 import { isFeatureEnabled } from "./features";
 import { parseBRLToCents } from "./money";
 import {
@@ -38,17 +42,38 @@ import {
   PERFORMANCE_MIN_OFFSET,
   getVenuePerformance,
 } from "./performance";
-import { hasEnded, nowInArenaTimeZone } from "./time";
+import { hasEnded, isISODate, nowInArenaTimeZone } from "./time";
 import {
   USER_COOKIE,
+  createUserSessionToken,
   getCurrentUser,
   requireVenueAccess,
+  revokeUserSessions,
+  sessionCookieOptions,
   type VenueRole,
 } from "./auth";
 import { cookies } from "next/headers";
 
 async function assertVenue(slug: string, minimum: VenueRole = "manager") {
   return requireVenueAccess(slug, minimum);
+}
+
+/** Mensagens que podem ir para a tela; o resto fica só no log do servidor. */
+const USER_FACING_BOOKING_ERRORS = new Set([
+  "Reserva não encontrada",
+  "Horário inválido: fim deve ser depois do início",
+]);
+
+function bookingFailure(err: unknown, fallback: string) {
+  const msg = err instanceof Error ? err.message : "";
+  if (msg === "CONFLICT") {
+    return { ok: false as const, error: "Horário já ocupado neste campo" };
+  }
+  if (USER_FACING_BOOKING_ERRORS.has(msg)) {
+    return { ok: false as const, error: msg };
+  }
+  console.error(`${fallback}:`, err);
+  return { ok: false as const, error: fallback };
 }
 
 /** Campo "price" dos formulários; vazio = a combinar. */
@@ -128,8 +153,8 @@ export async function createBookingAction(slug: string, formData: FormData) {
     if (data.mensalista) {
       const { getDay, parseISO } = await import("date-fns");
       const weekday = getDay(parseISO(data.date));
-      const series = await prisma.weeklySeries.create({
-        data: {
+      await createWeeklySeriesWithFirstBookingAtomic(
+        {
           fieldId: data.fieldId,
           weekday,
           startDate: data.date,
@@ -146,24 +171,21 @@ export async function createBookingAction(slug: string, formData: FormData) {
           sandSport: extras.sandSport,
           active: true,
         },
-      });
-
-      await createBookingAtomic({
-        fieldId: data.fieldId,
-        date: data.date,
-        startMinute: data.startMinute,
-        endMinute: data.endMinute,
-        customerName: data.customerName,
-        responsibleName: data.responsibleName,
-        customerPhone: data.customerPhone,
-        notes: data.notes,
-        paymentMethod: data.paymentMethod,
-        priceCents: price.cents,
-        ballRentalCents: extras.ballRentalCents,
-        sandSport: extras.sandSport,
-        recurrence: "weekly",
-        seriesId: series.id,
-      });
+        {
+          fieldId: data.fieldId,
+          date: data.date,
+          startMinute: data.startMinute,
+          endMinute: data.endMinute,
+          customerName: data.customerName,
+          responsibleName: data.responsibleName,
+          customerPhone: data.customerPhone,
+          notes: data.notes,
+          paymentMethod: data.paymentMethod,
+          priceCents: price.cents,
+          ballRentalCents: extras.ballRentalCents,
+          sandSport: extras.sandSport,
+        },
+      );
     } else {
       await createBookingAtomic({
         fieldId: data.fieldId,
@@ -182,11 +204,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
       });
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg === "CONFLICT") {
-      return { ok: false as const, error: "Horário já ocupado neste campo" };
-    }
-    return { ok: false as const, error: msg || "Erro ao marcar" };
+    return bookingFailure(err, "Erro ao marcar");
   }
 
   revalidatePath(`/a/${slug}/admin`);
@@ -310,11 +328,7 @@ export async function updateBookingAction(slug: string, formData: FormData) {
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg === "CONFLICT") {
-      return { ok: false as const, error: "Horário já ocupado neste campo" };
-    }
-    return { ok: false as const, error: msg || "Erro ao atualizar" };
+    return bookingFailure(err, "Erro ao atualizar");
   }
 
   revalidatePath(`/a/${slug}/admin`);
@@ -652,11 +666,7 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg === "CONFLICT") {
-      return { ok: false as const, error: "Horário já ocupado neste campo" };
-    }
-    return { ok: false as const, error: msg || "Erro ao atualizar" };
+    return bookingFailure(err, "Erro ao atualizar");
   }
 
   revalidatePath(`/a/${slug}/admin`);
@@ -1168,15 +1178,24 @@ export async function changePasswordAction(formData: FormData) {
     return { ok: false as const, error: "Senha atual incorreta" };
   }
 
-  await prisma.user.update({
+  const { sessionVersion } = await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: await bcrypt.hash(data.newPassword, 10) },
+    data: {
+      passwordHash: await bcrypt.hash(data.newPassword, 10),
+      sessionVersion: { increment: 1 },
+    },
+    select: { sessionVersion: true },
   });
+
+  const jar = await cookies();
+  jar.set(USER_COOKIE, createUserSessionToken(user.id, sessionVersion), sessionCookieOptions());
 
   return { ok: true as const };
 }
 
 export async function logoutAction(_slug?: string) {
+  const user = await getCurrentUser();
+  if (user) await revokeUserSessions(user.id);
   const jar = await cookies();
   jar.delete(USER_COOKIE);
   revalidatePath("/");
@@ -1184,7 +1203,7 @@ export async function logoutAction(_slug?: string) {
 
 export async function ensureDayAction(slug: string, date: string) {
   await assertVenue(slug, "manager");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (typeof date !== "string" || !isISODate(date)) {
     return { ok: false as const, error: "Data inválida" };
   }
   const venue = await prisma.venue.findUnique({ where: { slug } });

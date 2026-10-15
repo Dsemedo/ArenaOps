@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { rangesOverlap } from "./time";
 
@@ -34,61 +35,60 @@ export type UpdateBookingInput = BookingFields & {
 
 const MAX_RETRIES = 5;
 
-export async function createBookingAtomic(input: CreateBookingInput) {
-  if (input.endMinute <= input.startMinute) {
-    throw new Error("Horário inválido: fim deve ser depois do início");
+/** Trava o campo, checa conflito e cria a reserva dentro de uma transação já aberta. */
+async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBookingInput) {
+  await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${input.fieldId} FOR UPDATE`;
+
+  const existing = await tx.booking.findMany({
+    where: {
+      fieldId: input.fieldId,
+      date: input.date,
+      status: "confirmed",
+    },
+  });
+
+  const conflict = existing.find((b) =>
+    rangesOverlap(input.startMinute, input.endMinute, b.startMinute, b.endMinute),
+  );
+  if (conflict) {
+    throw new Error("CONFLICT");
   }
 
+  if (input.seriesId) {
+    const dup = await tx.booking.findFirst({
+      where: { seriesId: input.seriesId, date: input.date },
+    });
+    if (dup) return dup;
+  }
+
+  return tx.booking.create({
+    data: {
+      fieldId: input.fieldId,
+      date: input.date,
+      startMinute: input.startMinute,
+      endMinute: input.endMinute,
+      customerName: input.customerName || null,
+      responsibleName: input.responsibleName,
+      customerPhone: input.customerPhone,
+      notes: input.notes || null,
+      paymentMethod: input.paymentMethod || "unpaid",
+      recurrence: input.recurrence || "none",
+      seriesId: input.seriesId || null,
+      status: input.status || "confirmed",
+      source: input.source || "panel",
+      priceCents: input.priceCents ?? null,
+      ballRentalCents: input.ballRentalCents ?? null,
+      sandSport: input.sandSport ?? null,
+      publicTokenHash: input.publicTokenHash ?? null,
+    },
+  });
+}
+
+async function withCreateRetries<T>(run: () => Promise<T>): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
-      return await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${input.fieldId} FOR UPDATE`;
-
-        const existing = await tx.booking.findMany({
-          where: {
-            fieldId: input.fieldId,
-            date: input.date,
-            status: "confirmed",
-          },
-        });
-
-        const conflict = existing.find((b) =>
-          rangesOverlap(input.startMinute, input.endMinute, b.startMinute, b.endMinute),
-        );
-        if (conflict) {
-          throw new Error("CONFLICT");
-        }
-
-        if (input.seriesId) {
-          const dup = await tx.booking.findFirst({
-            where: { seriesId: input.seriesId, date: input.date },
-          });
-          if (dup) return dup;
-        }
-
-        return tx.booking.create({
-          data: {
-            fieldId: input.fieldId,
-            date: input.date,
-            startMinute: input.startMinute,
-            endMinute: input.endMinute,
-            customerName: input.customerName || null,
-            responsibleName: input.responsibleName,
-            customerPhone: input.customerPhone,
-            notes: input.notes || null,
-            paymentMethod: input.paymentMethod || "unpaid",
-            recurrence: input.recurrence || "none",
-            seriesId: input.seriesId || null,
-            status: input.status || "confirmed",
-            source: input.source || "panel",
-            priceCents: input.priceCents ?? null,
-            ballRentalCents: input.ballRentalCents ?? null,
-            sandSport: input.sandSport ?? null,
-            publicTokenHash: input.publicTokenHash ?? null,
-          },
-        });
-      });
+      return await run();
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -100,6 +100,30 @@ export async function createBookingAtomic(input: CreateBookingInput) {
     }
   }
   throw lastError instanceof Error ? lastError : new Error("Falha ao criar reserva");
+}
+
+export async function createBookingAtomic(input: CreateBookingInput) {
+  if (input.endMinute <= input.startMinute) {
+    throw new Error("Horário inválido: fim deve ser depois do início");
+  }
+  return withCreateRetries(() => prisma.$transaction((tx) => createBookingInTx(tx, input)));
+}
+
+/** Série do mensalista e a primeira marcação: ou as duas são gravadas, ou nenhuma. */
+export async function createWeeklySeriesWithFirstBookingAtomic(
+  series: Prisma.WeeklySeriesUncheckedCreateInput,
+  booking: Omit<CreateBookingInput, "seriesId" | "recurrence">,
+) {
+  if (booking.endMinute <= booking.startMinute) {
+    throw new Error("Horário inválido: fim deve ser depois do início");
+  }
+  return withCreateRetries(() =>
+    prisma.$transaction(async (tx) => {
+      const created = await tx.weeklySeries.create({ data: series });
+      await createBookingInTx(tx, { ...booking, recurrence: "weekly", seriesId: created.id });
+      return created;
+    }),
+  );
 }
 
 export async function updateBookingAtomic(input: UpdateBookingInput) {

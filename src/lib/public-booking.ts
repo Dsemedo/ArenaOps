@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { addDaysISO } from "./time";
+import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 
 export const PUBLIC_BOOKING_DAYS_AHEAD = 14;
@@ -40,7 +40,7 @@ export function publicBookingLastDate(today: string): string {
 }
 
 export function isPublicBookingDate(date: string, today: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  if (!isISODate(date)) return false;
   return date >= today && date <= publicBookingLastDate(today);
 }
 
