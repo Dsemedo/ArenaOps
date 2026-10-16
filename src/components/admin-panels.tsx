@@ -45,6 +45,11 @@ import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
 
+const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
+  futebol: { group: "Futebol", all: "Todo o futebol" },
+  areia: { group: "Areia", all: "Toda a areia" },
+};
+
 export type FieldDTO = {
   id: string;
   name: string;
@@ -393,11 +398,18 @@ export function AdminSchedule({
   const [blockedClassesOpen, setBlockedClassesOpen] = useState(false);
 
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
+  const fieldCategories = [...new Set(activeFields.map((f) => f.category))];
   const confirmed = bookings.filter((b) => b.status === "confirmed");
   const openM = venue.openHour * 60;
   const closeM = venue.closeHour * 60;
   const visibleFields =
-    fieldFilter === "all" ? activeFields : activeFields.filter((f) => f.id === fieldFilter);
+    fieldFilter === "all"
+      ? activeFields
+      : fieldFilter.startsWith("modalidade:")
+        ? activeFields.filter((f) => f.category === fieldFilter.slice("modalidade:".length))
+        : fieldFilter.startsWith("campo:")
+          ? activeFields.filter((f) => f.id === fieldFilter.slice("campo:".length))
+          : activeFields.filter((f) => f.id === fieldFilter);
 
   function openMarcar(opts?: { fieldId?: string; startMinute?: number; endMinute?: number }) {
     if (!canManageBookings) return;
@@ -500,19 +512,55 @@ export function AdminSchedule({
       )}
 
       {activeFields.length > 1 && (
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-          <FilterPill active={fieldFilter === "all"} onClick={() => setFieldFilter("all")}>
-            Todos
-          </FilterPill>
-          {activeFields.map((f) => (
-            <FilterPill
-              key={f.id}
-              active={fieldFilter === f.id}
-              onClick={() => setFieldFilter(f.id)}
+        <div className="relative w-fit max-w-full">
+          <select
+            aria-label="Filtrar por campo"
+            value={fieldFilter}
+            onChange={(e) => setFieldFilter(e.target.value)}
+            className={`max-w-56 appearance-none truncate rounded-full border py-1.5 pl-3 text-sm font-semibold transition ${
+              fieldFilter !== "all"
+                ? "border-turf bg-lime-soft pr-9 text-turf-deep"
+                : "border-line bg-white pr-7 text-ink hover:bg-lime-soft/60"
+            }`}
+          >
+            <option value="all">Todos os campos</option>
+            {fieldCategories.length > 1
+              ? fieldCategories.map((c) => (
+                  <optgroup key={c} label={CATEGORY_SCOPE[c].group}>
+                    <option value={`modalidade:${c}`}>{CATEGORY_SCOPE[c].all}</option>
+                    {activeFields
+                      .filter((f) => f.category === c)
+                      .map((f) => (
+                        <option key={f.id} value={`campo:${f.id}`}>
+                          {f.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))
+              : activeFields.map((f) => (
+                  <option key={f.id} value={`campo:${f.id}`}>
+                    {f.name}
+                  </option>
+                ))}
+          </select>
+          {fieldFilter !== "all" ? (
+            <button
+              type="button"
+              aria-label="Ver todos os campos"
+              title="Ver todos os campos"
+              onClick={() => setFieldFilter("all")}
+              className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-xs text-turf-deep transition hover:bg-turf/10"
             >
-              {f.name}
-            </FilterPill>
-          ))}
+              ✕
+            </button>
+          ) : (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted"
+            >
+              ▾
+            </span>
+          )}
         </div>
       )}
 
@@ -614,30 +662,6 @@ export function AdminSchedule({
         />
       )}
     </div>
-  );
-}
-
-function FilterPill({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${
-        active
-          ? "border-turf bg-turf text-on-turf"
-          : "border-line bg-white text-muted hover:bg-lime-soft/50"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
