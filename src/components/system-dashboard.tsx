@@ -3,8 +3,14 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Input } from "./ui";
+import { Badge, Button, Input } from "./ui";
 import { systemCreateVenueAction } from "@/lib/system-actions";
+import {
+  SUBSCRIPTION_ACCESS_LABEL,
+  subscriptionAccessKind,
+  subscriptionAccessTone,
+  type SubscriptionFields,
+} from "@/lib/subscription";
 
 type VenueListItem = {
   id: string;
@@ -13,7 +19,18 @@ type VenueListItem = {
   address: string | null;
   fieldsCount: number;
   membersCount: number;
+  subscription: SubscriptionFields;
 };
+
+function listBadgeTone(
+  kind: ReturnType<typeof subscriptionAccessKind>,
+): "default" | "lime" | "muted" | "danger" | "warning" {
+  const tone = subscriptionAccessTone(kind);
+  if (tone === "ok") return "lime";
+  if (tone === "warn") return "warning";
+  if (tone === "danger") return "danger";
+  return "muted";
+}
 
 export function SystemDashboard({ venues }: { venues: VenueListItem[] }) {
   const [showCreateVenue, setShowCreateVenue] = useState(false);
@@ -39,35 +56,43 @@ export function SystemDashboard({ venues }: { venues: VenueListItem[] }) {
 
       {venues.length > 0 ? (
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white/80">
-          {venues.map((v) => (
-            <li key={v.id}>
-              <Link
-                href={`/sistema/arenas/${v.id}`}
-                className="group flex items-center gap-4 px-4 py-4 transition hover:bg-turf/5 sm:px-5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-display text-lg font-bold text-ink group-hover:text-turf">
-                    {v.name}
-                  </p>
-                  <p className="mt-0.5 truncate text-sm text-muted">
-                    /{v.slug}
-                    {v.address ? ` · ${v.address}` : ""}
-                  </p>
-                  <p className="mt-1 text-xs text-muted">
-                    {v.membersCount} usuário{v.membersCount === 1 ? "" : "s"}
-                    {" · "}
-                    {v.fieldsCount} campo{v.fieldsCount === 1 ? "" : "s"}
-                  </p>
-                </div>
-                <span
-                  className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-turf"
-                  aria-hidden
+          {venues.map((v) => {
+            const access = subscriptionAccessKind(v.subscription);
+            return (
+              <li key={v.id}>
+                <Link
+                  href={`/sistema/arenas/${v.id}`}
+                  className="group flex items-center gap-4 px-4 py-4 transition hover:bg-turf/5 sm:px-5"
                 >
-                  →
-                </span>
-              </Link>
-            </li>
-          ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-display text-lg font-bold text-ink group-hover:text-turf">
+                        {v.name}
+                      </p>
+                      <Badge tone={listBadgeTone(access)}>
+                        {SUBSCRIPTION_ACCESS_LABEL[access]}
+                      </Badge>
+                    </div>
+                    <p className="mt-0.5 truncate text-sm text-muted">
+                      /{v.slug}
+                      {v.address ? ` · ${v.address}` : ""}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {v.membersCount} usuário{v.membersCount === 1 ? "" : "s"}
+                      {" · "}
+                      {v.fieldsCount} campo{v.fieldsCount === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <span
+                    className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-turf"
+                    aria-hidden
+                  >
+                    →
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       ) : !showCreateVenue ? (
         <div className="rounded-2xl border border-dashed border-line px-6 py-12 text-center">

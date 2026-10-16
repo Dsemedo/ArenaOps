@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { format, addDays, getDay, nextDay, Day } from "date-fns";
+import { trialSubscriptionDefaults } from "../src/lib/subscription";
 
 const prisma = new PrismaClient();
 
@@ -48,6 +49,8 @@ async function main() {
     }),
   ]);
 
+  const trial = trialSubscriptionDefaults();
+
   const venue = await prisma.venue.create({
     data: {
       name: "Bora Bola",
@@ -57,6 +60,9 @@ async function main() {
       openHour: 8,
       closeHour: 23,
       slotMinutes: 60,
+      subscriptionPlan: trial.subscriptionPlan,
+      subscriptionStatus: trial.subscriptionStatus,
+      currentPeriodEnd: trial.currentPeriodEnd,
       fields: {
         create: [
           { name: "Campo de Baixo", sortOrder: 0 },

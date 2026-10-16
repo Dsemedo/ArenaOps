@@ -101,6 +101,13 @@ model Venue {
   ballFutebolCents    Int?
   ballVoleiCents      Int?
   ballFutevoleiCents  Int?
+  /// Assinatura ArenaOps (só admin do sistema; sem cobrança automática ainda)
+  /// mensal | trimestral | semestral | anual
+  subscriptionPlan   String?
+  /// trial | active | past_due | suspended | cancelled
+  subscriptionStatus String?
+  /// Último dia incluso do período atual (yyyy-MM-dd, fuso da arena)
+  currentPeriodEnd   String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]

@@ -2,15 +2,28 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { Button, Input, Select } from "./ui";
+import { Badge, Button, Input, Select } from "./ui";
 import {
   systemLinkMemberAction,
   systemRemoveMemberAction,
   systemSetVenueModuleAction,
   systemUpdateMemberRoleAction,
+  systemUpdateVenueSubscriptionAction,
 } from "@/lib/system-actions";
 import type { VenueModuleId } from "@/lib/modules";
 import { VENUE_ROLES } from "@/lib/roles";
+import {
+  SUBSCRIPTION_ACCESS_LABEL,
+  SUBSCRIPTION_GRACE_DAYS,
+  SUBSCRIPTION_PLAN_LABEL,
+  SUBSCRIPTION_PLANS,
+  SUBSCRIPTION_STATUS_LABEL,
+  SUBSCRIPTION_STATUSES,
+  subscriptionAccessKind,
+  subscriptionAccessTone,
+  type SubscriptionFields,
+} from "@/lib/subscription";
+import { formatShortDate } from "@/lib/time";
 
 type MemberDTO = {
   id: string;
@@ -37,17 +50,37 @@ export type SystemVenueDetailDTO = {
   fieldsCount: number;
   members: MemberDTO[];
   modules: SystemVenueModuleDTO[];
+  subscription: SubscriptionFields;
 };
+
+function accessBadgeTone(
+  kind: ReturnType<typeof subscriptionAccessKind>,
+): "default" | "lime" | "muted" | "danger" | "warning" {
+  const tone = subscriptionAccessTone(kind);
+  if (tone === "ok") return "lime";
+  if (tone === "warn") return "warning";
+  if (tone === "danger") return "danger";
+  return "muted";
+}
 
 export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
   const [error, setError] = useState<string | null>(null);
   const [moduleError, setModuleError] = useState<string | null>(null);
+  const [subError, setSubError] = useState<string | null>(null);
+  const [subSaved, setSubSaved] = useState(false);
   const [pending, startTransition] = useTransition();
   const [modules, setModules] = useState(venue.modules);
+  const [subscription, setSubscription] = useState(venue.subscription);
 
   useEffect(() => {
     setModules(venue.modules);
   }, [venue.modules]);
+
+  useEffect(() => {
+    setSubscription(venue.subscription);
+  }, [venue.subscription]);
+
+  const accessKind = subscriptionAccessKind(subscription);
 
   function linkMember(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -84,6 +117,28 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
         setModules(previous);
         setModuleError(result.error);
       }
+    });
+  }
+
+  function saveSubscription(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSubError(null);
+    setSubSaved(false);
+    const fd = new FormData(e.currentTarget);
+    fd.set("venueId", venue.id);
+    const next: SubscriptionFields = {
+      subscriptionPlan: String(fd.get("subscriptionPlan") || "") || null,
+      subscriptionStatus: String(fd.get("subscriptionStatus") || "") || null,
+      currentPeriodEnd: String(fd.get("currentPeriodEnd") || "") || null,
+    };
+    startTransition(async () => {
+      const result = await systemUpdateVenueSubscriptionAction(fd);
+      if (!result.ok) {
+        setSubError(result.error);
+        return;
+      }
+      setSubscription(next);
+      setSubSaved(true);
     });
   }
 
@@ -129,6 +184,80 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
             </div>
           ) : null}
         </dl>
+      </section>
+
+      <section className="space-y-3 border-t border-line pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-bold text-ink">Assinatura</h2>
+            <p className="text-sm text-muted">
+              Só você vê isso. Cobrança e bloqueio ainda não estão ativos.
+            </p>
+          </div>
+          <Badge tone={accessBadgeTone(accessKind)}>
+            {SUBSCRIPTION_ACCESS_LABEL[accessKind]}
+          </Badge>
+        </div>
+
+        <form
+          onSubmit={saveSubscription}
+          className="space-y-3 rounded-2xl border border-line bg-white/80 p-4 sm:p-5"
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Select
+              label="Plano"
+              name="subscriptionPlan"
+              defaultValue={subscription.subscriptionPlan ?? "mensal"}
+              key={`plan-${subscription.subscriptionPlan ?? "mensal"}`}
+            >
+              {SUBSCRIPTION_PLANS.map((p) => (
+                <option key={p} value={p}>
+                  {SUBSCRIPTION_PLAN_LABEL[p]}
+                </option>
+              ))}
+            </Select>
+            <Select
+              label="Status"
+              name="subscriptionStatus"
+              defaultValue={subscription.subscriptionStatus ?? "trial"}
+              key={`status-${subscription.subscriptionStatus ?? "trial"}`}
+            >
+              {SUBSCRIPTION_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {SUBSCRIPTION_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label="Válido até"
+              name="currentPeriodEnd"
+              type="date"
+              required
+              defaultValue={subscription.currentPeriodEnd ?? ""}
+              key={`end-${subscription.currentPeriodEnd ?? ""}`}
+            />
+          </div>
+          <p className="text-xs text-muted">
+            Carência de {SUBSCRIPTION_GRACE_DAYS} dias após o vencimento (quando o bloqueio do painel
+            existir).
+            {subscription.currentPeriodEnd
+              ? ` Hoje o período termina em ${formatShortDate(subscription.currentPeriodEnd)}.`
+              : ""}
+          </p>
+          {subError ? (
+            <p className="text-sm text-danger" role="alert">
+              {subError}
+            </p>
+          ) : null}
+          {subSaved && !subError ? (
+            <p className="text-sm text-turf" role="status">
+              Assinatura salva.
+            </p>
+          ) : null}
+          <Button type="submit" disabled={pending} variant="secondary">
+            {pending ? "Salvando…" : "Salvar assinatura"}
+          </Button>
+        </form>
       </section>
 
       <section className="space-y-3 border-t border-line pt-6">

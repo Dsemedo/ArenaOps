@@ -13,6 +13,12 @@ import {
   venueSettingsSchema,
 } from "./validators";
 import { isVenueModuleId } from "./modules";
+import {
+  isSubscriptionPlan,
+  isSubscriptionStatus,
+  trialSubscriptionDefaults,
+} from "./subscription";
+import { isISODate } from "./time";
 
 export async function systemCreateUserAction(formData: FormData) {
   await requireSystemAdmin();
@@ -100,6 +106,7 @@ export async function systemCreateVenueAction(formData: FormData) {
     sortOrder: i,
   }));
 
+  const trial = trialSubscriptionDefaults();
   const venue = await prisma.venue.create({
     data: {
       name: data.name,
@@ -108,6 +115,9 @@ export async function systemCreateVenueAction(formData: FormData) {
       address: data.address || null,
       openHour: data.openHour,
       closeHour: data.closeHour,
+      subscriptionPlan: trial.subscriptionPlan,
+      subscriptionStatus: trial.subscriptionStatus,
+      currentPeriodEnd: trial.currentPeriodEnd,
       fields: { create: fields },
       members: {
         create: {
@@ -239,6 +249,47 @@ export async function systemRemoveMemberAction(memberId: string) {
   await requireSystemAdmin();
   const member = await prisma.venueMember.delete({ where: { id: memberId } });
   revalidatePath(`/sistema/arenas/${member.venueId}`);
+  revalidatePath("/sistema");
+  return { ok: true as const };
+}
+
+/** Atualiza assinatura da arena (só admin do sistema; sem cobrança automática). */
+export async function systemUpdateVenueSubscriptionAction(formData: FormData) {
+  await requireSystemAdmin();
+
+  const venueId = String(formData.get("venueId") || "");
+  if (!venueId) return { ok: false as const, error: "Arena inválida" };
+
+  const planRaw = String(formData.get("subscriptionPlan") || "").trim();
+  const statusRaw = String(formData.get("subscriptionStatus") || "").trim();
+  const endRaw = String(formData.get("currentPeriodEnd") || "").trim();
+
+  if (!isSubscriptionPlan(planRaw)) {
+    return { ok: false as const, error: "Plano inválido" };
+  }
+  if (!isSubscriptionStatus(statusRaw)) {
+    return { ok: false as const, error: "Status inválido" };
+  }
+  if (!isISODate(endRaw)) {
+    return { ok: false as const, error: "Data de vencimento inválida" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: { id: true },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  await prisma.venue.update({
+    where: { id: venue.id },
+    data: {
+      subscriptionPlan: planRaw,
+      subscriptionStatus: statusRaw,
+      currentPeriodEnd: endRaw,
+    },
+  });
+
+  revalidatePath(`/sistema/arenas/${venue.id}`);
   revalidatePath("/sistema");
   return { ok: true as const };
 }

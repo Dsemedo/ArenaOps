@@ -55,6 +55,11 @@ export default async function SistemaArenaDetailPage({
       user: m.user,
     })),
     modules,
+    subscription: {
+      subscriptionPlan: venue.subscriptionPlan,
+      subscriptionStatus: venue.subscriptionStatus,
+      currentPeriodEnd: venue.currentPeriodEnd,
+    },
   };
 
   return (

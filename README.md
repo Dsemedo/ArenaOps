@@ -22,14 +22,19 @@ Login em `/entrar`.
 
 ## Scripts
 
-- `pnpm db:push` — sync schema
+- `pnpm db:push` — aplica `prisma/sql/*.sql` (aditivo) + `prisma generate`. **Use este no Neon.**
+- `pnpm db:apply` — só os SQLs aditivos
+- `pnpm db:schema-push` — `prisma db push` cru (banco vazio ou diagnóstico; pode pedir drop de colunas)
 - `pnpm db:seed` — seed de dados locais
-- `pnpm db:setup` — push + seed
+- `pnpm db:setup` — `prisma db push` + seed (banco local do zero)
 - `pnpm build` / `pnpm start`
+
+No Neon (dados reais): atualize `schema.prisma` **e** um `.sql` idempotente em `prisma/sql/`, depois `pnpm db:push`. Não use `--accept-data-loss`.
 
 ## Produção (Vercel)
 
 App: **https://www.arenaops.com.br** (o antigo `arenaops-projects.vercel.app` redireciona para cá)
 
-Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`, `APP_URL` (ex.: `https://www.arenaops.com.br`), `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_FOUNDER_WHATSAPP`.  
+Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`, `APP_URL` (ex.: `https://www.arenaops.com.br`), `NEXT_PUBLIC_FOUNDER_WHATSAPP`.  
+Opcional (só “esqueci a senha”): `RESEND_API_KEY`, `EMAIL_FROM`.  
 Não defina `COOKIE_INSECURE` em produção (HTTPS).

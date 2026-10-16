@@ -56,6 +56,11 @@ export default async function SistemaPage() {
     address: v.address,
     fieldsCount: v._count.fields,
     membersCount: v._count.members,
+    subscription: {
+      subscriptionPlan: v.subscriptionPlan,
+      subscriptionStatus: v.subscriptionStatus,
+      currentPeriodEnd: v.currentPeriodEnd,
+    },
   }));
 
   return (
