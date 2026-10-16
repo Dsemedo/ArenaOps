@@ -96,6 +96,36 @@ export const updateWeeklySeriesSchema = z.object({
 
 export const createWeeklySeriesSchema = updateWeeklySeriesSchema.omit({ seriesId: true });
 
+const classWeekdaysSchema = z
+  .array(z.coerce.number().int().min(0).max(6))
+  .min(1, "Escolha ao menos um dia")
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, "Dia repetido");
+
+export const createClassGroupSchema = z.object({
+  fieldId: z.string().min(1).max(64),
+  name: z.string().min(2, "Nome da turma obrigatório").max(80),
+  modality: z.enum(["futebol", "futevolei", "beach_tenis", "volei", "outro"]),
+  coachName: z.string().max(120).optional(),
+  coachPhone: z.string().max(40).optional(),
+  capacity: z.coerce.number().int().min(1).max(200).optional().nullable(),
+  filledSpots: z.coerce.number().int().min(0).max(200).optional().default(0),
+  weekdays: classWeekdaysSchema,
+  startMinute: z.coerce.number().int().min(0).max(24 * 60),
+  endMinute: z.coerce.number().int().min(0).max(24 * 60),
+  notes: z.string().max(500).optional(),
+});
+
+export const updateClassGroupSchema = createClassGroupSchema.extend({
+  classId: z.string().min(1).max(64),
+});
+
+export const classStudentSchema = z.object({
+  classId: z.string().min(1).max(64),
+  name: z.string().max(120).optional().default(""),
+  phone: z.string().max(40).optional().default(""),
+});
+
 export const venueSettingsSchema = z.object({
   name: z
     .string({ invalid_type_error: "Informe o nome da arena" })

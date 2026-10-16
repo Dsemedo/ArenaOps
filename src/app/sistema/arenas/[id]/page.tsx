@@ -5,6 +5,7 @@ import { getCurrentUser, roleLabel, isVenueRole, type VenueRole } from "@/lib/au
 import { logoutAction } from "@/lib/actions";
 import { Brand } from "@/components/ui";
 import { SystemVenueDetail } from "@/components/system-venue-detail";
+import { getVenueModulesStatus } from "@/lib/venue-modules";
 
 export default async function SistemaArenaDetailPage({
   params,
@@ -30,6 +31,8 @@ export default async function SistemaArenaDetailPage({
 
   if (!venue) notFound();
 
+  const modules = await getVenueModulesStatus(venue.id);
+
   async function doLogout() {
     "use server";
     await logoutAction();
@@ -51,6 +54,7 @@ export default async function SistemaArenaDetailPage({
       roleLabel: isVenueRole(m.role) ? roleLabel(m.role as VenueRole) : m.role,
       user: m.user,
     })),
+    modules,
   };
 
   return (

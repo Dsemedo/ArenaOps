@@ -43,6 +43,7 @@ import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
+import type { BlockedClass } from "@/lib/classes";
 
 export type FieldDTO = {
   id: string;
@@ -275,6 +276,10 @@ function MensalistaTag() {
   return <Badge tone="lime">Mensalista</Badge>;
 }
 
+function TurmaTag() {
+  return <Badge tone="lime">Turma</Badge>;
+}
+
 function PublicLinkTag() {
   return <Badge tone="default">Link</Badge>;
 }
@@ -361,6 +366,7 @@ export function AdminSchedule({
   slug,
   date,
   blockedMensalistas = [],
+  blockedClasses = [],
   canManageBookings = false,
   canEditMensalistas = false,
 }: {
@@ -370,6 +376,7 @@ export function AdminSchedule({
   slug: string;
   date: string;
   blockedMensalistas?: BlockedMensalista[];
+  blockedClasses?: BlockedClass[];
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
 }) {
@@ -383,6 +390,7 @@ export function AdminSchedule({
   }>({});
   const [selected, setSelected] = useState<BookingDTO | null>(null);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [blockedClassesOpen, setBlockedClassesOpen] = useState(false);
 
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const confirmed = bookings.filter((b) => b.status === "confirmed");
@@ -440,6 +448,39 @@ export function AdminSchedule({
             {blockedMensalistas.map((b) => (
               <li key={b.seriesId} className="text-sm text-ink">
                 <span className="font-medium">{b.responsibleName}</span>
+                <span className="text-muted">
+                  {" "}
+                  · {b.fieldName} · {minuteToTime(b.startMinute)}–
+                  {minuteToTime(b.endMinute)} — horário com{" "}
+                </span>
+                <span className="font-medium">{b.blockedByName}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {blockedClasses.length > 0 && (
+        <div className="rounded-2xl border border-danger/25 bg-danger/5 px-3 py-2.5 sm:px-4 sm:py-3" role="status">
+          <button
+            type="button"
+            onClick={() => setBlockedClassesOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left sm:pointer-events-none"
+            aria-expanded={blockedClassesOpen}
+          >
+            <p className="text-sm font-semibold text-danger">
+              {blockedClasses.length === 1
+                ? "1 turma não entrou hoje"
+                : `${blockedClasses.length} turmas não entraram hoje`}
+            </p>
+            <span className="text-xs font-semibold text-danger sm:hidden" aria-hidden>
+              {blockedClassesOpen ? "−" : "+"}
+            </span>
+          </button>
+          <ul className={`mt-2 space-y-1.5 ${blockedClassesOpen ? "block" : "hidden sm:block"}`}>
+            {blockedClasses.map((b) => (
+              <li key={b.classId} className="text-sm text-ink">
+                <span className="font-medium">{b.className}</span>
                 <span className="text-muted">
                   {" "}
                   · {b.fieldName} · {minuteToTime(b.startMinute)}–
@@ -680,6 +721,7 @@ function Timeline({
                 <span className="flex flex-wrap items-center gap-1.5">
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
+                  {b.recurrence === "class" && <TurmaTag />}
                   {b.source === "public" && <PublicLinkTag />}
                   {sandSportLabel(b.sandSport) && <Badge tone="lime">{sandSportLabel(b.sandSport)}</Badge>}
                   {b.ballRentalCents !== null && <BallRentalTag />}
@@ -1183,6 +1225,7 @@ function BookingDetailSheet({
               <BookingTitle b={booking} />
             </p>
             {isWeekly && <MensalistaTag />}
+            {booking.recurrence === "class" && <TurmaTag />}
             {booking.source === "public" && <PublicLinkTag />}
             {sandSportLabel(booking.sandSport) && (
               <Badge tone="lime">{sandSportLabel(booking.sandSport)}</Badge>

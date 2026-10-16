@@ -106,6 +106,21 @@ model Venue {
   fields       Field[]
   members      VenueMember[]
   logo         VenueLogo?
+  modules      VenueModule[]
+  classGroups  ClassGroup[]
+}
+
+/// Módulo liberado (ou não) para a arena pelo admin do sistema.
+model VenueModule {
+  id        String   @id @default(cuid())
+  venueId   String
+  moduleId  String
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, moduleId])
+  @@index([venueId])
 }
 
 /// Logo da arena na página de reserva, já redimensionado e regravado no servidor
@@ -134,6 +149,7 @@ model Field {
   venue        Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
   bookings     Booking[]
   weeklySeries WeeklySeries[]
+  classGroups  ClassGroup[]
   photo        FieldPhoto?
 
   @@index([venueId])
@@ -175,13 +191,61 @@ model Booking {
   notRealizedAt   DateTime?
   /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
   publicTokenHash String?  @unique
+  /// Turma que originou esta marcação (recurrence = "class")
+  classId         String?
   createdAt       DateTime @default(now())
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
 
   @@unique([seriesId, date])
+  @@unique([classId, date])
   @@index([fieldId, date])
   @@index([seriesId])
+  @@index([classId])
   @@index([source, createdAt])
+}
+
+/// Turma de aula (futevôlei, beach tênis, etc.) com um ou mais dias na semana.
+model ClassGroup {
+  id          String   @id @default(cuid())
+  venueId     String
+  fieldId     String
+  name        String
+  /// futebol | futevolei | beach_tenis | volei | outro
+  modality    String
+  coachName   String?
+  coachPhone  String?
+  capacity    Int?
+  /// Quantas vagas já estão preenchidas (informado na edição da turma)
+  filledSpots Int      @default(0)
+  /// Dias da semana (0=dom … 6=sáb), no mesmo horário
+  weekdays    Int[]
+  startMinute Int
+  endMinute   Int
+  startDate   String
+  endDate     String?
+  notes       String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  field       Field    @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  students    ClassStudent[]
+  bookings    Booking[]
+
+  @@index([venueId, active])
+  @@index([fieldId])
+}
+
+model ClassStudent {
+  id        String   @id @default(cuid())
+  classId   String
+  name      String
+  phone     String
+  createdAt DateTime @default(now())
+  class     ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([classId])
 }
 
 model WeeklySeries {

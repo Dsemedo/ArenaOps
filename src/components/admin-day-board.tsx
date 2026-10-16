@@ -18,22 +18,33 @@ import {
   type WeeklySeriesDTO,
 } from "./admin-panels";
 import type { BlockedMensalista } from "@/lib/weekly";
+import type { BlockedClass } from "@/lib/classes";
+import type { VenueModuleId } from "@/lib/modules";
 import { AdminPerformancePanel } from "./admin-performance";
+import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
 
-type TabId = "dia" | "desempenho" | "mensalistas" | "config";
+type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "config";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
 
-const TABS: { id: TabId; label: string; shortLabel: string }[] = [
+const TABS: { id: TabId; label: string; shortLabel: string; module?: VenueModuleId }[] = [
   { id: "dia", label: "Agenda", shortLabel: "Agenda" },
-  { id: "desempenho", label: "Desempenho", shortLabel: "Desempenho" },
-  { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas" },
+  { id: "desempenho", label: "Desempenho", shortLabel: "Desempenho", module: "desempenho" },
+  { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", module: "mensalistas" },
+  { id: "turmas", label: "Turmas", shortLabel: "Turmas", module: "turmas" },
   { id: "config", label: "Configurações", shortLabel: "Ajustes" },
 ];
 
 function normalizeTab(tab: string | null): TabId {
-  if (tab === "desempenho" || tab === "mensalistas" || tab === "config") return tab;
+  if (
+    tab === "desempenho" ||
+    tab === "mensalistas" ||
+    tab === "turmas" ||
+    tab === "config"
+  ) {
+    return tab;
+  }
   return "dia";
 }
 
@@ -109,10 +120,14 @@ export function AdminDayBoard({
   bookings,
   pendingPublic,
   weeklySeries,
+  classGroups = [],
   blockedMensalistas,
+  blockedClasses = [],
+  modules,
   canConfigure = false,
   canManageBookings = false,
   canEditMensalistas = false,
+  canEditClasses = false,
   isSystemAdmin = false,
   venueName,
   roleLine,
@@ -126,10 +141,14 @@ export function AdminDayBoard({
   bookings: BookingDTO[];
   pendingPublic: PendingPublicDTO[];
   weeklySeries: WeeklySeriesDTO[];
+  classGroups?: ClassGroupDTO[];
   blockedMensalistas: BlockedMensalista[];
+  blockedClasses?: BlockedClass[];
+  modules: Record<VenueModuleId, boolean>;
   canConfigure?: boolean;
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
+  canEditClasses?: boolean;
   isSystemAdmin?: boolean;
   venueName: string;
   roleLine: string;
@@ -137,22 +156,35 @@ export function AdminDayBoard({
 }) {
   const router = useRouter();
   const homeHref = isSystemAdmin ? "/sistema" : "/minhas-arenas";
+
+  const tabAllowed = useCallback(
+    (id: TabId) => {
+      if (ownerOnly(id) && !canConfigure) return false;
+      const def = TABS.find((t) => t.id === id);
+      if (def?.module && !modules[def.module]) return false;
+      return true;
+    },
+    [canConfigure, modules],
+  );
+
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const normalized = normalizeTab(tab);
-    if (ownerOnly(normalized) && !canConfigure) return "dia";
-    return normalized;
+    return tabAllowed(normalized) ? normalized : "dia";
   });
   const [isDatePending, startDateTransition] = useTransition();
 
+  useEffect(() => {
+    if (!tabAllowed(activeTab)) setActiveTab("dia");
+  }, [activeTab, tabAllowed]);
+
   const selectTab = useCallback(
     (next: TabId) => {
-      if (ownerOnly(next) && !canConfigure) return;
-      setActiveTab(next);
+      if (!tabAllowed(next)) return;
       if (activeTab === "config" && next !== "config" && !confirmDiscardSettings()) return;
       setActiveTab(next);
       syncTabInUrl(next, date);
     },
-    [activeTab, canConfigure, date],
+    [activeTab, date, tabAllowed],
   );
 
   useEffect(() => {
@@ -166,7 +198,7 @@ export function AdminDayBoard({
     return () => window.clearInterval(id);
   }, [activeTab, router]);
 
-  const visibleTabs = TABS.filter((t) => !ownerOnly(t.id) || canConfigure);
+  const visibleTabs = TABS.filter((t) => tabAllowed(t.id));
 
   function openDay(d: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
@@ -204,18 +236,30 @@ export function AdminDayBoard({
           slug={slug}
           date={date}
           blockedMensalistas={blockedMensalistas}
+          blockedClasses={blockedClasses}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
         />
       )}
-      {activeTab === "desempenho" && canConfigure && <AdminPerformancePanel slug={slug} />}
-      {activeTab === "mensalistas" && (
+      {activeTab === "desempenho" && canConfigure && modules.desempenho && (
+        <AdminPerformancePanel slug={slug} />
+      )}
+      {activeTab === "mensalistas" && modules.mensalistas && (
         <AdminMensalistasPanel
           series={weeklySeries}
           slug={slug}
           fields={fields}
           venue={venue}
           canEdit={canEditMensalistas}
+        />
+      )}
+      {activeTab === "turmas" && modules.turmas && (
+        <AdminClassesPanel
+          classes={classGroups}
+          slug={slug}
+          fields={fields}
+          venue={venue}
+          canEdit={canEditClasses}
         />
       )}
       {activeTab === "config" && canConfigure && (

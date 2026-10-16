@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
+import { ensureClassBookingsForDate } from "./classes";
 
 export const PUBLIC_BOOKING_DAYS_AHEAD = 14;
 export const PUBLIC_DURATION_OPTIONS = [60, 90, 120] as const;
@@ -119,6 +120,7 @@ export async function getPublicAvailability(
   if (activeFields.length === 0) return [];
 
   await ensureWeeklyBookingsForDate(venue.id, date);
+  await ensureClassBookingsForDate(venue.id, date);
 
   const bookings = await prisma.booking.findMany({
     where: {

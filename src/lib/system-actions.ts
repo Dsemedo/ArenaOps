@@ -12,6 +12,7 @@ import {
   venueRoleSchema,
   venueSettingsSchema,
 } from "./validators";
+import { isVenueModuleId } from "./modules";
 
 export async function systemCreateUserAction(formData: FormData) {
   await requireSystemAdmin();
@@ -239,5 +240,36 @@ export async function systemRemoveMemberAction(memberId: string) {
   const member = await prisma.venueMember.delete({ where: { id: memberId } });
   revalidatePath(`/sistema/arenas/${member.venueId}`);
   revalidatePath("/sistema");
+  return { ok: true as const };
+}
+
+/** Liga ou desliga um módulo da arena (só admin do sistema). */
+export async function systemSetVenueModuleAction(
+  venueId: string,
+  moduleId: unknown,
+  enabled: unknown,
+) {
+  await requireSystemAdmin();
+  if (!isVenueModuleId(moduleId)) {
+    return { ok: false as const, error: "Módulo inválido" };
+  }
+  if (typeof enabled !== "boolean") {
+    return { ok: false as const, error: "Valor inválido" };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: { id: true, slug: true },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+
+  await prisma.venueModule.upsert({
+    where: { venueId_moduleId: { venueId: venue.id, moduleId } },
+    create: { venueId: venue.id, moduleId, enabled },
+    update: { enabled },
+  });
+
+  revalidatePath(`/sistema/arenas/${venue.id}`);
+  revalidatePath(`/a/${venue.slug}/admin`);
   return { ok: true as const };
 }

@@ -7,6 +7,11 @@ import {
   ensureWeeklyBookingsForDate,
   getBlockedMensalistasForDate,
 } from "@/lib/weekly";
+import {
+  ensureClassBookingsForDate,
+  getBlockedClassesForDate,
+} from "@/lib/classes";
+import { getVenueModulesMap } from "@/lib/venue-modules";
 import { hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@/lib/time";
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
@@ -42,54 +47,70 @@ export default async function AdminPage({
   const access = await getVenueAccess(slug);
   if (!access) redirect(`/entrar?redirectTo=/a/${slug}/admin`);
 
+  const modules = await getVenueModulesMap(venue.id);
+  // Materializa mesmo com o módulo desligado, para não liberar horário de turma ativa.
   await ensureWeeklyBookingsForDate(venue.id, date);
+  await ensureClassBookingsForDate(venue.id, date);
 
   const fieldIds = venue.fields.map((f) => f.id);
   const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
 
   const arenaNow = nowInArenaTimeZone();
 
-  const [bookings, blockedMensalistas, weeklySeriesRows, pendingRows] = await Promise.all([
-    prisma.booking.findMany({
-      where: {
-        date,
-        fieldId: { in: fieldIds },
-        status: "confirmed",
-      },
-      orderBy: { startMinute: "asc" },
-    }),
-    getBlockedMensalistasForDate(venue.id, date),
-    prisma.weeklySeries.findMany({
-      where: {
-        fieldId: { in: fieldIds },
-        active: true,
-      },
-      orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
-    }),
-    prisma.booking.findMany({
-      where: {
-        fieldId: { in: fieldIds },
-        source: "public",
-        status: "confirmed",
-        ownerConfirmedAt: null,
-        date: { gte: arenaNow.date },
-      },
-      orderBy: [{ date: "asc" }, { startMinute: "asc" }],
-      take: 30,
-      select: {
-        id: true,
-        fieldId: true,
-        date: true,
-        startMinute: true,
-        endMinute: true,
-        responsibleName: true,
-        paymentMethod: true,
-        priceCents: true,
-        ballRentalCents: true,
-        sandSport: true,
-      },
-    }),
-  ]);
+  const [bookings, blockedMensalistas, blockedClasses, weeklySeriesRows, classRows, pendingRows] =
+    await Promise.all([
+      prisma.booking.findMany({
+        where: {
+          date,
+          fieldId: { in: fieldIds },
+          status: "confirmed",
+        },
+        orderBy: { startMinute: "asc" },
+      }),
+      getBlockedMensalistasForDate(venue.id, date),
+      modules.turmas ? getBlockedClassesForDate(venue.id, date) : Promise.resolve([]),
+      modules.mensalistas
+        ? prisma.weeklySeries.findMany({
+            where: {
+              fieldId: { in: fieldIds },
+              active: true,
+            },
+            orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+          })
+        : Promise.resolve([]),
+      modules.turmas
+        ? prisma.classGroup.findMany({
+            where: { venueId: venue.id, active: true },
+            include: {
+              students: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, phone: true } },
+            },
+            orderBy: [{ startMinute: "asc" }, { name: "asc" }],
+          })
+        : Promise.resolve([]),
+      prisma.booking.findMany({
+        where: {
+          fieldId: { in: fieldIds },
+          source: "public",
+          status: "confirmed",
+          ownerConfirmedAt: null,
+          date: { gte: arenaNow.date },
+        },
+        orderBy: [{ date: "asc" }, { startMinute: "asc" }],
+        take: 30,
+        select: {
+          id: true,
+          fieldId: true,
+          date: true,
+          startMinute: true,
+          endMinute: true,
+          responsibleName: true,
+          paymentMethod: true,
+          priceCents: true,
+          ballRentalCents: true,
+          sandSport: true,
+        },
+      }),
+    ]);
 
   const venueDTO = {
     id: venue.id,
@@ -188,9 +209,27 @@ export default async function AdminPage({
     endDate: s.endDate,
   }));
 
+  const classGroupsDTO = classRows.map((c) => ({
+    id: c.id,
+    fieldId: c.fieldId,
+    fieldName: fieldNameById.get(c.fieldId) || "Campo",
+    name: c.name,
+    modality: c.modality,
+    coachName: c.coachName,
+    coachPhone: c.coachPhone,
+    capacity: c.capacity,
+    filledSpots: c.filledSpots,
+    weekdays: c.weekdays,
+    startMinute: c.startMinute,
+    endMinute: c.endMinute,
+    notes: c.notes,
+    students: c.students,
+  }));
+
   const canConfigure = access.role === "owner";
   const canManageBookings = access.role === "owner";
   const canEditMensalistas = access.role === "owner";
+  const canEditClasses = access.role === "owner";
 
   async function doLogout() {
     "use server";
@@ -208,10 +247,14 @@ export default async function AdminPage({
       bookings={bookingsDTO}
       pendingPublic={pendingPublicDTO}
       weeklySeries={weeklySeriesDTO}
+      classGroups={classGroupsDTO}
       blockedMensalistas={blockedMensalistas}
+      blockedClasses={blockedClasses}
+      modules={modules}
       canConfigure={canConfigure}
       canManageBookings={canManageBookings}
       canEditMensalistas={canEditMensalistas}
+      canEditClasses={canEditClasses}
       isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
       roleLine={`${

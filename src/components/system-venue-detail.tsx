@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Button, Input, Select } from "./ui";
 import {
   systemLinkMemberAction,
   systemRemoveMemberAction,
+  systemSetVenueModuleAction,
   systemUpdateMemberRoleAction,
 } from "@/lib/system-actions";
+import type { VenueModuleId } from "@/lib/modules";
 import { VENUE_ROLES } from "@/lib/roles";
 
 type MemberDTO = {
@@ -15,6 +17,13 @@ type MemberDTO = {
   role: string;
   roleLabel: string;
   user: { id: string; name: string; email: string };
+};
+
+export type SystemVenueModuleDTO = {
+  id: VenueModuleId;
+  label: string;
+  description: string;
+  enabled: boolean;
 };
 
 export type SystemVenueDetailDTO = {
@@ -27,11 +36,18 @@ export type SystemVenueDetailDTO = {
   closeHour: number;
   fieldsCount: number;
   members: MemberDTO[];
+  modules: SystemVenueModuleDTO[];
 };
 
 export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
   const [error, setError] = useState<string | null>(null);
+  const [moduleError, setModuleError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [modules, setModules] = useState(venue.modules);
+
+  useEffect(() => {
+    setModules(venue.modules);
+  }, [venue.modules]);
 
   function linkMember(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -55,6 +71,19 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
     if (!confirm("Remover vínculo deste usuário com a arena?")) return;
     startTransition(async () => {
       await systemRemoveMemberAction(memberId);
+    });
+  }
+
+  function toggleModule(moduleId: VenueModuleId, enabled: boolean) {
+    setModuleError(null);
+    const previous = modules;
+    setModules((list) => list.map((m) => (m.id === moduleId ? { ...m, enabled } : m)));
+    startTransition(async () => {
+      const result = await systemSetVenueModuleAction(venue.id, moduleId, enabled);
+      if (!result.ok) {
+        setModules(previous);
+        setModuleError(result.error);
+      }
     });
   }
 
@@ -100,6 +129,47 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
             </div>
           ) : null}
         </dl>
+      </section>
+
+      <section className="space-y-3 border-t border-line pt-6">
+        <div>
+          <h2 className="font-display text-xl font-bold text-ink">Módulos</h2>
+          <p className="text-sm text-muted">
+            O que aparece no painel desta arena. Agenda fica sempre disponível.
+          </p>
+        </div>
+        {moduleError && (
+          <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
+            {moduleError}
+          </p>
+        )}
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white/80">
+          {modules.map((m) => (
+            <li key={m.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink">{m.label}</p>
+                <p className="text-xs text-muted">{m.description}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={m.enabled}
+                aria-label={`${m.enabled ? "Desligar" : "Ligar"} ${m.label}`}
+                disabled={pending}
+                onClick={() => toggleModule(m.id, !m.enabled)}
+                className={`relative mt-0.5 h-7 w-12 shrink-0 rounded-full transition ${
+                  m.enabled ? "bg-turf" : "bg-line"
+                } disabled:opacity-50`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
+                    m.enabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="space-y-3 border-t border-line pt-6">

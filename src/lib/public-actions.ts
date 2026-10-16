@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "./db";
 import { createBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
+import { ensureClassBookingsForDate } from "./classes";
 import { publicBookingSchema } from "./validators";
 import { formatPhoneBR } from "./phone";
 import { formatNotice, nowInArenaTimeZone } from "./time";
@@ -178,8 +179,9 @@ export async function createPublicBookingAction(
     };
   }
 
-  // Mensalistas do dia precisam existir antes, senão o link "roubaria" o horário fixo.
+  // Mensalistas e turmas do dia precisam existir antes, senão o link "roubaria" o horário fixo.
   await ensureWeeklyBookingsForDate(venue.id, data.date);
+  await ensureClassBookingsForDate(venue.id, data.date);
 
   const statusToken = randomBytes(32).toString("base64url");
 

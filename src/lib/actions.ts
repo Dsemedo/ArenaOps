@@ -482,7 +482,11 @@ export async function endWeeklySeriesAction(slug: string, seriesId: string) {
 
 /** Cria mensalista pela aba Mensalistas (sem depender da Agenda). */
 export async function createWeeklySeriesAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "owner");
+  const access = await assertVenue(slug, "owner");
+  const { isVenueModuleEnabled } = await import("./venue-modules");
+  if (!(await isVenueModuleEnabled(access.venueId, "mensalistas"))) {
+    return { ok: false as const, error: "Módulo Mensalistas não está liberado para esta arena" };
+  }
 
   const parsed = createWeeklySeriesSchema.safeParse({
     fieldId: formData.get("fieldId"),
@@ -928,6 +932,10 @@ export async function getVenuePerformanceAction(
   scope?: unknown,
 ) {
   const access = await assertVenue(slug, "owner");
+  const { isVenueModuleEnabled } = await import("./venue-modules");
+  if (!(await isVenueModuleEnabled(access.venueId, "desempenho"))) {
+    return { ok: false as const, error: "Módulo Desempenho não está liberado para esta arena" };
+  }
   if (period !== "week" && period !== "month") {
     return { ok: false as const, error: "Período inválido" };
   }
@@ -1215,5 +1223,7 @@ export async function ensureDayAction(slug: string, date: string) {
   const venue = await prisma.venue.findUnique({ where: { slug } });
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
   await ensureWeeklyBookingsForDate(venue.id, date);
+  const { ensureClassBookingsForDate } = await import("./classes");
+  await ensureClassBookingsForDate(venue.id, date);
   return { ok: true as const };
 }
