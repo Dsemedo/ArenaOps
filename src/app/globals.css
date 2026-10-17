@@ -50,6 +50,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Safari do iPhone dá zoom ao focar campo com fonte < 16px. Fora de @layer para vencer o text-sm. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 h1,
 h2,
 h3,
