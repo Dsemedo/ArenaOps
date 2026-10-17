@@ -558,10 +558,10 @@ function Heatmap({ data }: { data: VenuePerformance }) {
   const { hours, rows } = data.heatmap;
   if (hours.length === 0) return null;
   const hasData = rows.some((r) => r.cells.some((c) => (c ?? 0) > 0));
-  const windowLabel = `Últimas 4 semanas · ${format(parseISO(data.heatmap.start), "dd/MM")} a ${format(
-    parseISO(data.heatmap.end),
+  const windowLabel = `Taxa de ocupação dos campos em cada horário · últimas 4 semanas (${format(
+    parseISO(data.heatmap.start),
     "dd/MM",
-  )}`;
+  )} a ${format(parseISO(data.heatmap.end), "dd/MM")})`;
 
   return (
     <Card
