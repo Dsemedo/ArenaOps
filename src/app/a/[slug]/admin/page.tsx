@@ -54,6 +54,7 @@ export default async function AdminPage({
 
   const fieldIds = venue.fields.map((f) => f.id);
   const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
+  const isOwner = access.role === "owner";
 
   const arenaNow = nowInArenaTimeZone();
 
@@ -87,29 +88,33 @@ export default async function AdminPage({
             orderBy: [{ startMinute: "asc" }, { name: "asc" }],
           })
         : Promise.resolve([]),
-      prisma.booking.findMany({
-        where: {
-          fieldId: { in: fieldIds },
-          source: "public",
-          status: "confirmed",
-          ownerConfirmedAt: null,
-          date: { gte: arenaNow.date },
-        },
-        orderBy: [{ date: "asc" }, { startMinute: "asc" }],
-        take: 30,
-        select: {
-          id: true,
-          fieldId: true,
-          date: true,
-          startMinute: true,
-          endMinute: true,
-          responsibleName: true,
-          paymentMethod: true,
-          priceCents: true,
-          ballRentalCents: true,
-          sandSport: true,
-        },
-      }),
+      // A fila de confirmação é só do dono; o gerente nem recebe os dados.
+      isOwner
+        ? prisma.booking.findMany({
+            where: {
+              fieldId: { in: fieldIds },
+              source: "public",
+              status: "confirmed",
+              ownerConfirmedAt: null,
+              date: { gte: arenaNow.date },
+            },
+            orderBy: [{ date: "asc" }, { startMinute: "asc" }],
+            take: 30,
+            select: {
+              id: true,
+              fieldId: true,
+              date: true,
+              startMinute: true,
+              endMinute: true,
+              responsibleName: true,
+              customerPhone: true,
+              paymentMethod: true,
+              priceCents: true,
+              ballRentalCents: true,
+              sandSport: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
   const venueDTO = {
@@ -185,6 +190,7 @@ export default async function AdminPage({
       endMinute: b.endMinute,
       fieldName: fieldNameById.get(b.fieldId) || "Campo",
       responsibleName: b.responsibleName,
+      customerPhone: b.customerPhone,
       paymentMethod: b.paymentMethod,
       priceCents: b.priceCents,
       ballRentalCents: b.ballRentalCents,

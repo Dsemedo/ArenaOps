@@ -117,6 +117,7 @@ export type PendingPublicDTO = {
   endMinute: number;
   fieldName: string;
   responsibleName: string;
+  customerPhone: string;
   paymentMethod: string;
   priceCents: number | null;
   ballRentalCents: number | null;
@@ -139,7 +140,7 @@ export function PendingPublicBookings({
 }) {
   const [open, setOpen] = useState(false);
 
-  if (items.length === 0) return null;
+  if (!canConfirm || items.length === 0) return null;
 
   if (items.length === 1) {
     return (
@@ -229,48 +230,58 @@ function PendingPublicList({
   return (
     <div className="space-y-2">
       <ul className="space-y-2">
-        {items.map((b) => (
-          <li key={b.id} className="rounded-xl border border-amber-200/80 bg-white/90 p-2.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-ink">
-                  {formatCompactDateLabel(b.date)} · {minuteToTime(b.startMinute)} – {minuteToTime(b.endMinute)}
-                </p>
-                <p className="mt-0.5 truncate text-xs text-muted">
-                  {b.fieldName} · {b.responsibleName}
-                  {b.priceCents !== null ? ` · ${formatBRL(b.priceCents)}` : ""}
-                  {sandSportLabel(b.sandSport) ? ` · ${sandSportLabel(b.sandSport)}` : ""}
-                  {b.ballRentalCents !== null ? " · com bola" : ""}
-                </p>
+        {items.map((b) => {
+          const when = `${formatCompactDateLabel(b.date)} · ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
+          const waMessage =
+            b.paymentMethod === "pix"
+              ? `Olá ${b.responsibleName}! Recebemos sua reserva pelo link: ${when} · ${b.fieldName}. Pode enviar o comprovante do Pix?`
+              : `Olá ${b.responsibleName}! Sobre sua reserva pelo link: ${when} · ${b.fieldName}.`;
+          return (
+            <li key={b.id} className="rounded-xl border border-amber-200/80 bg-white/90 p-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 truncate text-sm font-bold text-ink">{b.responsibleName}</p>
+                {b.priceCents !== null && (
+                  <p className="shrink-0 text-sm font-bold tabular-nums text-ink">{formatBRL(b.priceCents)}</p>
+                )}
               </div>
-              <PaymentTag method={b.paymentMethod} />
-            </div>
-            {canConfirm && b.paymentMethod === "pix" && (
-              <p className="mt-1.5 text-xs text-amber-900">Confira o Pix no app do banco antes de confirmar.</p>
-            )}
-            <div className="mt-2 flex gap-2">
-              {b.date !== currentDate && (
-                <button
-                  type="button"
-                  onClick={() => onOpenDay(b.date)}
-                  className="flex-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-sand"
-                >
-                  Ver no dia
-                </button>
+              <p className="mt-0.5 truncate text-xs text-muted">
+                {when} · {b.fieldName} · {paymentMethodLabel(b.paymentMethod)}
+                {sandSportLabel(b.sandSport) ? ` · ${sandSportLabel(b.sandSport)}` : ""}
+                {b.ballRentalCents !== null ? " · com bola" : ""}
+              </p>
+              {b.paymentMethod === "pix" && (
+                <p className="mt-1.5 text-xs text-amber-900">Confira o Pix no app do banco antes de confirmar.</p>
               )}
-              {canConfirm && (
-                <button
-                  type="button"
-                  onClick={() => confirm(b.id)}
-                  disabled={pending}
-                  className="flex-1 rounded-lg bg-turf px-3 py-1.5 text-xs font-bold text-on-turf transition hover:brightness-110 disabled:opacity-60"
-                >
-                  {confirmingId === b.id ? "Confirmando…" : "Confirmar"}
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
+              <div className="mt-2 flex gap-2">
+                <WhatsAppLink
+                  phone={b.customerPhone}
+                  label={b.responsibleName}
+                  message={waMessage}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-turf/20 bg-lime-soft/50 px-3 py-1.5 text-xs font-semibold text-turf transition hover:bg-lime-soft"
+                />
+                {b.date !== currentDate && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDay(b.date)}
+                    className="flex-1 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-sand"
+                  >
+                    Ver no dia
+                  </button>
+                )}
+                {canConfirm && (
+                  <button
+                    type="button"
+                    onClick={() => confirm(b.id)}
+                    disabled={pending}
+                    className="flex-1 rounded-lg bg-turf px-3 py-1.5 text-xs font-bold text-on-turf transition hover:brightness-110 disabled:opacity-60"
+                  >
+                    {confirmingId === b.id ? "Confirmando…" : "Confirmar"}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
     </div>
@@ -306,6 +317,18 @@ function PaymentTag({ method }: { method: string }) {
     return <Badge tone="muted">A combinar</Badge>;
   }
   return <Badge tone="default">{paymentMethodLabel(method)}</Badge>;
+}
+
+/** "R$ 160,00 · Pix · Futevôlei · com bola" */
+function bookingPaymentLine(b: BookingDTO) {
+  return [
+    b.priceCents !== null ? formatBRL(b.priceCents) : null,
+    paymentMethodLabel(b.paymentMethod),
+    sandSportLabel(b.sandSport),
+    b.ballRentalCents !== null ? "com bola" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function BookingTitle({ b }: { b: BookingDTO }) {
@@ -746,11 +769,11 @@ function Timeline({
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.recurrence === "class" && <TurmaTag />}
-                  {b.source === "public" && <PublicLinkTag />}
-                  {sandSportLabel(b.sandSport) && <Badge tone="lime">{sandSportLabel(b.sandSport)}</Badge>}
-                  {b.ballRentalCents !== null && <BallRentalTag />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                   {b.notRealized && <NotRealizedTag />}
+                </span>
+                <span className="mt-0.5 block truncate text-xs tabular-nums text-ink">
+                  {bookingPaymentLine(b)}
                 </span>
                 {(b.customerPhone || b.notes?.trim()) && (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -1405,14 +1428,14 @@ export function Sheet({
   if (!mounted) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
       <button
         type="button"
         className="absolute inset-0 bg-ink/40 animate-fade-in"
         aria-label="Fechar"
         onClick={onClose}
       />
-      <div className="relative z-10 max-h-[min(32rem,85dvh)] w-full max-w-sm overflow-y-auto rounded-2xl border border-line bg-sand p-4 shadow-xl animate-fade-up">
+      <div className="relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-line bg-sand p-4 shadow-xl animate-sheet-up sm:rounded-2xl sm:animate-fade-up">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h3 className="font-display text-base font-bold text-ink">{title}</h3>
           <button

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
@@ -11,6 +11,7 @@ import {
   AdminMensalistasPanel,
   AdminSchedule,
   PendingPublicBookings,
+  Sheet,
   type BookingDTO,
   type FieldDTO,
   type PendingPublicDTO,
@@ -66,36 +67,34 @@ function syncTabInUrl(tab: TabId, date: string) {
   );
 }
 
+function CountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <>
+      <span
+        aria-hidden
+        className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 align-middle text-[0.6rem] font-bold leading-none text-amber-950"
+      >
+        {count}
+      </span>
+      <span className="sr-only">
+        {count === 1 ? " · 1 reserva para confirmar" : ` · ${count} reservas para confirmar`}
+      </span>
+    </>
+  );
+}
+
 function NavButton({
   label,
-  shortLabel,
   active,
   onClick,
-  variant,
+  count = 0,
 }: {
   label: string;
-  shortLabel?: string;
   active: boolean;
   onClick: () => void;
-  variant: "pill" | "sidebar";
+  count?: number;
 }) {
-  if (variant === "pill") {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`min-w-0 truncate rounded-full px-0.5 py-2 text-[0.7rem] font-semibold transition sm:px-4 sm:text-sm ${
-          active
-            ? "bg-turf text-on-turf"
-            : "border border-line bg-white/80 text-muted hover:bg-lime-soft/50"
-        }`}
-      >
-        <span className="sm:hidden">{shortLabel || label}</span>
-        <span className="hidden sm:inline">{label}</span>
-      </button>
-    );
-  }
-
   return (
     <button
       type="button"
@@ -106,7 +105,10 @@ function NavButton({
           : "text-ink hover:bg-lime-soft/50"
       }`}
     >
-      <span className="block text-sm font-semibold">{label}</span>
+      <span className="flex items-center justify-between text-sm font-semibold">
+        {label}
+        <CountBadge count={count} />
+      </span>
     </button>
   );
 }
@@ -199,6 +201,9 @@ export function AdminDayBoard({
   }, [activeTab, router]);
 
   const visibleTabs = TABS.filter((t) => tabAllowed(t.id));
+  // Tela interna de Ajustes tem Voltar e Salvar no rodapé; a barra de seções sai da frente.
+  const searchParams = useSearchParams();
+  const showBottomNav = !(activeTab === "config" && searchParams.get("secao"));
 
   function openDay(d: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
@@ -291,7 +296,7 @@ export function AdminDayBoard({
               label={t.label}
               active={activeTab === t.id}
               onClick={() => selectTab(t.id)}
-              variant="sidebar"
+              count={t.id === "dia" ? pendingPublic.length : 0}
             />
           ))}
         </nav>
@@ -327,7 +332,11 @@ export function AdminDayBoard({
 
       {/* Main column */}
       <div className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-3xl px-4 pb-20 pt-4 sm:px-6 sm:pt-6 lg:max-w-4xl lg:pb-10 lg:pt-8">
+        <div
+          className={`mx-auto w-full max-w-3xl px-4 pt-4 sm:px-6 sm:pt-6 lg:max-w-4xl lg:pb-10 lg:pt-8 ${
+            showBottomNav ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-20"
+          }`}
+        >
           {/* Mobile header */}
           <header className="mb-3 animate-fade-up lg:hidden">
             <div className="flex items-center justify-between gap-2">
@@ -361,27 +370,211 @@ export function AdminDayBoard({
             ) : null}
           </header>
 
-          {/* Mobile pills */}
-          <nav
-            className="mb-3 grid gap-1 sm:gap-2 lg:hidden"
-            style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))` }}
-            aria-label="Seções do painel"
-          >
-            {visibleTabs.map((t) => (
-              <NavButton
-                key={t.id}
-                label={t.label}
-                shortLabel={t.shortLabel}
-                active={activeTab === t.id}
-                onClick={() => selectTab(t.id)}
-                variant="pill"
-              />
-            ))}
-          </nav>
-
           {content}
         </div>
       </div>
+
+      {showBottomNav && (
+        <BottomNav
+          tabs={visibleTabs}
+          activeTab={activeTab}
+          pendingCount={pendingPublic.length}
+          onSelect={selectTab}
+        />
+      )}
     </div>
   );
+}
+
+/* ───────── Navegação do celular ───────── */
+
+const MAX_BOTTOM_ITEMS = 5;
+
+/** Até 5 seções, todas no rodapé; acima disso, 4 fixas + "Mais" (Ajustes vai primeiro para lá). */
+function BottomNav({
+  tabs,
+  activeTab,
+  pendingCount,
+  onSelect,
+}: {
+  tabs: typeof TABS;
+  activeTab: TabId;
+  pendingCount: number;
+  onSelect: (id: TabId) => void;
+}) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const ordered = [...tabs.filter((t) => t.id !== "config"), ...tabs.filter((t) => t.id === "config")];
+  const overflow = ordered.length > MAX_BOTTOM_ITEMS;
+  const primary = overflow ? ordered.slice(0, MAX_BOTTOM_ITEMS - 1) : ordered;
+  const more = overflow ? ordered.slice(MAX_BOTTOM_ITEMS - 1) : [];
+  const moreActive = more.some((t) => t.id === activeTab);
+  const columns = primary.length + (overflow ? 1 : 0);
+
+  return (
+    <>
+      <nav
+        aria-label="Seções do painel"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      >
+        <div
+          className="mx-auto grid max-w-3xl px-1"
+          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+        >
+          {primary.map((t) => (
+            <BottomNavItem
+              key={t.id}
+              label={t.shortLabel}
+              icon={t.id}
+              active={activeTab === t.id}
+              count={t.id === "dia" ? pendingCount : 0}
+              onClick={() => onSelect(t.id)}
+            />
+          ))}
+          {overflow && (
+            <BottomNavItem
+              label="Mais"
+              icon="mais"
+              active={moreActive}
+              onClick={() => setMoreOpen(true)}
+            />
+          )}
+        </div>
+      </nav>
+
+      {moreOpen && (
+        <Sheet title="Mais seções" onClose={() => setMoreOpen(false)}>
+          <div className="space-y-1">
+            {more.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSelect(t.id);
+                }}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                  activeTab === t.id ? "bg-turf text-on-turf" : "bg-white text-ink hover:bg-lime-soft/50"
+                }`}
+              >
+                <NavIcon id={t.id} className="h-5 w-5" />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function BottomNavItem({
+  label,
+  icon,
+  active,
+  count = 0,
+  onClick,
+}: {
+  label: string;
+  icon: TabId | "mais";
+  active: boolean;
+  count?: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-w-0 flex-col items-center gap-0.5 pb-1.5 pt-2 transition ${
+        active ? "text-turf-deep" : "text-muted hover:text-ink"
+      }`}
+    >
+      <span
+        className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${
+          active ? "bg-lime" : ""
+        }`}
+      >
+        <NavIcon id={icon} className="h-5 w-5" />
+        {count > 0 && (
+          <span
+            aria-hidden
+            className="absolute -top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[0.6rem] font-bold leading-none text-amber-950"
+          >
+            {count}
+          </span>
+        )}
+      </span>
+      <span className={`max-w-full truncate text-[0.68rem] ${active ? "font-bold" : "font-semibold"}`}>
+        {label}
+      </span>
+      {count > 0 && (
+        <span className="sr-only">
+          {count === 1 ? "1 reserva para confirmar" : `${count} reservas para confirmar`}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function NavIcon({ id, className }: { id: TabId | "mais"; className?: string }) {
+  const common = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    className,
+  };
+  switch (id) {
+    case "dia":
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="16" rx="2" />
+          <path d="M3 10h18M8 3v4M16 3v4" />
+        </svg>
+      );
+    case "desempenho":
+      return (
+        <svg {...common}>
+          <path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" />
+        </svg>
+      );
+    case "mensalistas":
+      return (
+        <svg {...common}>
+          <path d="M17 2l4 4-4 4" />
+          <path d="M3 11V9a3 3 0 0 1 3-3h15" />
+          <path d="M7 22l-4-4 4-4" />
+          <path d="M21 13v2a3 3 0 0 1-3 3H3" />
+        </svg>
+      );
+    case "turmas":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+          <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+          <path d="M18 14.3a6.5 6.5 0 0 1 3.5 5.7" />
+        </svg>
+      );
+    case "config":
+      return (
+        <svg {...common}>
+          <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" />
+          <circle cx="15" cy="6" r="2" />
+          <circle cx="9" cy="12" r="2" />
+          <circle cx="17" cy="18" r="2" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+        </svg>
+      );
+  }
 }
