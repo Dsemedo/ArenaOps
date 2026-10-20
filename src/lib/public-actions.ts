@@ -101,7 +101,10 @@ export async function createPublicBookingAction(
     return { ok: false, error: "Data fora do período de reservas" };
   }
 
-  if (!isValidPublicRange(venue.openHour, venue.closeHour, data.startMinute, data.durationMinutes)) {
+  const category = fieldCategoryOf(field.category);
+  if (
+    !isValidPublicRange(venue.openHour, venue.closeHour, data.startMinute, data.durationMinutes, category)
+  ) {
     return { ok: false, error: "Horário inválido" };
   }
   const slot = {
@@ -114,7 +117,6 @@ export async function createPublicBookingAction(
       error: `Reservas pelo link precisam de pelo menos ${formatNotice(normalizeMinNotice(venue.publicMinNoticeMinutes))} de antecedência. Escolha outro horário.`,
     };
   }
-  const category = fieldCategoryOf(field.category);
   const extras = resolveCourtExtras(
     venue,
     category,

@@ -2,11 +2,14 @@ import { prisma } from "./db";
 import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
+import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
 
 export const PUBLIC_BOOKING_DAYS_AHEAD = 14;
 export const PUBLIC_DURATION_OPTIONS = [60, 90, 120] as const;
 export const PUBLIC_MIN_DURATION_MINUTES = PUBLIC_DURATION_OPTIONS[0];
 export const PUBLIC_MAX_DURATION_MINUTES = PUBLIC_DURATION_OPTIONS[PUBLIC_DURATION_OPTIONS.length - 1];
+/** Espaço de evento: horas cheias, de 1h até o fechamento. */
+export const PUBLIC_EVENT_STEP_MINUTES = 60;
 export const PUBLIC_START_STEP_MINUTES = 30;
 export const PUBLIC_MIN_NOTICE_OPTIONS = [30, 60, 120, 180, 300, 720, 1440, 2880] as const;
 export const DEFAULT_PUBLIC_MIN_NOTICE_MINUTES = 30;
@@ -26,7 +29,10 @@ export type PublicFieldSlots = {
   starts: PublicStart[];
 };
 
-export function isPublicDuration(value: number): boolean {
+export function isPublicDuration(value: number, category: FieldCategory): boolean {
+  if (hasFlexibleDuration(category)) {
+    return value >= PUBLIC_EVENT_STEP_MINUTES && value % PUBLIC_EVENT_STEP_MINUTES === 0;
+  }
   return (PUBLIC_DURATION_OPTIONS as readonly number[]).includes(value);
 }
 
@@ -64,8 +70,9 @@ export function isValidPublicRange(
   closeHour: number,
   startMinute: number,
   durationMinutes: number,
+  category: FieldCategory,
 ): boolean {
-  if (!isPublicDuration(durationMinutes)) return false;
+  if (!isPublicDuration(durationMinutes, category)) return false;
   if (startMinute < openHour * 60) return false;
   if ((startMinute - openHour * 60) % PUBLIC_START_STEP_MINUTES !== 0) return false;
   return startMinute + durationMinutes <= closeHour * 60;
@@ -74,9 +81,10 @@ export function isValidPublicRange(
 function freeMinutesFrom(
   startMinute: number,
   closeMinute: number,
+  maxDurationMinutes: number,
   taken: { startMinute: number; endMinute: number }[],
 ): number {
-  let limit = Math.min(closeMinute, startMinute + PUBLIC_MAX_DURATION_MINUTES);
+  let limit = Math.min(closeMinute, startMinute + maxDurationMinutes);
   for (const b of taken) {
     if (b.startMinute <= startMinute && b.endMinute > startMinute) return 0;
     if (b.startMinute > startMinute && b.startMinute < limit) limit = b.startMinute;
@@ -104,7 +112,13 @@ type VenueForAvailability = {
   openHour: number;
   closeHour: number;
   publicMinNoticeMinutes: number;
-  fields: { id: string; name: string; active: boolean; hourlyPriceCents: number | null }[];
+  fields: {
+    id: string;
+    name: string;
+    active: boolean;
+    hourlyPriceCents: number | null;
+    category: string;
+  }[];
 };
 
 /**
@@ -138,13 +152,16 @@ export async function getPublicAvailability(
 
   return activeFields.map((field) => {
     const taken = bookings.filter((b) => b.fieldId === field.id);
+    const maxDuration = hasFlexibleDuration(fieldCategoryOf(field.category))
+      ? closeMinute
+      : PUBLIC_MAX_DURATION_MINUTES;
     return {
       fieldId: field.id,
       fieldName: field.name,
       hourlyPriceCents: field.hourlyPriceCents,
       starts: grid.map((startMinute) => ({
         startMinute,
-        freeMinutes: freeMinutesFrom(startMinute, closeMinute, taken),
+        freeMinutes: freeMinutesFrom(startMinute, closeMinute, maxDuration, taken),
       })),
     };
   });

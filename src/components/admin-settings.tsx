@@ -222,7 +222,7 @@ export function AdminConfigPanel({
         steps={[
           {
             id: "precos",
-            label: "Valor por hora dos campos",
+            label: "Valor por hora dos espaços",
             done: activeFields.length > 0 && unpriced === 0,
             onClick: () => open("precos"),
           },
@@ -252,13 +252,13 @@ export function AdminConfigPanel({
       />
 
       <SettingsGroup title="Sua arena">
-        <SettingsRow title="Campos e quadras" summary={fieldsSummary(fields)} onClick={() => open("campos")} />
+        <SettingsRow title="Espaços para reserva" summary={fieldsSummary(fields)} onClick={() => open("campos")} />
         <SettingsRow
           title="Preços"
           summary={pricesSummary(fields, venue, linkAvailable)}
           warning={
             unpriced > 0
-              ? `${plural(unpriced, "campo sem valor", "campos sem valor")}: o cliente vê “a combinar”${
+              ? `${plural(unpriced, "espaço sem valor", "espaços sem valor")}: o cliente vê “a combinar”${
                   hasPix ? " e o Pix vai sem valor" : ""
                 }`
               : undefined
@@ -549,11 +549,13 @@ function SetupChecklist({ slug, steps }: { slug: string; steps: ChecklistStep[] 
 function fieldsSummary(fields: FieldDTO[]) {
   if (fields.length === 0) return "Nenhum cadastrado";
   const futebol = fields.filter((f) => f.category === "futebol").length;
-  const areia = fields.length - futebol;
+  const areia = fields.filter((f) => f.category === "areia").length;
+  const evento = fields.filter((f) => f.category === "evento").length;
   const inactive = fields.filter((f) => !f.active).length;
   const parts = [
     futebol > 0 && plural(futebol, "campo de futebol", "campos de futebol"),
     areia > 0 && plural(areia, "quadra de areia", "quadras de areia"),
+    evento > 0 && plural(evento, "espaço de evento", "espaços de evento"),
     inactive > 0 && plural(inactive, "desativado", "desativados"),
   ];
   return parts.filter(Boolean).join(" · ");
@@ -720,7 +722,7 @@ function FieldsScreen({ onBack, onDirty, slug, fields }: ScreenProps & { fields:
 
   return (
     <>
-      <ScreenHeader title="Campos e quadras" onBack={onBack} />
+      <ScreenHeader title="Espaços para reserva" onBack={onBack} />
       <div className="space-y-4">
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
           {sorted.map((f) => (
@@ -757,9 +759,9 @@ function FieldsScreen({ onBack, onDirty, slug, fields }: ScreenProps & { fields:
           className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-white/70 p-4"
         >
           <Input
-            label="Novo campo ou quadra"
+            label="Novo espaço"
             name="name"
-            placeholder="Ex: Campo 4"
+            placeholder="Ex: Campo 4, Churrasqueira"
             className="min-w-[12rem] flex-1"
             required
           />
@@ -923,7 +925,7 @@ function FieldEditSheet({
   }
 
   function remove() {
-    if (!window.confirm(`Excluir permanentemente o campo "${field.name}"? Esta ação não pode ser desfeita.`)) {
+    if (!window.confirm(`Excluir permanentemente o espaço "${field.name}"? Esta ação não pode ser desfeita.`)) {
       return;
     }
     setError(null);
@@ -942,7 +944,7 @@ function FieldEditSheet({
     <Sheet title={field.name} onClose={close}>
       <form onSubmit={onSave} onChange={markDirty} className="space-y-4">
         <div className="space-y-2">
-          <p className="text-sm font-semibold text-ink">Foto do campo</p>
+          <p className="text-sm font-semibold text-ink">Foto do espaço</p>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex aspect-[16/9] w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-white">
               {shownPhoto ? (
@@ -1000,7 +1002,7 @@ function FieldEditSheet({
             defaultValue={field.description ?? ""}
             maxLength={FIELD_DESCRIPTION_MAX}
             rows={3}
-            placeholder="Ex: Society 7x7, grama sintética, coberto e iluminado. 40 x 20 m."
+            placeholder="Ex: Society 7x7, coberto e iluminado. Ou: churrasqueira com mesas para 30 pessoas."
           />
           {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
           <Button type="submit" className="w-full" disabled={pending || preparing}>
@@ -1011,11 +1013,11 @@ function FieldEditSheet({
 
       <div className="mt-4 space-y-2 border-t border-line pt-4">
         <p className="text-xs text-muted">
-          {field.active ? "Campo inativo não aparece para marcar horários." : "Este campo está inativo."}
+          {field.active ? "Espaço inativo não aparece para marcar horários." : "Este espaço está inativo."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" disabled={pending} onClick={toggleActive}>
-            {field.active ? "Desativar campo" : "Reativar campo"}
+            {field.active ? "Desativar espaço" : "Reativar espaço"}
           </Button>
           {!field.active && (
             <Button type="button" variant="danger" disabled={pending || !canDelete} onClick={remove}>
@@ -1038,7 +1040,7 @@ function PricesScreen({ onBack, dirty, onDirty, slug, venue, fields }: ScreenPro
     <>
       <ScreenHeader
         title="Preços"
-        description="Valor por hora de cada campo. Deixe vazio para mostrar “a combinar”."
+        description="Valor por hora de cada espaço. Deixe vazio para mostrar “a combinar”."
         onBack={onBack}
       />
       <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updatePricesAction(slug, fd)}>

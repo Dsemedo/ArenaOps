@@ -17,7 +17,12 @@ import {
   type PublicBookingStatus,
 } from "@/lib/public-actions";
 import type { PublicFieldSlots } from "@/lib/public-booking";
-import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL, type FieldCategory } from "@/lib/field-category";
+import {
+  FIELD_CATEGORIES,
+  FIELD_CATEGORY_LABEL,
+  hasFlexibleDuration,
+  type FieldCategory,
+} from "@/lib/field-category";
 import {
   SAND_SPORTS,
   SAND_SPORT_LABEL,
@@ -49,6 +54,7 @@ type SelectedSlot = {
 };
 
 function rentalText(field: { category: FieldCategory; balls: BallOffers }): string | null {
+  if (field.category === "evento") return null;
   if (field.category !== "areia") {
     return field.balls.futebol ? `Aluguel de bola: ${formatBRL(field.balls.futebol.cents)}` : null;
   }
@@ -366,6 +372,13 @@ export type PublicFieldView = PublicFieldSlots & {
 const CATEGORY_COUNT_LABEL: Record<FieldCategory, [string, string]> = {
   futebol: ["campo", "campos"],
   areia: ["quadra", "quadras"],
+  evento: ["espaço", "espaços"],
+};
+
+const IN_PLACE_LABEL: Record<FieldCategory, string> = {
+  futebol: "neste campo",
+  areia: "nesta quadra",
+  evento: "neste espaço",
 };
 
 function CategoryPicker({
@@ -499,6 +512,7 @@ export function PublicBookingBoard({
   const [navigating, startNavigation] = useTransition();
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [duration, setDuration] = useState(durationOptions[0]);
+  const [eventHours, setEventHours] = useState(1);
   const [saved, setSaved] = useState<SavedBooking[]>([]);
   const [pixFor, setPixFor] = useState<SavedBooking | null>(null);
 
@@ -545,11 +559,18 @@ export function PublicBookingBoard({
   const [category, setCategory] = useState<FieldCategory | null>(null);
   const showSlots = !needsCategory || category !== null;
   const visibleFields = needsCategory ? fields.filter((f) => f.category === category) : fields;
+  const isEvent = hasFlexibleDuration((needsCategory ? category : categories[0]) ?? "futebol");
+  const maxEventHours = Math.max(
+    1,
+    Math.floor(Math.max(0, ...visibleFields.flatMap((f) => f.starts.map((s) => s.freeMinutes))) / 60),
+  );
+  const hours = Math.min(eventHours, maxEventHours);
+  const activeDuration = isEvent ? hours * 60 : duration;
 
   const fieldsForDuration = visibleFields.map((field) => ({
     ...field,
-    priceCents: priceForDuration(field.hourlyPriceCents, duration),
-    freeStarts: field.starts.filter((s) => s.freeMinutes >= duration),
+    priceCents: priceForDuration(field.hourlyPriceCents, activeDuration),
+    freeStarts: field.starts.filter((s) => s.freeMinutes >= activeDuration),
   }));
   const totalFree = fieldsForDuration.reduce((n, f) => n + f.freeStarts.length, 0);
 
@@ -625,35 +646,65 @@ export function PublicBookingBoard({
 
         <div className={showSlots ? "space-y-2 animate-fade-up" : "hidden"}>
           <p id="duration-label" className="text-sm font-semibold text-ink">
-            Quanto tempo de jogo?
+            {isEvent ? "Por quantas horas?" : "Quanto tempo de jogo?"}
           </p>
-          <div
-            role="radiogroup"
-            aria-labelledby="duration-label"
-            className="grid gap-1 rounded-2xl border border-line bg-white/80 p-1"
-            style={{ gridTemplateColumns: `repeat(${durationOptions.length}, minmax(0, 1fr))` }}
-          >
-            {durationOptions.map((option) => {
-              const active = option === duration;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setDuration(option)}
-                  className={[
-                    "rounded-xl px-3 py-2.5 text-sm font-bold tabular-nums transition",
-                    active
-                      ? "bg-turf text-on-turf shadow-sm"
-                      : "text-ink hover:bg-lime-soft/60",
-                  ].join(" ")}
-                >
-                  {formatDuration(option)}
-                </button>
-              );
-            })}
-          </div>
+          {isEvent ? (
+            <div
+              role="group"
+              aria-labelledby="duration-label"
+              className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-white/80 p-1"
+            >
+              <button
+                type="button"
+                aria-label="Uma hora a menos"
+                disabled={hours <= 1}
+                onClick={() => setEventHours(hours - 1)}
+                className="h-11 w-14 rounded-xl text-xl font-bold text-ink transition hover:bg-lime-soft/60 disabled:opacity-30"
+              >
+                −
+              </button>
+              <span aria-live="polite" className="font-display text-lg font-bold tabular-nums text-ink">
+                {formatDuration(activeDuration)}
+              </span>
+              <button
+                type="button"
+                aria-label="Uma hora a mais"
+                disabled={hours >= maxEventHours}
+                onClick={() => setEventHours(hours + 1)}
+                className="h-11 w-14 rounded-xl text-xl font-bold text-ink transition hover:bg-lime-soft/60 disabled:opacity-30"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <div
+              role="radiogroup"
+              aria-labelledby="duration-label"
+              className="grid gap-1 rounded-2xl border border-line bg-white/80 p-1"
+              style={{ gridTemplateColumns: `repeat(${durationOptions.length}, minmax(0, 1fr))` }}
+            >
+              {durationOptions.map((option) => {
+                const active = option === duration;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setDuration(option)}
+                    className={[
+                      "rounded-xl px-3 py-2.5 text-sm font-bold tabular-nums transition",
+                      active
+                        ? "bg-turf text-on-turf shadow-sm"
+                        : "text-ink hover:bg-lime-soft/60",
+                    ].join(" ")}
+                  >
+                    {formatDuration(option)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <section
@@ -665,10 +716,10 @@ export function PublicBookingBoard({
           {totalFree === 0 ? (
             <div className="rounded-2xl border border-line bg-white/70 px-4 py-6 text-center">
               <p className="text-sm font-semibold text-ink">
-                Nenhum horário livre de {formatDuration(duration)} neste dia
+                Nenhum horário livre de {formatDuration(activeDuration)} neste dia
               </p>
               <p className="mt-1 text-sm text-muted">
-                {duration > durationOptions[0]
+                {activeDuration > 60
                   ? "Tente um tempo menor ou toque na data acima para escolher outro dia."
                   : "Toque na data acima para escolher outro dia."}
               </p>
@@ -682,7 +733,7 @@ export function PublicBookingBoard({
                     <h3 className="font-display text-base font-bold text-ink">{field.fieldName}</h3>
                     <p className="text-xs font-semibold tabular-nums text-turf">
                       {field.priceCents !== null
-                        ? `${formatBRL(field.priceCents)} por ${formatDuration(duration)}`
+                        ? `${formatBRL(field.priceCents)} por ${formatDuration(activeDuration)}`
                         : "Valor a combinar com a arena"}
                     </p>
                   </div>
@@ -698,13 +749,12 @@ export function PublicBookingBoard({
                 {rentalText(field) && <p className="-mt-1 mb-3 text-xs text-muted">{rentalText(field)}</p>}
                 {field.freeStarts.length === 0 ? (
                   <p className="rounded-xl bg-sand px-3 py-2.5 text-sm text-muted">
-                    Sem horário livre de {formatDuration(duration)}{" "}
-                    {field.category === "areia" ? "nesta quadra" : "neste campo"}.
+                    Sem horário livre de {formatDuration(activeDuration)} {IN_PLACE_LABEL[field.category]}.
                   </p>
                 ) : (
                   <ul className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                     {field.freeStarts.map((start) => {
-                      const endMinute = start.startMinute + duration;
+                      const endMinute = start.startMinute + activeDuration;
                       return (
                         <li key={start.startMinute}>
                           <button
@@ -791,7 +841,9 @@ function BookingSheet({
         : sport === "futevolei"
           ? slot.balls.futevolei
           : null
-      : slot.balls.futebol;
+      : slot.category === "futebol"
+        ? slot.balls.futebol
+        : null;
   const ballCents = wantsBall && ball ? ball.cents : 0;
   const totalCents = slot.priceCents === null ? null : slot.priceCents + ballCents;
 

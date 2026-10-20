@@ -181,10 +181,12 @@ export const publicBookingSchema = z.object({
   fieldId: z.string().min(1).max(64),
   date: z.string().refine(isISODate, "Data inválida"),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
+  // A duração aceita depende do tipo do espaço; quem confere é `isValidPublicRange`.
   durationMinutes: z.coerce
     .number()
     .int()
-    .refine((v) => v === 60 || v === 90 || v === 120, "Duração inválida — escolha 1h, 1h30 ou 2h"),
+    .min(60, "Duração inválida")
+    .max(24 * 60, "Duração inválida"),
   responsibleName: z.string().trim().min(2, "Informe seu nome").max(80, "Nome muito longo"),
   customerPhone: z
     .string()

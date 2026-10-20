@@ -48,6 +48,7 @@ import type { BlockedClass } from "@/lib/classes";
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
   areia: { group: "Areia", all: "Toda a areia" },
+  evento: { group: "Eventos", all: "Todos os eventos" },
 };
 
 export type FieldDTO = {

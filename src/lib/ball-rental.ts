@@ -62,6 +62,7 @@ export function sandSportLabel(value: string | null | undefined): string | null 
 /** Qual bola essa combinação de campo e modalidade pode alugar. Beach tênis não aluga. */
 export function ballKindFor(category: FieldCategory, sport: SandSport | null): BallKind | null {
   if (category === "futebol") return "futebol";
+  if (category !== "areia") return null;
   if (sport === "volei" || sport === "futevolei") return sport;
   return null;
 }
@@ -86,7 +87,7 @@ export function ballOfferFor(
 
 /**
  * Modalidade e bola a partir do formulário. O valor da bola vem da arena, nunca do cliente.
- * Campo de futebol ignora modalidade. Quadra de areia exige uma.
+ * Campo de futebol ignora modalidade. Quadra de areia exige uma. Espaço de evento não tem nenhum dos dois.
  */
 export function resolveCourtExtras(
   venue: VenueBallSettings,
@@ -96,6 +97,7 @@ export function resolveCourtExtras(
 ):
   | { ok: true; sandSport: SandSport | null; ballRentalCents: number | null }
   | { ok: false; error: string } {
+  if (category === "evento") return { ok: true, sandSport: null, ballRentalCents: null };
   if (category === "futebol") {
     const ball = ballOfferFor(venue, "futebol", null);
     if (wantsBall && !ball) {

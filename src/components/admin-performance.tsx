@@ -28,6 +28,7 @@ const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
   areia: { group: "Areia", all: "Toda a areia" },
+  evento: { group: "Eventos", all: "Todos os eventos" },
 };
 
 function capitalize(text: string) {

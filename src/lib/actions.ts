@@ -1019,6 +1019,7 @@ export async function addFieldAction(slug: string, formData: FormData) {
       name: parsed.data.name,
       sortOrder: maxOrder + 1,
       active: true,
+      category,
     },
   });
 
