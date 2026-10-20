@@ -538,7 +538,7 @@ export function AdminSchedule({
       {activeFields.length > 1 && (
         <div className="relative w-fit max-w-full">
           <select
-            aria-label="Filtrar por campo"
+            aria-label="Filtrar por espaço"
             value={fieldFilter}
             onChange={(e) => setFieldFilter(e.target.value)}
             className={`max-w-56 appearance-none truncate rounded-full border py-1.5 pl-3 text-sm font-semibold transition ${
@@ -547,7 +547,7 @@ export function AdminSchedule({
                 : "border-line bg-white pr-7 text-ink hover:bg-lime-soft/60"
             }`}
           >
-            <option value="all">Todos os campos</option>
+            <option value="all">Todos os espaços</option>
             {fieldCategories.length > 1
               ? fieldCategories.map((c) => (
                   <optgroup key={c} label={CATEGORY_SCOPE[c].group}>
@@ -570,8 +570,8 @@ export function AdminSchedule({
           {fieldFilter !== "all" ? (
             <button
               type="button"
-              aria-label="Ver todos os campos"
-              title="Ver todos os campos"
+              aria-label="Ver todos os espaços"
+              title="Ver todos os espaços"
               onClick={() => setFieldFilter("all")}
               className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-xs text-turf-deep transition hover:bg-turf/10"
             >
