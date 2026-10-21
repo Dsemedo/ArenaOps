@@ -18,6 +18,7 @@ import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
+import { venueShiftNotice } from "@/lib/notice-shifts";
 
 export default async function AdminPage({
   params,
@@ -125,7 +126,7 @@ export default async function AdminPage({
     address: venue.address,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
-    publicMinNoticeMinutes: venue.publicMinNoticeMinutes,
+    publicMinNotice: venueShiftNotice(venue),
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
@@ -233,6 +234,9 @@ export default async function AdminPage({
   }));
 
   const canConfigure = access.role === "owner";
+  // Gerente marca avulso, confirma reserva do link e marca "não pagou / não veio".
+  const canCreateBookings = access.role === "owner" || access.role === "manager";
+  const canConfirmBookings = canCreateBookings;
   const canManageBookings = access.role === "owner";
   const canEditMensalistas = access.role === "owner";
   const canEditClasses = access.role === "owner";
@@ -258,6 +262,8 @@ export default async function AdminPage({
       blockedClasses={blockedClasses}
       modules={modules}
       canConfigure={canConfigure}
+      canCreateBookings={canCreateBookings}
+      canConfirmBookings={canConfirmBookings}
       canManageBookings={canManageBookings}
       canEditMensalistas={canEditMensalistas}
       canEditClasses={canEditClasses}

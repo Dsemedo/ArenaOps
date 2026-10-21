@@ -8,7 +8,7 @@ import { PhoneInput } from "./phone-input";
 import { DatePickerPopover } from "./date-nav";
 import { PixPayment } from "./pix-payment";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { addDaysISO, formatDateLabel, formatNotice, minuteToTime } from "@/lib/time";
+import { addDaysISO, formatDateLabel, minuteToTime } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
 import {
   createPublicBookingAction,
@@ -31,6 +31,7 @@ import {
   type SandSport,
 } from "@/lib/ball-rental";
 import { formatBRL, priceForDuration } from "@/lib/money";
+import { shiftNoticeSummary, type ShiftNotice } from "@/lib/notice-shifts";
 import {
   loadSavedBookings,
   saveBooking,
@@ -490,7 +491,7 @@ export function PublicBookingBoard({
   venue,
   acceptsPix,
   durationOptions,
-  minNoticeMinutes,
+  minNotice,
   today,
   lastDate,
   selectedDate,
@@ -501,7 +502,7 @@ export function PublicBookingBoard({
   venue: { name: string; address: string | null; phone: string | null; logoUrl: string | null };
   acceptsPix: boolean;
   durationOptions: number[];
-  minNoticeMinutes: number;
+  minNotice: ShiftNotice;
   today: string;
   lastDate: string;
   selectedDate: string;
@@ -601,7 +602,7 @@ export function PublicBookingBoard({
           </div>
           {venue.address && <p className="text-sm text-muted">{venue.address}</p>}
           <p className="text-xs text-muted">
-            Reservas com pelo menos {formatNotice(minNoticeMinutes)} de antecedência.
+            Antecedência mínima para reservar: {shiftNoticeSummary(minNotice)}.
           </p>
           {contactHref && (
             <a

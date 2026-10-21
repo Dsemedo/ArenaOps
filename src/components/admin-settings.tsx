@@ -36,6 +36,13 @@ import { formatNotice } from "@/lib/time";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME, pickBrandColor } from "@/lib/brand-color";
 import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL } from "@/lib/field-category";
+import {
+  NOTICE_PREVIOUS_DAY,
+  NOTICE_SHIFTS,
+  PUBLIC_MIN_NOTICE_OPTIONS,
+  shiftNoticeSummary,
+  type NoticeShift,
+} from "@/lib/notice-shifts";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES } from "@/lib/field-photo";
 import { centsToInput, formatBRL } from "@/lib/money";
 import {
@@ -283,7 +290,7 @@ export function AdminConfigPanel({
           />
           <SettingsRow
             title="Regras"
-            summary={`${formatNotice(venue.publicMinNoticeMinutes)} de antecedência mínima`}
+            summary={`Antecedência mínima: ${shiftNoticeSummary(venue.publicMinNotice)}`}
             onClick={() => open("regras")}
           />
           <SettingsRow
@@ -1125,25 +1132,37 @@ function HoursScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
   );
 }
 
+const NOTICE_FIELD: Record<NoticeShift, string> = {
+  morning: "publicMinNoticeMorningMinutes",
+  afternoon: "publicMinNoticeAfternoonMinutes",
+  evening: "publicMinNoticeEveningMinutes",
+};
+
 function RulesScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
   return (
     <>
       <ScreenHeader title="Regras da reserva pelo link" onBack={onBack} />
       <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updatePublicRulesAction(slug, fd)}>
-        <Select
-          label="Antecedência mínima para reservar"
-          name="publicMinNoticeMinutes"
-          defaultValue={String(venue.publicMinNoticeMinutes)}
-        >
-          <option value="30">30 min</option>
-          <option value="60">1 hora</option>
-          <option value="120">2 horas</option>
-          <option value="180">3 horas</option>
-          <option value="300">5 horas</option>
-          <option value="720">12 horas</option>
-          <option value="1440">24 horas</option>
-          <option value="2880">48 horas</option>
-        </Select>
+        <div className="space-y-3">
+          <div>
+            <p className="text-sm font-semibold text-ink">Antecedência mínima para reservar</p>
+            <p className="text-xs text-muted">Vale o turno do horário de início da reserva.</p>
+          </div>
+          {NOTICE_SHIFTS.map((shift) => (
+            <Select
+              key={shift.id}
+              label={`${shift.label} (${shift.range})`}
+              name={NOTICE_FIELD[shift.id]}
+              defaultValue={String(venue.publicMinNotice[shift.id])}
+            >
+              {PUBLIC_MIN_NOTICE_OPTIONS.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes === NOTICE_PREVIOUS_DAY ? "Até o dia anterior" : formatNotice(minutes)}
+                </option>
+              ))}
+            </Select>
+          ))}
+        </div>
       </ScreenForm>
     </>
   );

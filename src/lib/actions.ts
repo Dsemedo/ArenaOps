@@ -106,7 +106,7 @@ function courtExtras(
 }
 
 export async function createBookingAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "owner");
+  const access = await assertVenue(slug, "manager");
 
   const parsed = bookingSchema.safeParse({
     fieldId: formData.get("fieldId"),
@@ -126,6 +126,10 @@ export async function createBookingAction(slug: string, formData: FormData) {
   }
 
   const data = parsed.data;
+  // Gerente marca avulso; mensalista é só do dono.
+  if (data.mensalista && access.role !== "owner") {
+    return { ok: false as const, error: "Só o dono pode criar mensalista" };
+  }
   if (data.endMinute <= data.startMinute) {
     return { ok: false as const, error: "Fim deve ser depois do início" };
   }
@@ -378,9 +382,9 @@ export async function cancelBookingAction(
   return { ok: true as const };
 }
 
-/** Dono confirma uma reserva feita pelo link; o cliente passa a ver "Confirmada". */
+/** Dono ou gerente confirma uma reserva feita pelo link; o cliente passa a ver "Confirmada". */
 export async function confirmPublicBookingAction(slug: string, bookingId: string) {
-  await assertVenue(slug, "owner");
+  await assertVenue(slug, "manager");
 
   if (typeof bookingId !== "string" || !bookingId) {
     return { ok: false as const, error: "Reserva não encontrada" };
@@ -405,13 +409,13 @@ export async function confirmPublicBookingAction(slug: string, bookingId: string
   return { ok: true as const };
 }
 
-/** Dono marca (ou desmarca) que o cliente não pagou ou não veio — tira o jogo do faturamento realizado. */
+/** Dono ou gerente marca (ou desmarca) que o cliente não pagou ou não veio — tira o jogo do faturamento realizado. */
 export async function setBookingNotRealizedAction(
   slug: string,
   bookingId: unknown,
   notRealized: unknown,
 ) {
-  await assertVenue(slug, "owner");
+  await assertVenue(slug, "manager");
 
   if (typeof bookingId !== "string" || !bookingId || typeof notRealized !== "boolean") {
     return { ok: false as const, error: "Pedido inválido" };
@@ -755,7 +759,9 @@ export async function updatePublicRulesAction(slug: string, formData: FormData) 
   if (unavailable) return unavailable;
 
   const parsed = venuePublicRulesSchema.safeParse({
-    publicMinNoticeMinutes: formData.get("publicMinNoticeMinutes"),
+    publicMinNoticeMorningMinutes: formData.get("publicMinNoticeMorningMinutes"),
+    publicMinNoticeAfternoonMinutes: formData.get("publicMinNoticeAfternoonMinutes"),
+    publicMinNoticeEveningMinutes: formData.get("publicMinNoticeEveningMinutes"),
   });
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
@@ -763,7 +769,7 @@ export async function updatePublicRulesAction(slug: string, formData: FormData) 
 
   await prisma.venue.update({
     where: { slug },
-    data: { publicMinNoticeMinutes: parsed.data.publicMinNoticeMinutes },
+    data: parsed.data,
   });
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);

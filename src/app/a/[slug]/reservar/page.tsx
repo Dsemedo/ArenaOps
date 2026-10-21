@@ -4,10 +4,10 @@ import { nowInArenaTimeZone, formatDateLabel } from "@/lib/time";
 import {
   getPublicAvailability,
   isPublicBookingDate,
-  normalizeMinNotice,
   PUBLIC_DURATION_OPTIONS,
   publicBookingLastDate,
 } from "@/lib/public-booking";
+import { venueShiftNotice } from "@/lib/notice-shifts";
 import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
@@ -120,7 +120,7 @@ export default async function PublicBookingPage({
         }}
         acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
         durationOptions={[...PUBLIC_DURATION_OPTIONS]}
-        minNoticeMinutes={normalizeMinNotice(venue.publicMinNoticeMinutes)}
+        minNotice={venueShiftNotice(venue)}
         today={now.date}
         lastDate={publicBookingLastDate(now.date)}
         selectedDate={date}

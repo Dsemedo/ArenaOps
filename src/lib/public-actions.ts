@@ -21,8 +21,14 @@ import {
   isPublicBookingDate,
   isSlotBookableNow,
   isValidPublicRange,
-  normalizeMinNotice,
 } from "./public-booking";
+import {
+  NOTICE_PREVIOUS_DAY,
+  NOTICE_SHIFTS,
+  noticeForStart,
+  shiftOfMinute,
+  venueShiftNotice,
+} from "./notice-shifts";
 
 export type PublicBookingResult =
   | {
@@ -111,10 +117,15 @@ export async function createPublicBookingAction(
     startMinute: data.startMinute,
     endMinute: data.startMinute + data.durationMinutes,
   };
-  if (!isSlotBookableNow(data.date, slot.startMinute, now, venue.publicMinNoticeMinutes)) {
+  const minNotice = noticeForStart(venueShiftNotice(venue), slot.startMinute);
+  if (!isSlotBookableNow(data.date, slot.startMinute, now, minNotice)) {
+    const shift = NOTICE_SHIFTS.find((s) => s.id === shiftOfMinute(slot.startMinute))!.label.toLowerCase();
     return {
       ok: false,
-      error: `Reservas pelo link precisam de pelo menos ${formatNotice(normalizeMinNotice(venue.publicMinNoticeMinutes))} de antecedência. Escolha outro horário.`,
+      error:
+        minNotice === NOTICE_PREVIOUS_DAY
+          ? `Reservas pelo link no turno da ${shift} precisam ser feitas até o dia anterior. Escolha outro horário.`
+          : `Reservas pelo link no turno da ${shift} precisam de pelo menos ${formatNotice(minNotice)} de antecedência. Escolha outro horário.`,
     };
   }
   const extras = resolveCourtExtras(

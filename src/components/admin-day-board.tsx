@@ -127,6 +127,8 @@ export function AdminDayBoard({
   blockedClasses = [],
   modules,
   canConfigure = false,
+  canCreateBookings = false,
+  canConfirmBookings = false,
   canManageBookings = false,
   canEditMensalistas = false,
   canEditClasses = false,
@@ -148,6 +150,8 @@ export function AdminDayBoard({
   blockedClasses?: BlockedClass[];
   modules: Record<VenueModuleId, boolean>;
   canConfigure?: boolean;
+  canCreateBookings?: boolean;
+  canConfirmBookings?: boolean;
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
   canEditClasses?: boolean;
@@ -219,7 +223,7 @@ export function AdminDayBoard({
           items={pendingPublic}
           slug={slug}
           currentDate={date}
-          canConfirm={canManageBookings}
+          canConfirm={canConfirmBookings}
           onOpenDay={openDay}
         />
       )}
@@ -242,6 +246,8 @@ export function AdminDayBoard({
           date={date}
           blockedMensalistas={blockedMensalistas}
           blockedClasses={blockedClasses}
+          canCreateBookings={canCreateBookings}
+          canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
         />

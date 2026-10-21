@@ -44,6 +44,7 @@ import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
+import type { ShiftNotice } from "@/lib/notice-shifts";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -93,7 +94,7 @@ export type VenueDTO = {
   address: string | null;
   openHour: number;
   closeHour: number;
-  publicMinNoticeMinutes: number;
+  publicMinNotice: ShiftNotice;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
   logoUrl: string | null;
@@ -396,6 +397,8 @@ export function AdminSchedule({
   date,
   blockedMensalistas = [],
   blockedClasses = [],
+  canCreateBookings = false,
+  canConfirmBookings = false,
   canManageBookings = false,
   canEditMensalistas = false,
 }: {
@@ -406,6 +409,8 @@ export function AdminSchedule({
   date: string;
   blockedMensalistas?: BlockedMensalista[];
   blockedClasses?: BlockedClass[];
+  canCreateBookings?: boolean;
+  canConfirmBookings?: boolean;
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
 }) {
@@ -436,7 +441,7 @@ export function AdminSchedule({
           : activeFields.filter((f) => f.id === fieldFilter);
 
   function openMarcar(opts?: { fieldId?: string; startMinute?: number; endMinute?: number }) {
-    if (!canManageBookings) return;
+    if (!canCreateBookings) return;
     setPrefill(opts || {});
     setShowForm(true);
   }
@@ -455,7 +460,7 @@ export function AdminSchedule({
           >
             {bookedOnly ? "Ver livres" : "Só marcados"}
           </Button>
-          {canManageBookings ? (
+          {canCreateBookings ? (
             <Button type="button" onClick={() => openMarcar()} variant="lime" className="flex-1 sm:flex-none">
               + Marcar
             </Button>
@@ -616,7 +621,7 @@ export function AdminSchedule({
                 {fieldBookings.length === 0 ? (
                   bookedOnly ? (
                     <p className="px-1 py-2 text-sm text-muted sm:py-3">Livre o dia todo.</p>
-                  ) : canManageBookings ? (
+                  ) : canCreateBookings ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -643,7 +648,7 @@ export function AdminSchedule({
                     bookings={fieldBookings}
                     gaps={bookedOnly ? [] : gaps}
                     venueName={venue.name}
-                    canManageBookings={canManageBookings}
+                    canCreate={canCreateBookings}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -660,7 +665,7 @@ export function AdminSchedule({
         })}
       </div>
 
-      {showForm && canManageBookings && (
+      {showForm && canCreateBookings && (
         <BookingFormSheet
           slug={slug}
           date={date}
@@ -680,6 +685,7 @@ export function AdminSchedule({
           slug={slug}
           fields={activeFields}
           venue={venue}
+          canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
           onClose={() => setSelected(null)}
@@ -693,14 +699,14 @@ function Timeline({
   bookings,
   gaps,
   venueName,
-  canManageBookings = false,
+  canCreate = false,
   onBookingClick,
   onGapClick,
 }: {
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
   venueName: string;
-  canManageBookings?: boolean;
+  canCreate?: boolean;
   onBookingClick: (b: BookingDTO) => void;
   onGapClick: (g: { startMinute: number; endMinute: number }) => void;
 }) {
@@ -729,7 +735,7 @@ function Timeline({
           );
           return (
             <li key={`g-${item.gap.startMinute}`}>
-              {canManageBookings ? (
+              {canCreate ? (
                 <button
                   type="button"
                   onClick={() => onGapClick(item.gap)}
@@ -1125,6 +1131,7 @@ function BookingDetailSheet({
   slug,
   fields,
   venue,
+  canConfirmBookings = false,
   canManageBookings = false,
   canEditMensalistas = false,
   onClose,
@@ -1133,6 +1140,7 @@ function BookingDetailSheet({
   slug: string;
   fields: FieldDTO[];
   venue: VenueDTO;
+  canConfirmBookings?: boolean;
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
   onClose: () => void;
@@ -1343,9 +1351,9 @@ function BookingDetailSheet({
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
         />
 
-        {canManageBookings ? (
+        {canConfirmBookings || canManageBookings ? (
           <>
-            {booking.awaitingConfirmation && (
+            {canConfirmBookings && booking.awaitingConfirmation && (
               <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
                 {booking.paymentMethod === "pix" && (
                   <p className="text-sm text-amber-900">
@@ -1364,17 +1372,19 @@ function BookingDetailSheet({
               </div>
             )}
 
-            <Button
-              type="button"
-              variant={booking.awaitingConfirmation ? "secondary" : "primary"}
-              className="w-full"
-              disabled={pending}
-              onClick={() => setEditing(true)}
-            >
-              Editar marcação
-            </Button>
+            {canManageBookings && (
+              <Button
+                type="button"
+                variant={booking.awaitingConfirmation ? "secondary" : "primary"}
+                className="w-full"
+                disabled={pending}
+                onClick={() => setEditing(true)}
+              >
+                Editar marcação
+              </Button>
+            )}
 
-            {(booking.notRealized || gameEnded) && (
+            {canConfirmBookings && (booking.notRealized || gameEnded) && (
               <Button
                 type="button"
                 variant="secondary"
@@ -1386,17 +1396,19 @@ function BookingDetailSheet({
               </Button>
             )}
 
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              disabled={pending}
-              onClick={() => setConfirmMode("this")}
-            >
-              {isWeekly ? "Cancelar só esta semana…" : "Cancelar marcação…"}
-            </Button>
+            {canManageBookings && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                disabled={pending}
+                onClick={() => setConfirmMode("this")}
+              >
+                {isWeekly ? "Cancelar só esta semana…" : "Cancelar marcação…"}
+              </Button>
+            )}
 
-            {isWeekly && canEditMensalistas && (
+            {canManageBookings && isWeekly && canEditMensalistas && (
               <Button
                 type="button"
                 variant="ghost"

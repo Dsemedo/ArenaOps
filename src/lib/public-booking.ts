@@ -3,6 +3,12 @@ import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
+import {
+  NOTICE_PREVIOUS_DAY,
+  noticeForStart,
+  normalizeMinNotice,
+  venueShiftNotice,
+} from "./notice-shifts";
 
 export const PUBLIC_BOOKING_DAYS_AHEAD = 14;
 export const PUBLIC_DURATION_OPTIONS = [60, 90, 120] as const;
@@ -11,8 +17,6 @@ export const PUBLIC_MAX_DURATION_MINUTES = PUBLIC_DURATION_OPTIONS[PUBLIC_DURATI
 /** Espaço de evento: horas cheias, de 1h até o fechamento. */
 export const PUBLIC_EVENT_STEP_MINUTES = 60;
 export const PUBLIC_START_STEP_MINUTES = 30;
-export const PUBLIC_MIN_NOTICE_OPTIONS = [30, 60, 120, 180, 300, 720, 1440, 2880] as const;
-export const DEFAULT_PUBLIC_MIN_NOTICE_MINUTES = 30;
 /** Reservas futuras pelo link por telefone, por arena. */
 export const PUBLIC_MAX_UPCOMING_PER_PHONE = 2;
 /** Teto de reservas pelo link por arena numa janela curta (contém spam em massa). */
@@ -34,12 +38,6 @@ export function isPublicDuration(value: number, category: FieldCategory): boolea
     return value >= PUBLIC_EVENT_STEP_MINUTES && value % PUBLIC_EVENT_STEP_MINUTES === 0;
   }
   return (PUBLIC_DURATION_OPTIONS as readonly number[]).includes(value);
-}
-
-export function normalizeMinNotice(value: number): number {
-  return (PUBLIC_MIN_NOTICE_OPTIONS as readonly number[]).includes(value)
-    ? value
-    : DEFAULT_PUBLIC_MIN_NOTICE_MINUTES;
 }
 
 export function publicBookingLastDate(today: string): string {
@@ -96,22 +94,29 @@ function daysBetween(fromISO: string, toISO: string): number {
   return Math.round((Date.parse(`${toISO}T00:00:00Z`) - Date.parse(`${fromISO}T00:00:00Z`)) / 86_400_000);
 }
 
-/** O horário começa pelo menos `minNoticeMinutes` depois de agora (atravessa a meia-noite). */
+/**
+ * O horário começa pelo menos `minNoticeMinutes` depois de agora (atravessa a meia-noite).
+ * Com `NOTICE_PREVIOUS_DAY`, só vale para datas a partir de amanhã.
+ */
 export function isSlotBookableNow(
   date: string,
   startMinute: number,
   now: { date: string; minute: number },
   minNoticeMinutes: number,
 ): boolean {
+  const notice = normalizeMinNotice(minNoticeMinutes);
+  if (notice === NOTICE_PREVIOUS_DAY) return date > now.date;
   const minutesUntilStart = daysBetween(now.date, date) * 24 * 60 + startMinute - now.minute;
-  return minutesUntilStart >= normalizeMinNotice(minNoticeMinutes);
+  return minutesUntilStart >= notice;
 }
 
 type VenueForAvailability = {
   id: string;
   openHour: number;
   closeHour: number;
-  publicMinNoticeMinutes: number;
+  publicMinNoticeMorningMinutes: number;
+  publicMinNoticeAfternoonMinutes: number;
+  publicMinNoticeEveningMinutes: number;
   fields: {
     id: string;
     name: string;
@@ -145,8 +150,9 @@ export async function getPublicAvailability(
     select: { fieldId: true, startMinute: true, endMinute: true },
   });
 
+  const notice = venueShiftNotice(venue);
   const grid = buildStartGrid(venue.openHour, venue.closeHour).filter((start) =>
-    isSlotBookableNow(date, start, now, venue.publicMinNoticeMinutes),
+    isSlotBookableNow(date, start, now, noticeForStart(notice, start)),
   );
   const closeMinute = venue.closeHour * 60;
 

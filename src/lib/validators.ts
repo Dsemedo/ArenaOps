@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
 import { isISODate } from "./time";
+import { isMinNoticeOption } from "./notice-shifts";
 
 export const slugSchema = z
   .string()
@@ -162,8 +163,12 @@ export const venueHoursSchema = venueSettingsSchema.pick({
   closeHour: true,
 });
 
+const minNoticeSchema = z.coerce.number().int().refine(isMinNoticeOption, "Antecedência inválida");
+
 export const venuePublicRulesSchema = z.object({
-  publicMinNoticeMinutes: venueSettingsSchema.shape.publicMinNoticeMinutes.unwrap(),
+  publicMinNoticeMorningMinutes: minNoticeSchema,
+  publicMinNoticeAfternoonMinutes: minNoticeSchema,
+  publicMinNoticeEveningMinutes: minNoticeSchema,
 });
 
 export const venuePixSchema = z.object({
