@@ -73,7 +73,9 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-18 age
-          pg_dump --version
+          # O runner já traz o Postgres 16; sem isto, pg_dump/pg_restore/psql seriam os da versão 16.
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
 
       - name: Gerar dump
         env:
@@ -81,6 +83,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if ! pg_dump --version | grep -q ' 18\.'; then
+            echo "::error::pg_dump não é da versão 18: $(pg_dump --version)"
+            exit 1
+          fi
           stamp="$(date -u +%Y-%m-%dT%H%MZ)"
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           tables="$(psql "$DB" -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
