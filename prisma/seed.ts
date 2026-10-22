@@ -2,6 +2,13 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { format, addDays, getDay, nextDay, Day } from "date-fns";
 import { trialSubscriptionDefaults } from "../src/lib/subscription";
+import { databaseHost, isDevDatabase } from "./db-target";
+
+if (!isDevDatabase()) {
+  console.error(`Seed recusado: ${databaseHost() || "banco desconhecido"} não é o banco de desenvolvimento.`);
+  console.error("O seed apaga os dados antes de criar os de exemplo. Defina DEV_DATABASE_HOST no .env.");
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 

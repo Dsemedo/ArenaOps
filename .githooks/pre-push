@@ -1,0 +1,16 @@
+#!/bin/sh
+# O main publica em produção na Vercel: só deve mudar por Pull Request no GitHub.
+# Emergência: ALLOW_PUSH_MAIN=1 git push origin main
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    if [ "$ALLOW_PUSH_MAIN" = "1" ]; then
+      echo "Aviso: push direto no main liberado por ALLOW_PUSH_MAIN=1 (vai para produção)." >&2
+    else
+      echo "Push direto no main bloqueado: o main publica em produção." >&2
+      echo "Faça push na branch dev e abra um Pull Request de dev para main no GitHub." >&2
+      exit 1
+    fi
+  fi
+done
+exit 0

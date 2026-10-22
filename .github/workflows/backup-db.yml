@@ -1,0 +1,137 @@
+name: Backup do banco
+
+# Todo dia às 03:00 de Brasília. Também pode ser disparado à mão (aba Actions → Run workflow).
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-db
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      verify:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: verify
+          POSTGRES_DB: verify
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      PGCONNECT_TIMEOUT: "30"
+      VERIFY_URL: postgresql://postgres:verify@localhost:5432/verify
+
+    steps:
+      - name: Conferir configuração
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+          KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          KEY_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          BUCKET: ${{ vars.R2_BUCKET }}
+          RECIPIENT: ${{ vars.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          missing=""
+          [ -n "$DB" ] || missing="$missing BACKUP_DATABASE_URL"
+          [ -n "$KEY_ID" ] || missing="$missing R2_ACCESS_KEY_ID"
+          [ -n "$KEY_SECRET" ] || missing="$missing R2_SECRET_ACCESS_KEY"
+          [ -n "$ENDPOINT" ] || missing="$missing R2_ENDPOINT"
+          [ -n "$BUCKET" ] || missing="$missing R2_BUCKET"
+          [ -n "$RECIPIENT" ] || missing="$missing BACKUP_AGE_PUBLIC_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Faltam secrets/variables:$missing"
+            exit 1
+          fi
+          case "$RECIPIENT" in
+            age1*) ;;
+            *) echo "::error::BACKUP_AGE_PUBLIC_KEY não parece uma chave pública do age (age1...)"; exit 1 ;;
+          esac
+
+      - name: Instalar cliente do Postgres 18 e age
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18 age
+          pg_dump --version
+
+      - name: Gerar dump
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp="$(date -u +%Y-%m-%dT%H%MZ)"
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          tables="$(psql "$DB" -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+          before="$(psql "$DB" -At -c 'SELECT count(*) FROM "Booking"')"
+          pg_dump --format=custom --no-owner --no-privileges --file=backup.dump "$DB"
+          after="$(psql "$DB" -At -c 'SELECT count(*) FROM "Booking"')"
+          echo "SOURCE_TABLES=$tables" >> "$GITHUB_ENV"
+          echo "BOOKINGS_BEFORE=$before" >> "$GITHUB_ENV"
+          echo "BOOKINGS_AFTER=$after" >> "$GITHUB_ENV"
+          echo "Tabelas: $tables | reservas: $before (antes) / $after (depois) | tamanho: $(du -h backup.dump | cut -f1)"
+
+      - name: Provar que o dump restaura
+        run: |
+          set -euo pipefail
+          pg_restore --no-owner --no-privileges --exit-on-error --dbname="$VERIFY_URL" backup.dump
+          tables="$(psql "$VERIFY_URL" -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+          bookings="$(psql "$VERIFY_URL" -At -c 'SELECT count(*) FROM "Booking"')"
+          echo "Restaurado: $tables tabelas, $bookings reservas"
+          if [ "$tables" != "$SOURCE_TABLES" ]; then
+            echo "::error::O backup tem $tables tabelas, mas o banco tem $SOURCE_TABLES. O usuário de backup provavelmente não lê alguma tabela nova (ver docs/BACKUP.md)."
+            exit 1
+          fi
+          if [ "$bookings" -lt "$BOOKINGS_BEFORE" ] || [ "$bookings" -gt "$BOOKINGS_AFTER" ]; then
+            echo "::error::Contagem de reservas fora do esperado ($bookings; banco tinha entre $BOOKINGS_BEFORE e $BOOKINGS_AFTER)."
+            exit 1
+          fi
+
+      - name: Criptografar
+        env:
+          RECIPIENT: ${{ vars.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          age --recipient "$RECIPIENT" --output "arenaops-$STAMP.dump.age" backup.dump
+          shred -u backup.dump
+          ls -lh "arenaops-$STAMP.dump.age"
+
+      - name: Enviar para o Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # O R2 não aceita os checksums que o AWS CLI v2 envia por padrão.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          BUCKET: ${{ vars.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          file="arenaops-$STAMP.dump.age"
+          aws s3 cp "$file" "s3://$BUCKET/daily/$file" --endpoint-url "$ENDPOINT" --only-show-errors
+          if [ "$(date -u +%d)" = "01" ]; then
+            aws s3 cp "$file" "s3://$BUCKET/monthly/$file" --endpoint-url "$ENDPOINT" --only-show-errors
+          fi
+          aws s3 ls "s3://$BUCKET/daily/$file" --endpoint-url "$ENDPOINT"
+          echo "Backup enviado: daily/$file"

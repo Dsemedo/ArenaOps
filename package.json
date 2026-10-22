@@ -11,8 +11,8 @@
     "db:apply": "tsx prisma/apply-sql.ts",
     "db:push": "tsx prisma/apply-sql.ts && prisma generate",
     "db:seed": "tsx prisma/seed.ts",
-    "db:setup": "prisma db push && tsx prisma/seed.ts",
-    "db:schema-push": "prisma db push",
+    "db:setup": "tsx prisma/assert-dev-db.ts && prisma db push && tsx prisma/seed.ts",
+    "db:schema-push": "tsx prisma/assert-dev-db.ts && prisma db push",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { databaseHost, isDevDatabase } from "./db-target";
 
 const sqlDir = path.join(__dirname, "sql");
 const schema = path.join(__dirname, "schema.prisma");
@@ -19,6 +20,14 @@ const prismaBin = path.join(
 );
 
 export function applySqlFiles() {
+  const host = databaseHost();
+  if (!isDevDatabase(host) && process.env.CONFIRM_DATABASE_HOST !== host) {
+    console.error(`Destino: ${host || "banco desconhecido"} — não é o banco de desenvolvimento.`);
+    console.error(`Para aplicar mesmo assim (produção), rode com CONFIRM_DATABASE_HOST=${host || "<host>"}.`);
+    process.exit(1);
+  }
+  console.log(`Destino: ${host}`);
+
   if (!fs.existsSync(sqlDir)) {
     console.log("Nenhum diretório prisma/sql — nada a aplicar.");
     return;
