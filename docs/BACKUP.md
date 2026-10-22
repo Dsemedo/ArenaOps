@@ -5,14 +5,16 @@ O banco de produção (Neon, Postgres 18) é protegido em duas camadas:
 | Camada | Onde fica | Cobre | Até quando |
 | --- | --- | --- | --- |
 | Histórico do Neon (instant restore) | conta do Neon | erro recente: seed rodado por engano, SQL errado, exclusão acidental | 6 horas no plano Free (1 a 7 dias no Launch, até 30 no Scale) |
-| Backup diário criptografado | Cloudflare R2 (outro provedor) | erro descoberto tarde, projeto do Neon apagado, conta do Neon comprometida | 30 dias de cópias diárias + 12 meses de cópias mensais |
+| Backup diário criptografado | Cloudflare R2 (outro provedor) | erro descoberto tarde, projeto do Neon apagado, conta do Neon comprometida | 30 dias de cópias diárias + 12 meses de cópias mensais + 5 anos de cópias anuais |
 
 O backup diário roda pelo GitHub Actions (`.github/workflows/backup-db.yml`) às 03:00 de Brasília:
 
 1. gera um `pg_dump` completo com um usuário **só de leitura**;
 2. restaura o dump num Postgres temporário e confere o número de tabelas e de reservas — se não bater, o backup falha;
 3. criptografa com a chave pública do `age` (o GitHub nunca tem a chave para abrir);
-4. envia para o R2 em `daily/` e, no dia 1 de cada mês, também em `monthly/`.
+4. envia para o R2 em `daily/`; a primeira execução bem-sucedida de cada mês também guarda uma cópia em `monthly/`, e a de cada ano, em `yearly/`.
+
+O prazo de 5 anos para as cópias anuais segue o prazo fiscal mais comum no Brasil. Ele deve constar da política de privacidade: os backups contêm dados pessoais de clientes das arenas (LGPD).
 
 Se o workflow falhar, o GitHub manda e-mail para quem configurou o agendamento.
 
@@ -63,7 +65,8 @@ postgresql://backup_reader:<senha>@<host-direto>/neondb?sslmode=require
 2. Crie o bucket `arenaops-backups`, sem acesso público.
 3. Em **Settings → Object lifecycle rules** do bucket:
    - prefixo `daily/`: apagar objetos depois de 30 dias;
-   - prefixo `monthly/`: apagar objetos depois de 365 dias.
+   - prefixo `monthly/`: apagar objetos depois de 365 dias;
+   - prefixo `yearly/`: apagar objetos depois de 1825 dias (5 anos).
 4. Opcional, recomendado: em **Bucket lock rules**, trave o prefixo `daily/` por 30 dias. Assim nem quem roubar o token consegue apagar os backups.
 5. Em **Manage API tokens → Create API token**: permissão **Object Read & Write**, limitada ao bucket `arenaops-backups`. Anote o Access Key ID, o Secret Access Key e o endpoint S3 (`https://<account-id>.r2.cloudflarestorage.com`).
 
