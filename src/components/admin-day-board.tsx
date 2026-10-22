@@ -26,9 +26,18 @@ import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
 import type { ClosureDTO } from "./closure-sheet";
 import { AdminEventsPanel, type EventDTO } from "./admin-events";
 import { AdminComandasPanel, BookingComanda } from "./admin-comandas";
+import { AdminCustomersPanel } from "./admin-customers";
 import type { ComandaDTO, ComandaSummary, SaleItemDTO } from "@/lib/comandas";
 
-type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "eventos" | "comandas" | "config";
+type TabId =
+  | "dia"
+  | "desempenho"
+  | "mensalistas"
+  | "turmas"
+  | "eventos"
+  | "comandas"
+  | "clientes"
+  | "config";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
@@ -40,6 +49,7 @@ const TABS: { id: TabId; label: string; shortLabel: string; module?: VenueModule
   { id: "turmas", label: "Turmas", shortLabel: "Turmas", module: "turmas" },
   { id: "eventos", label: "Eventos", shortLabel: "Eventos", module: "eventos" },
   { id: "comandas", label: "Comandas", shortLabel: "Comandas", module: "comandas" },
+  { id: "clientes", label: "Clientes", shortLabel: "Clientes", module: "clientes" },
   { id: "config", label: "Configurações", shortLabel: "Ajustes" },
 ];
 
@@ -50,6 +60,7 @@ function normalizeTab(tab: string | null): TabId {
     tab === "turmas" ||
     tab === "eventos" ||
     tab === "comandas" ||
+    tab === "clientes" ||
     tab === "config"
   ) {
     return tab;
@@ -57,9 +68,9 @@ function normalizeTab(tab: string | null): TabId {
   return "dia";
 }
 
-/** Desempenho e Configurações são só do dono. */
+/** Desempenho, Clientes e Configurações são só do dono. */
 function ownerOnly(tab: TabId) {
-  return tab === "desempenho" || tab === "config";
+  return tab === "desempenho" || tab === "clientes" || tab === "config";
 }
 
 function syncTabInUrl(tab: TabId, date: string) {
@@ -205,6 +216,7 @@ export function AdminDayBoard({
   const [isDatePending, startDateTransition] = useTransition();
   const [focusEventId, setFocusEventId] = useState<string | null>(null);
   const [comandaBookingId, setComandaBookingId] = useState<string | null>(null);
+  const [focusCustomer, setFocusCustomer] = useState<{ phone: string; name: string } | null>(null);
   // Dono e gerente lançam; cadastrar itens e reabrir comanda fechada é só do dono.
   const comandasOn = modules.comandas && canCreateBookings;
 
@@ -286,6 +298,14 @@ export function AdminDayBoard({
           }
           comandaSummaries={comandasOn ? comandaSummaries : undefined}
           onOpenComanda={comandasOn ? setComandaBookingId : undefined}
+          onOpenCustomer={
+            modules.clientes && canConfigure
+              ? (b) => {
+                  setFocusCustomer({ phone: b.customerPhone, name: b.responsibleName });
+                  selectTab("clientes");
+                }
+              : undefined
+          }
           canCreateBookings={canCreateBookings}
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
@@ -341,6 +361,13 @@ export function AdminDayBoard({
           saleItems={saleItems}
           canEditItems={canConfigure}
           canReopen={canConfigure}
+        />
+      )}
+      {activeTab === "clientes" && canConfigure && modules.clientes && (
+        <AdminCustomersPanel
+          slug={slug}
+          focus={focusCustomer}
+          onFocusHandled={() => setFocusCustomer(null)}
         />
       )}
       {activeTab === "config" && canConfigure && (
@@ -640,6 +667,13 @@ function NavIcon({ id, className }: { id: TabId | "mais"; className?: string }) 
           <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
           <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
           <path d="M18 14.3a6.5 6.5 0 0 1 3.5 5.7" />
+        </svg>
+      );
+    case "clientes":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
         </svg>
       );
     case "config":

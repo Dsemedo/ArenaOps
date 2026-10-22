@@ -180,14 +180,14 @@ export async function createClosureAction(slug: string, formData: FormData) {
       if (cancelAffected && affected.length > 0) {
         await tx.booking.updateMany({
           where: { id: { in: affected.map((b) => b.id) }, status: "confirmed" },
-          data: { status: "cancelled" },
+          data: { status: "cancelled", cancelledBy: "arena" },
         });
         // Evento não fica pela metade: cancela também os outros espaços dele.
         const eventIds = [...new Set(affected.flatMap((b) => (b.eventId ? [b.eventId] : [])))];
         if (eventIds.length > 0) {
           await tx.booking.updateMany({
             where: { eventId: { in: eventIds }, status: "confirmed" },
-            data: { status: "cancelled" },
+            data: { status: "cancelled", cancelledBy: "arena" },
           });
           await tx.venueEvent.updateMany({
             where: { id: { in: eventIds }, venueId: access.venueId },

@@ -26,6 +26,7 @@ import { fieldPhotoUrl } from "@/lib/field-photo";
 import { venueShiftNotice } from "@/lib/notice-shifts";
 import { COMANDA_INCLUDE, toComandaDTO } from "@/lib/comanda-data";
 import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas";
+import { customerFlagsFor } from "@/lib/customer-flags";
 
 export default async function AdminPage({
   params,
@@ -199,6 +200,8 @@ export default async function AdminPage({
       })
     : [];
 
+  const historyFlags = modules.clientes ? await customerFlagsFor(venue.id, bookings, arenaNow) : {};
+
   const venueDTO = {
     id: venue.id,
     name: venue.name,
@@ -262,6 +265,7 @@ export default async function AdminPage({
     notRealized: b.notRealizedAt !== null,
     fieldName: fieldNameById.get(b.fieldId),
     eventId: b.eventId,
+    historyFlag: historyFlags[b.id] ?? null,
   }));
 
   const saleItemsDTO = saleItemRows.map((i) => ({
