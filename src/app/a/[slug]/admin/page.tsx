@@ -12,7 +12,10 @@ import {
   getBlockedClassesForDate,
 } from "@/lib/classes";
 import { getVenueModulesMap } from "@/lib/venue-modules";
-import { hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@/lib/time";
+import { addDaysISO, hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@/lib/time";
+
+/** Quantos dias de eventos passados a aba mostra. */
+const EVENTS_PAST_DAYS = 60;
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
@@ -68,6 +71,7 @@ export default async function AdminPage({
     pendingRows,
     dayClosureRows,
     upcomingClosureRows,
+    eventRows,
   ] = await Promise.all([
       prisma.booking.findMany({
         where: {
@@ -135,6 +139,18 @@ export default async function AdminPage({
             take: 50,
           })
         : Promise.resolve([]),
+      modules.eventos
+        ? prisma.venueEvent.findMany({
+            where: {
+              venueId: venue.id,
+              status: "confirmed",
+              date: { gte: addDaysISO(arenaNow.date, -EVENTS_PAST_DAYS) },
+            },
+            include: { bookings: { where: { status: "confirmed" }, select: { fieldId: true } } },
+            orderBy: [{ date: "asc" }, { startMinute: "asc" }],
+            take: 200,
+          })
+        : Promise.resolve([]),
     ]);
 
   const venueDTO = {
@@ -199,6 +215,21 @@ export default async function AdminPage({
     awaitingConfirmation: b.source === "public" && !b.ownerConfirmedAt,
     notRealized: b.notRealizedAt !== null,
     fieldName: fieldNameById.get(b.fieldId),
+    eventId: b.eventId,
+  }));
+
+  const eventsDTO = eventRows.map((e) => ({
+    id: e.id,
+    name: e.name,
+    responsibleName: e.responsibleName,
+    customerPhone: e.customerPhone,
+    date: e.date,
+    startMinute: e.startMinute,
+    endMinute: e.endMinute,
+    priceCents: e.priceCents,
+    paymentMethod: e.paymentMethod,
+    notes: e.notes,
+    fieldIds: e.bookings.map((b) => b.fieldId),
   }));
 
   const pendingPublicDTO = pendingRows
@@ -271,6 +302,7 @@ export default async function AdminPage({
   const canManageBookings = access.role === "owner";
   const canEditMensalistas = access.role === "owner";
   const canEditClasses = access.role === "owner";
+  const canEditEvents = access.role === "owner";
 
   async function doLogout() {
     "use server";
@@ -301,6 +333,8 @@ export default async function AdminPage({
       canManageBookings={canManageBookings}
       canEditMensalistas={canEditMensalistas}
       canEditClasses={canEditClasses}
+      events={eventsDTO}
+      canEditEvents={canEditEvents}
       isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
       roleLine={`${

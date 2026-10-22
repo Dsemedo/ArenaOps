@@ -13,11 +13,22 @@ export type BookingFields = {
   customerPhone: string;
   notes?: string | null;
   paymentMethod?: string;
-  recurrence?: "none" | "weekly" | "class";
+  recurrence?: "none" | "weekly" | "class" | "event";
   seriesId?: string | null;
   classId?: string | null;
+  eventId?: string | null;
   status?: string;
 };
+
+/** Conflito ou fechamento num espaço específico (a mensagem continua "CONFLICT" / "CLOSED"). */
+export class SlotError extends Error {
+  constructor(
+    message: "CONFLICT" | "CLOSED",
+    readonly fieldId: string,
+  ) {
+    super(message);
+  }
+}
 
 export type CreateBookingInput = BookingFields & {
   source?: "panel" | "public";
@@ -36,8 +47,10 @@ export type UpdateBookingInput = BookingFields & {
 };
 
 const MAX_RETRIES = 5;
+/** Transação que grava vários espaços de uma vez: o padrão de 5 s é curto com o banco remoto. */
+export const LONG_TX = { maxWait: 10_000, timeout: 20_000 };
 /** Erros que não adianta tentar de novo. */
-const FINAL_ERRORS = new Set(["CONFLICT", "CLOSED", "Reserva não encontrada"]);
+const FINAL_ERRORS = new Set(["CONFLICT", "CLOSED", "EVENT", "Reserva não encontrada", "Evento não encontrado"]);
 
 /** Com o campo já travado: recusa horário que cai num fechamento da agenda. */
 async function assertNotClosedInTx(
@@ -52,7 +65,7 @@ async function assertNotClosedInTx(
   const closures = await tx.venueClosure.findMany({
     where: { venueId: field.venueId, startDate: { lte: date }, endDate: { gte: date } },
   });
-  if (isClosed(closures, fieldId, date, startMinute, endMinute)) throw new Error("CLOSED");
+  if (isClosed(closures, fieldId, date, startMinute, endMinute)) throw new SlotError("CLOSED", fieldId);
 }
 
 /** Trava o campo, checa fechamento e conflito e cria a reserva dentro de uma transação já aberta. */
@@ -72,7 +85,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
     rangesOverlap(input.startMinute, input.endMinute, b.startMinute, b.endMinute),
   );
   if (conflict) {
-    throw new Error("CONFLICT");
+    throw new SlotError("CONFLICT", input.fieldId);
   }
 
   if (input.seriesId) {
@@ -102,6 +115,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       recurrence: input.recurrence || "none",
       seriesId: input.seriesId || null,
       classId: input.classId || null,
+      eventId: input.eventId || null,
       status: input.status || "confirmed",
       source: input.source || "panel",
       priceCents: input.priceCents ?? null,
@@ -154,6 +168,80 @@ export async function createWeeklySeriesWithFirstBookingAtomic(
   );
 }
 
+export type EventInput = {
+  name: string;
+  responsibleName: string;
+  customerPhone: string;
+  date: string;
+  startMinute: number;
+  endMinute: number;
+  priceCents: number | null;
+  paymentMethod: string;
+  notes: string | null;
+};
+
+/**
+ * Cria (sem `eventId`) ou regrava o evento e uma marcação por espaço, numa transação só:
+ * ou o evento entra inteiro, ou nada muda. Espaços travados em ordem, como nas reservas.
+ */
+export async function saveEventAtomic(input: {
+  venueId: string;
+  eventId?: string;
+  event: EventInput;
+  fieldIds: string[];
+}) {
+  const { event } = input;
+  if (event.endMinute <= event.startMinute) {
+    throw new Error("Horário inválido: fim deve ser depois do início");
+  }
+  return withCreateRetries(() =>
+    prisma.$transaction(async (tx) => {
+      let previousFieldIds: string[] = [];
+      if (input.eventId) {
+        const current = await tx.venueEvent.findUnique({
+          where: { id: input.eventId },
+          include: { bookings: { select: { fieldId: true } } },
+        });
+        if (!current || current.venueId !== input.venueId || current.status !== "confirmed") {
+          throw new Error("Evento não encontrado");
+        }
+        previousFieldIds = current.bookings.map((b) => b.fieldId);
+      }
+      const fieldIds = [...new Set(input.fieldIds)].sort();
+      for (const fieldId of [...new Set([...previousFieldIds, ...fieldIds])].sort()) {
+        await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${fieldId} FOR UPDATE`;
+      }
+
+      let saved;
+      if (input.eventId) {
+        // Regrava as marcações em vez de cancelar: editar o evento não é cancelamento.
+        await tx.booking.deleteMany({ where: { eventId: input.eventId } });
+        saved = await tx.venueEvent.update({ where: { id: input.eventId }, data: event });
+      } else {
+        saved = await tx.venueEvent.create({ data: { venueId: input.venueId, ...event } });
+      }
+
+      for (const fieldId of fieldIds) {
+        await createBookingInTx(tx, {
+          fieldId,
+          date: event.date,
+          startMinute: event.startMinute,
+          endMinute: event.endMinute,
+          customerName: event.name,
+          responsibleName: event.responsibleName,
+          customerPhone: event.customerPhone,
+          notes: event.notes,
+          paymentMethod: event.paymentMethod,
+          priceCents: event.priceCents,
+          recurrence: "event",
+          eventId: saved.id,
+        });
+      }
+      return saved;
+    }, LONG_TX),
+  );
+}
+
 export async function updateBookingAtomic(input: UpdateBookingInput) {
   if (input.endMinute <= input.startMinute) {
     throw new Error("Horário inválido: fim deve ser depois do início");
@@ -167,6 +255,8 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
         if (!current || current.status !== "confirmed") {
           throw new Error("Reserva não encontrada");
         }
+        // Espaço de evento só muda pela aba Eventos, senão o evento fica pela metade.
+        if (current.eventId) throw new Error("EVENT");
 
         const lockFieldIds = Array.from(new Set([current.fieldId, input.fieldId])).sort();
         for (const fieldId of lockFieldIds) {

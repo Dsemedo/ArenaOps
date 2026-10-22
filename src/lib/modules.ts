@@ -3,7 +3,7 @@
  * Agenda é núcleo e não entra aqui.
  */
 
-export const VENUE_MODULES = ["mensalistas", "desempenho", "turmas"] as const;
+export const VENUE_MODULES = ["mensalistas", "desempenho", "turmas", "eventos"] as const;
 
 export type VenueModuleId = (typeof VENUE_MODULES)[number];
 
@@ -32,6 +32,12 @@ export const VENUE_MODULE_DEFS: VenueModuleDef[] = [
     id: "turmas",
     label: "Turmas",
     description: "Aba de aulas (futevôlei, beach tênis, etc.) com alunos e horário reservado.",
+    defaultEnabled: false,
+  },
+  {
+    id: "eventos",
+    label: "Eventos",
+    description: "Aba para locações combinadas (aniversário, confraternização) em um ou mais espaços, com valor fechado.",
     defaultEnabled: false,
   },
 ];

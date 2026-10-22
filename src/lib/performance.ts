@@ -89,8 +89,8 @@ export type VenuePerformance = {
   /** Parte do faturamento estimada pelo preço/hora atual do campo */
   estimatedCents: number;
   withoutPrice: number;
-  bySource: { link: number; panel: number; mensalista: number };
-  bySourceRevenueCents: { link: number; panel: number; mensalista: number };
+  bySource: { link: number; panel: number; mensalista: number; evento: number };
+  bySourceRevenueCents: { link: number; panel: number; mensalista: number; evento: number };
   /** Mensalistas diferentes com jogo no período */
   mensalistas: number;
   byField: {
@@ -139,6 +139,7 @@ type BookingRow = {
   source: string;
   recurrence: string;
   seriesId: string | null;
+  eventId?: string | null;
   priceCents: number | null;
   notRealizedAt: Date | null;
   responsibleName: string;
@@ -166,11 +167,16 @@ type Occurrence = {
   endMinute: number;
   priceCents: number | null;
   estimated: boolean;
-  origin: "link" | "panel" | "mensalista";
+  origin: "link" | "panel" | "mensalista" | "evento";
   seriesId: string | null;
   customerName: string;
   customerPhone: string;
   notRealized: boolean;
+  /**
+   * Conta como reserva (quantidade e valor). O evento ocupa vários espaços, mas só a marcação
+   * principal conta; as outras entram só no tempo ocupado.
+   */
+  counted: boolean;
 };
 
 const iso = (d: Date) => format(d, "yyyy-MM-dd");
@@ -247,14 +253,25 @@ export function collectOccurrences(
   const occurrences: Occurrence[] = [];
   const materialized = new Set<string>();
   const confirmedBySlot = new Map<string, BookingRow[]>();
+  const cancelledEvents = new Set<string>();
   let cancelled = 0;
+
+  // Marcação principal de cada evento: a primeira pelo campo (as outras só ocupam tempo).
+  const primaryOfEvent = new Map<string, BookingRow>();
+  for (const b of bookings) {
+    if (!b.eventId || b.status !== "confirmed") continue;
+    const current = primaryOfEvent.get(b.eventId);
+    if (!current || b.fieldId < current.fieldId) primaryOfEvent.set(b.eventId, b);
+  }
 
   for (const b of bookings) {
     if (b.date < start || b.date > end) continue;
     if (b.seriesId) materialized.add(`${b.seriesId}|${b.date}`);
     const inWindow = !until || hasEnded(b.date, b.endMinute, until);
     if (b.status === "cancelled") {
-      if (inWindow) cancelled++;
+      // Evento cancelado conta uma vez, mesmo ocupando vários espaços.
+      if (inWindow && !(b.eventId && cancelledEvents.has(b.eventId))) cancelled++;
+      if (b.eventId) cancelledEvents.add(b.eventId);
       continue;
     }
     if (b.status !== "confirmed") continue;
@@ -266,7 +283,8 @@ export function collectOccurrences(
     const minutes = b.endMinute - b.startMinute;
     const known =
       b.priceCents ?? (b.seriesId ? seriesById.get(b.seriesId)?.priceCents : null) ?? null;
-    const estimated = known === null ? estimate(b.fieldId, minutes) : null;
+    // Evento sem valor fica "a combinar": não estima pelo preço/hora do espaço.
+    const estimated = known === null && !b.eventId ? estimate(b.fieldId, minutes) : null;
     occurrences.push({
       fieldId: b.fieldId,
       date: b.date,
@@ -274,11 +292,18 @@ export function collectOccurrences(
       endMinute: b.endMinute,
       priceCents: known ?? estimated,
       estimated: known === null && estimated !== null,
-      origin: b.source === "public" ? "link" : b.recurrence === "weekly" ? "mensalista" : "panel",
+      origin: b.eventId
+        ? "evento"
+        : b.source === "public"
+          ? "link"
+          : b.recurrence === "weekly"
+            ? "mensalista"
+            : "panel",
       seriesId: b.seriesId,
       customerName: b.responsibleName,
       customerPhone: b.customerPhone,
       notRealized: b.notRealizedAt !== null,
+      counted: !b.eventId || primaryOfEvent.get(b.eventId) === b,
     });
   }
 
@@ -309,6 +334,7 @@ export function collectOccurrences(
         customerName: s.responsibleName,
         customerPhone: s.customerPhone,
         notRealized: false,
+        counted: true,
       });
     }
   }
@@ -326,17 +352,18 @@ function totals(
   totalOpen: number,
   now: ArenaNow,
 ): PerformanceTotals {
-  const priced = occurrences.filter((o) => o.priceCents !== null);
+  const counted = occurrences.filter((o) => o.counted);
+  const priced = counted.filter((o) => o.priceCents !== null);
   const revenueCents = sumBy(priced, (o) => o.priceCents ?? 0);
-  const ended = occurrences.filter((o) => hasEnded(o.date, o.endMinute, now));
+  const ended = counted.filter((o) => hasEnded(o.date, o.endMinute, now));
   const missed = ended.filter((o) => o.notRealized);
   const bookedActive = sumBy(
     occurrences.filter((o) => activeIds.has(o.fieldId)),
     minutesOf,
   );
-  const attempted = occurrences.length + cancelled;
+  const attempted = counted.length + cancelled;
   return {
-    bookings: occurrences.length,
+    bookings: counted.length,
     revenueCents,
     realizedCents: sumBy(
       ended.filter((o) => !o.notRealized),
@@ -382,6 +409,7 @@ export function lapsedCustomers(
   );
   const customers = new Map<string, LapsedCustomer & { upcoming: boolean }>();
   for (const o of occurrences) {
+    if (!o.counted) continue;
     const key = customerKey(o);
     const entry = customers.get(key) ?? {
       name: o.customerName.trim().replace(/\s+/g, " "),
@@ -447,6 +475,8 @@ export function buildPerformance(input: {
     return Math.max(0, total);
   };
   const occ = current.occurrences;
+  /** Só o que conta como reserva (quantidade, valor, clientes, origem). */
+  const counted = occ.filter((o) => o.counted);
 
   const ongoing = range.start <= today && today <= range.end;
   // Comparações do período em andamento usam só dias completos: corte à meia-noite de hoje.
@@ -485,14 +515,15 @@ export function buildPerformance(input: {
       const mine = occ.filter((o) => o.fieldId === f.id);
       if (!f.active && mine.length === 0) return [];
       const bookedMinutes = sumBy(mine, minutesOf);
+      const mineCounted = mine.filter((o) => o.counted);
       const fieldOpen = f.active ? openMinutes([f.id], range.start, range.end) : 0;
       return [
         {
           id: f.id,
           name: f.name,
-          bookings: mine.length,
+          bookings: mineCounted.length,
           bookedMinutes,
-          revenueCents: sumBy(mine, (o) => o.priceCents ?? 0),
+          revenueCents: sumBy(mineCounted, (o) => o.priceCents ?? 0),
           occupancy: f.active && fieldOpen > 0 ? Math.min(1, bookedMinutes / fieldOpen) : null,
         },
       ];
@@ -500,7 +531,7 @@ export function buildPerformance(input: {
 
   const dates = datesBetween(range.start, range.end);
   const daily = dates.map((date) => {
-    const mine = occ.filter((o) => o.date === date);
+    const mine = counted.filter((o) => o.date === date);
     return {
       date,
       bookings: mine.length,
@@ -558,7 +589,7 @@ export function buildPerformance(input: {
   };
 
   const customers = new Map<string, { name: string; bookings: number; revenueCents: number }>();
-  for (const o of occ) {
+  for (const o of counted) {
     const key = customerKey(o);
     const entry = customers.get(key) ?? {
       name: o.customerName.trim().replace(/\s+/g, " "),
@@ -594,19 +625,21 @@ export function buildPerformance(input: {
     ongoing,
     toDate,
     estimatedCents: sumBy(
-      occ.filter((o) => o.estimated),
+      counted.filter((o) => o.estimated),
       (o) => o.priceCents ?? 0,
     ),
-    withoutPrice: occ.filter((o) => o.priceCents === null).length,
+    withoutPrice: counted.filter((o) => o.priceCents === null).length,
     bySource: {
-      link: occ.filter((o) => o.origin === "link").length,
-      panel: occ.filter((o) => o.origin === "panel").length,
-      mensalista: occ.filter((o) => o.origin === "mensalista").length,
+      link: counted.filter((o) => o.origin === "link").length,
+      panel: counted.filter((o) => o.origin === "panel").length,
+      mensalista: counted.filter((o) => o.origin === "mensalista").length,
+      evento: counted.filter((o) => o.origin === "evento").length,
     },
     bySourceRevenueCents: {
-      link: sumBy(occ.filter((o) => o.origin === "link"), (o) => o.priceCents ?? 0),
-      panel: sumBy(occ.filter((o) => o.origin === "panel"), (o) => o.priceCents ?? 0),
-      mensalista: sumBy(occ.filter((o) => o.origin === "mensalista"), (o) => o.priceCents ?? 0),
+      link: sumBy(counted.filter((o) => o.origin === "link"), (o) => o.priceCents ?? 0),
+      panel: sumBy(counted.filter((o) => o.origin === "panel"), (o) => o.priceCents ?? 0),
+      mensalista: sumBy(counted.filter((o) => o.origin === "mensalista"), (o) => o.priceCents ?? 0),
+      evento: sumBy(counted.filter((o) => o.origin === "evento"), (o) => o.priceCents ?? 0),
     },
     mensalistas: new Set(
       occ.flatMap((o) => (o.origin === "mensalista" && o.seriesId ? [o.seriesId] : [])),
@@ -695,6 +728,7 @@ export async function getVenuePerformance(
         source: true,
         recurrence: true,
         seriesId: true,
+        eventId: true,
         priceCents: true,
         notRealizedAt: true,
         responsibleName: true,

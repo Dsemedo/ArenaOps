@@ -24,8 +24,9 @@ import type { VenueModuleId } from "@/lib/modules";
 import { AdminPerformancePanel } from "./admin-performance";
 import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
 import type { ClosureDTO } from "./closure-sheet";
+import { AdminEventsPanel, type EventDTO } from "./admin-events";
 
-type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "config";
+type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "eventos" | "config";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
@@ -35,6 +36,7 @@ const TABS: { id: TabId; label: string; shortLabel: string; module?: VenueModule
   { id: "desempenho", label: "Desempenho", shortLabel: "Desempenho", module: "desempenho" },
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", module: "mensalistas" },
   { id: "turmas", label: "Turmas", shortLabel: "Turmas", module: "turmas" },
+  { id: "eventos", label: "Eventos", shortLabel: "Eventos", module: "eventos" },
   { id: "config", label: "Configurações", shortLabel: "Ajustes" },
 ];
 
@@ -43,6 +45,7 @@ function normalizeTab(tab: string | null): TabId {
     tab === "desempenho" ||
     tab === "mensalistas" ||
     tab === "turmas" ||
+    tab === "eventos" ||
     tab === "config"
   ) {
     return tab;
@@ -136,6 +139,8 @@ export function AdminDayBoard({
   canManageBookings = false,
   canEditMensalistas = false,
   canEditClasses = false,
+  events = [],
+  canEditEvents = false,
   isSystemAdmin = false,
   venueName,
   roleLine,
@@ -163,6 +168,8 @@ export function AdminDayBoard({
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
   canEditClasses?: boolean;
+  events?: EventDTO[];
+  canEditEvents?: boolean;
   isSystemAdmin?: boolean;
   venueName: string;
   roleLine: string;
@@ -186,6 +193,7 @@ export function AdminDayBoard({
     return tabAllowed(normalized) ? normalized : "dia";
   });
   const [isDatePending, startDateTransition] = useTransition();
+  const [focusEventId, setFocusEventId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!tabAllowed(activeTab)) setActiveTab("dia");
@@ -255,6 +263,14 @@ export function AdminDayBoard({
           blockedMensalistas={blockedMensalistas}
           blockedClasses={blockedClasses}
           closures={dayClosures}
+          onOpenEvent={
+            modules.eventos
+              ? (eventId) => {
+                  setFocusEventId(eventId);
+                  selectTab("eventos");
+                }
+              : undefined
+          }
           canCreateBookings={canCreateBookings}
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
@@ -280,6 +296,17 @@ export function AdminDayBoard({
           fields={fields}
           venue={venue}
           canEdit={canEditClasses}
+        />
+      )}
+      {activeTab === "eventos" && modules.eventos && (
+        <AdminEventsPanel
+          events={events}
+          slug={slug}
+          fields={fields}
+          venue={venue}
+          today={today}
+          canEdit={canEditEvents}
+          focusEventId={focusEventId}
         />
       )}
       {activeTab === "config" && canConfigure && (

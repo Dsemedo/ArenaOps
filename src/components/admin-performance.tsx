@@ -716,6 +716,10 @@ function SourcesCard({ data }: { data: VenuePerformance }) {
     { label: "Link", value: data.bySource.link, cents: r.link, color: "bg-turf" },
     { label: "Painel", value: data.bySource.panel, cents: r.panel, color: "bg-lime" },
     { label: "Mensalistas", value: data.bySource.mensalista, cents: r.mensalista, color: "bg-amber-300" },
+    // Só aparece quando houve evento no período (arenas sem o módulo não veem a linha).
+    ...(data.bySource.evento > 0
+      ? [{ label: "Eventos", value: data.bySource.evento, cents: r.evento, color: "bg-turf-deep" }]
+      : []),
   ];
   const share = (cents: number) => (revenue > 0 ? Math.round((cents / revenue) * 100) : 0);
   return (

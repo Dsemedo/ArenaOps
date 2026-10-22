@@ -73,6 +73,9 @@ function bookingFailure(err: unknown, fallback: string) {
   if (msg === "CLOSED") {
     return { ok: false as const, error: "A agenda está fechada nesse horário" };
   }
+  if (msg === "EVENT") {
+    return { ok: false as const, error: "Esta marcação é de um evento. Altere pela aba Eventos." };
+  }
   if (USER_FACING_BOOKING_ERRORS.has(msg)) {
     return { ok: false as const, error: msg };
   }
@@ -359,6 +362,9 @@ export async function cancelBookingAction(
   const venue = await prisma.venue.findUnique({ where: { id: booking.field.venueId } });
   if (!venue || venue.slug !== slug) {
     return { ok: false as const, error: "Não autorizado" };
+  }
+  if (booking.eventId) {
+    return { ok: false as const, error: "Esta marcação é de um evento. Cancele pela aba Eventos." };
   }
 
   if (mode === "this" || !booking.seriesId) {

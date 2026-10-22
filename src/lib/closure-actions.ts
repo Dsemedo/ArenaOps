@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { prisma } from "./db";
 import { requireVenueAccess } from "./auth";
+import { LONG_TX } from "./bookings";
 import { CLOSURE_MAX_DAYS, CLOSURE_REASON_MAX, closureRange } from "./closures";
 import { hasEnded, isISODate, nowInArenaTimeZone, rangesOverlap } from "./time";
 
@@ -18,6 +19,9 @@ export type ClosureAffectedBooking = {
   customerPhone: string;
   recurrence: string;
   source: string;
+  /** Marcação de evento: cancelar junto cancela o evento inteiro */
+  eventId: string | null;
+  eventName: string | null;
 };
 
 type ClosureInput = {
@@ -115,8 +119,10 @@ async function findAffected(
       endMinute: true,
       responsibleName: true,
       customerPhone: true,
+      customerName: true,
       recurrence: true,
       source: true,
+      eventId: true,
     },
   });
   return rows
@@ -135,6 +141,8 @@ async function findAffected(
       customerPhone: b.customerPhone,
       recurrence: b.recurrence,
       source: b.source,
+      eventId: b.eventId,
+      eventName: b.eventId ? b.customerName : null,
     }));
 }
 
@@ -174,10 +182,22 @@ export async function createClosureAction(slug: string, formData: FormData) {
           where: { id: { in: affected.map((b) => b.id) }, status: "confirmed" },
           data: { status: "cancelled" },
         });
+        // Evento não fica pela metade: cancela também os outros espaços dele.
+        const eventIds = [...new Set(affected.flatMap((b) => (b.eventId ? [b.eventId] : [])))];
+        if (eventIds.length > 0) {
+          await tx.booking.updateMany({
+            where: { eventId: { in: eventIds }, status: "confirmed" },
+            data: { status: "cancelled" },
+          });
+          await tx.venueEvent.updateMany({
+            where: { id: { in: eventIds }, venueId: access.venueId },
+            data: { status: "cancelled" },
+          });
+        }
       }
       await tx.venueClosure.create({ data: { venueId: access.venueId, ...data } });
       return cancelAffected ? affected.length : 0;
-    });
+    }, LONG_TX);
 
     revalidatePath(`/a/${slug}/admin`);
     revalidatePath(`/a/${slug}/reservar`);

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { Badge, Button, Input, Select } from "./ui";
 import { Sheet, type FieldDTO } from "./admin-panels";
-import { DatePickerPopover } from "./date-nav";
+import { DateField } from "./date-field";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import {
   createClosureAction,
@@ -25,74 +25,6 @@ export type ClosureDTO = {
 };
 
 const FAILED = "Não foi possível falar com o servidor. Verifique a conexão e tente de novo.";
-
-/** Campo de data em dd/mm/aaaa com o calendário do app (o nativo segue o idioma do navegador). */
-function DateField({
-  label,
-  value,
-  today,
-  minDate,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  today: string;
-  minDate: string;
-  onChange: (dateISO: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(e: PointerEvent) {
-      const target = e.target as Node;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="space-y-1.5">
-      <span className="block text-sm font-medium text-ink">{label}</span>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={`${label}: ${value.split("-").reverse().join("/")}`}
-        className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-left text-sm tabular-nums text-ink outline-none transition hover:border-turf/40 focus:border-turf focus:ring-2 focus:ring-turf/20 disabled:opacity-60"
-      >
-        {value.split("-").reverse().join("/")}
-      </button>
-      {open && (
-        <DatePickerPopover
-          popoverRef={popoverRef}
-          anchorRef={triggerRef}
-          selected={value}
-          today={today}
-          minDate={minDate}
-          onSelect={(d) => {
-            setOpen(false);
-            onChange(d);
-          }}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
 
 export function ClosureSheet({
   slug,
@@ -367,9 +299,10 @@ export function ClosureSheet({
                       >
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-ink">
-                            {b.responsibleName}
+                            {b.eventName ?? b.responsibleName}
                             {b.recurrence === "weekly" && <Badge tone="lime">Mensalista</Badge>}
                             {b.recurrence === "class" && <Badge tone="lime">Turma</Badge>}
+                            {b.eventId && <Badge tone="lime">Evento</Badge>}
                             {b.source === "public" && <Badge>Link</Badge>}
                           </span>
                           <span className="block text-xs tabular-nums text-muted">
@@ -414,8 +347,8 @@ export function ClosureSheet({
               </>
             )}
             <p className="text-xs text-muted">
-              Mensalistas e turmas não entram nos horários fechados. Reservas canceladas não voltam se
-              você reabrir depois.
+              Mensalistas e turmas não entram nos horários fechados. Cancelar um evento junto cancela o
+              evento inteiro. Reservas canceladas não voltam se você reabrir depois.
             </p>
           </div>
         )}

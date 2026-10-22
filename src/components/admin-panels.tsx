@@ -85,6 +85,8 @@ export type BookingDTO = {
   awaitingConfirmation: boolean;
   notRealized: boolean;
   fieldName?: string;
+  /** Marcação de um evento (customerName = nome do evento) */
+  eventId?: string | null;
 };
 
 export type VenueDTO = {
@@ -299,6 +301,10 @@ function TurmaTag() {
   return <Badge tone="lime">Turma</Badge>;
 }
 
+function EventTag() {
+  return <Badge tone="lime">Evento</Badge>;
+}
+
 function PublicLinkTag() {
   return <Badge tone="default">Link</Badge>;
 }
@@ -335,7 +341,11 @@ function bookingPaymentLine(b: BookingDTO) {
 }
 
 function BookingTitle({ b }: { b: BookingDTO }) {
-  return <span className="font-medium text-ink">{b.responsibleName}</span>;
+  return (
+    <span className="font-medium text-ink">
+      {b.eventId && b.customerName ? b.customerName : b.responsibleName}
+    </span>
+  );
 }
 
 function WhatsAppLink({
@@ -399,6 +409,7 @@ export function AdminSchedule({
   blockedMensalistas = [],
   blockedClasses = [],
   closures = [],
+  onOpenEvent,
   canCreateBookings = false,
   canConfirmBookings = false,
   canManageBookings = false,
@@ -413,6 +424,8 @@ export function AdminSchedule({
   blockedClasses?: BlockedClass[];
   /** Fechamentos que valem neste dia */
   closures?: (ClosureRule & { reason: string | null })[];
+  /** Com o módulo Eventos ligado: abre o evento na aba Eventos */
+  onOpenEvent?: (eventId: string) => void;
   canCreateBookings?: boolean;
   canConfirmBookings?: boolean;
   canManageBookings?: boolean;
@@ -706,6 +719,7 @@ export function AdminSchedule({
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
+          onOpenEvent={onOpenEvent}
           onClose={() => setSelected(null)}
         />
       )}
@@ -817,6 +831,7 @@ function Timeline({
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.recurrence === "class" && <TurmaTag />}
+                  {b.eventId && <EventTag />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                   {b.notRealized && <NotRealizedTag />}
                 </span>
@@ -1175,6 +1190,7 @@ function BookingDetailSheet({
   canConfirmBookings = false,
   canManageBookings = false,
   canEditMensalistas = false,
+  onOpenEvent,
   onClose,
 }: {
   booking: BookingDTO;
@@ -1184,6 +1200,7 @@ function BookingDetailSheet({
   canConfirmBookings?: boolean;
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
+  onOpenEvent?: (eventId: string) => void;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -1323,6 +1340,7 @@ function BookingDetailSheet({
             </p>
             {isWeekly && <MensalistaTag />}
             {booking.recurrence === "class" && <TurmaTag />}
+            {booking.eventId && <EventTag />}
             {booking.source === "public" && <PublicLinkTag />}
             {sandSportLabel(booking.sandSport) && (
               <Badge tone="lime">{sandSportLabel(booking.sandSport)}</Badge>
@@ -1340,6 +1358,12 @@ function BookingDetailSheet({
               <dt className="text-muted">Campo</dt>
               <dd className="font-medium text-ink">{fieldName}</dd>
             </div>
+            {booking.eventId && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Responsável</dt>
+                <dd className="font-medium text-ink">{booking.responsibleName}</dd>
+              </div>
+            )}
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Telefone</dt>
               <dd className="font-medium text-ink">{booking.customerPhone}</dd>
@@ -1392,7 +1416,21 @@ function BookingDetailSheet({
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
         />
 
-        {canConfirmBookings || canManageBookings ? (
+        {booking.eventId ? (
+          onOpenEvent && (
+            <Button
+              type="button"
+              variant="primary"
+              className="w-full"
+              onClick={() => {
+                onClose();
+                onOpenEvent(booking.eventId!);
+              }}
+            >
+              Abrir evento
+            </Button>
+          )
+        ) : canConfirmBookings || canManageBookings ? (
           <>
             {canConfirmBookings && booking.awaitingConfirmation && (
               <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">

@@ -120,6 +120,32 @@ model Venue {
   modules      VenueModule[]
   classGroups  ClassGroup[]
   closures     VenueClosure[]
+  events       VenueEvent[]
+}
+
+/// Evento combinado direto com o dono (aniversário, confraternização): um dia, um ou mais espaços, valor fechado.
+model VenueEvent {
+  id              String    @id @default(cuid())
+  venueId         String
+  name            String
+  responsibleName String
+  customerPhone   String
+  /// yyyy-MM-dd
+  date            String
+  startMinute     Int
+  endMinute       Int
+  /// Valor total combinado (centavos); null = a combinar
+  priceCents      Int?
+  paymentMethod   String    @default("unpaid")
+  notes           String?
+  /// confirmed | cancelled
+  status          String    @default("confirmed")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  venue           Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  bookings        Booking[]
+
+  @@index([venueId, date])
 }
 
 /// Agenda fechada num dia (ou período de dias), inteiro ou num horário, em todos os espaços ou em alguns.
@@ -225,15 +251,19 @@ model Booking {
   publicTokenHash String?  @unique
   /// Turma que originou esta marcação (recurrence = "class")
   classId         String?
+  /// Evento que ocupa este espaço (recurrence = "event"); customerName guarda o nome do evento
+  eventId         String?
   createdAt       DateTime @default(now())
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
 
   @@unique([seriesId, date])
   @@unique([classId, date])
   @@index([fieldId, date])
   @@index([seriesId])
   @@index([classId])
+  @@index([eventId])
   @@index([source, createdAt])
 }
 
