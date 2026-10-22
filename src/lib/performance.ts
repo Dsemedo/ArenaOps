@@ -14,6 +14,7 @@ import { fieldCategoryOf, normalizeFieldCategory, type FieldCategory } from "./f
 import { priceForDuration } from "./money";
 import { addDaysISO, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
 import { closedMinutes, isClosed, type ClosureRule } from "./closures";
+import { isVenueModuleEnabled } from "./venue-modules";
 
 export type PerformancePeriod = "week" | "month";
 
@@ -117,6 +118,15 @@ export type VenuePerformance = {
   /** Só no período atual: clientes frequentes que pararam de jogar (sempre da arena toda) */
   lapsedCustomers: LapsedCustomer[];
   scope: PerformanceScope;
+  /**
+   * Comandas fechadas de reservas/eventos do período, separado do faturamento dos espaços.
+   * null = módulo desligado ou recorte por campo (consumo é da arena toda).
+   */
+  consumo: {
+    totalCents: number;
+    comandas: number;
+    topItems: { name: string; quantity: number; totalCents: number }[];
+  } | null;
   /** Campos ativos da arena, para o seletor de recorte */
   fieldOptions: { id: string; name: string; category: FieldCategory }[];
 };
@@ -650,7 +660,41 @@ export function buildPerformance(input: {
     topCustomers,
     lapsedCustomers: [],
     scope: "all",
+    consumo: null,
     fieldOptions: [],
+  };
+}
+
+const TOP_CONSUMO_ITEMS = 5;
+
+/** Comandas fechadas cuja reserva (ou evento) cai no período. */
+async function consumoInRange(venueId: string, start: string, end: string) {
+  const comandas = await prisma.comanda.findMany({
+    where: {
+      venueId,
+      status: "closed",
+      OR: [{ booking: { date: { gte: start, lte: end } } }, { event: { date: { gte: start, lte: end } } }],
+    },
+    select: { items: { select: { name: true, unitPriceCents: true, quantity: true } } },
+  });
+  const byItem = new Map<string, { name: string; quantity: number; totalCents: number }>();
+  let totalCents = 0;
+  for (const c of comandas) {
+    for (const line of c.items) {
+      const cents = line.unitPriceCents * line.quantity;
+      totalCents += cents;
+      const entry = byItem.get(line.name) ?? { name: line.name, quantity: 0, totalCents: 0 };
+      entry.quantity += line.quantity;
+      entry.totalCents += cents;
+      byItem.set(line.name, entry);
+    }
+  }
+  return {
+    totalCents,
+    comandas: comandas.length,
+    topItems: [...byItem.values()]
+      .sort((a, b) => b.quantity - a.quantity || b.totalCents - a.totalCents)
+      .slice(0, TOP_CONSUMO_ITEMS),
   };
 }
 
@@ -776,6 +820,9 @@ export async function getVenuePerformance(
   // Sumido é cliente da arena: quem só trocou de campo não sumiu.
   if (withLapsed) performance.lapsedCustomers = lapsedCustomers(venue.fields, bookings, series, now);
   performance.scope = scope;
+  if (scope === "all" && (await isVenueModuleEnabled(venueId, "comandas"))) {
+    performance.consumo = await consumoInRange(venueId, range.start, range.end);
+  }
   performance.fieldOptions = venue.fields
     .filter((f) => f.active)
     .sort((a, b) => a.sortOrder - b.sortOrder)

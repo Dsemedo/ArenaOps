@@ -121,6 +121,61 @@ model Venue {
   classGroups  ClassGroup[]
   closures     VenueClosure[]
   events       VenueEvent[]
+  saleItems    SaleItem[]
+  comandas     Comanda[]
+}
+
+/// Item que a arena vende (bebida, comida…) para lançar nas comandas.
+model SaleItem {
+  id         String   @id @default(cuid())
+  venueId    String
+  name       String
+  priceCents Int
+  /// bebida | comida | outro
+  category   String   @default("outro")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  venue      Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  lines      ComandaItem[]
+
+  @@index([venueId])
+}
+
+/// Consumo de uma reserva (ou do evento inteiro). Uma por reserva e uma por evento.
+model Comanda {
+  id            String    @id @default(cuid())
+  venueId       String
+  bookingId     String?   @unique
+  eventId       String?   @unique
+  /// open | closed
+  status        String    @default("open")
+  /// Forma de pagamento registrada ao fechar
+  paymentMethod String?
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  venue         Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  booking       Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  event         VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  items         ComandaItem[]
+
+  @@index([venueId, status])
+}
+
+/// Linha da comanda: nome e preço copiados do item no momento do lançamento.
+model ComandaItem {
+  id             String    @id @default(cuid())
+  comandaId      String
+  saleItemId     String?
+  name           String
+  unitPriceCents Int
+  quantity       Int
+  createdAt      DateTime  @default(now())
+  comanda        Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  saleItem       SaleItem? @relation(fields: [saleItemId], references: [id], onDelete: SetNull)
+
+  @@index([comandaId])
 }
 
 /// Evento combinado direto com o dono (aniversário, confraternização): um dia, um ou mais espaços, valor fechado.
@@ -144,6 +199,7 @@ model VenueEvent {
   updatedAt       DateTime  @updatedAt
   venue           Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
   bookings        Booking[]
+  comanda         Comanda?
 
   @@index([venueId, date])
 }
@@ -257,6 +313,7 @@ model Booking {
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
   event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  comanda         Comanda?
 
   @@unique([seriesId, date])
   @@unique([classId, date])

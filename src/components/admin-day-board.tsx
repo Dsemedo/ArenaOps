@@ -25,8 +25,10 @@ import { AdminPerformancePanel } from "./admin-performance";
 import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
 import type { ClosureDTO } from "./closure-sheet";
 import { AdminEventsPanel, type EventDTO } from "./admin-events";
+import { AdminComandasPanel, BookingComanda } from "./admin-comandas";
+import type { ComandaDTO, ComandaSummary, SaleItemDTO } from "@/lib/comandas";
 
-type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "eventos" | "config";
+type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "eventos" | "comandas" | "config";
 
 /** Soft refresh while Agenda is open; manual reload / date change still updates immediately. */
 const AGENDA_POLL_MS = 2 * 60 * 1000;
@@ -37,6 +39,7 @@ const TABS: { id: TabId; label: string; shortLabel: string; module?: VenueModule
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", module: "mensalistas" },
   { id: "turmas", label: "Turmas", shortLabel: "Turmas", module: "turmas" },
   { id: "eventos", label: "Eventos", shortLabel: "Eventos", module: "eventos" },
+  { id: "comandas", label: "Comandas", shortLabel: "Comandas", module: "comandas" },
   { id: "config", label: "Configurações", shortLabel: "Ajustes" },
 ];
 
@@ -46,6 +49,7 @@ function normalizeTab(tab: string | null): TabId {
     tab === "mensalistas" ||
     tab === "turmas" ||
     tab === "eventos" ||
+    tab === "comandas" ||
     tab === "config"
   ) {
     return tab;
@@ -141,6 +145,9 @@ export function AdminDayBoard({
   canEditClasses = false,
   events = [],
   canEditEvents = false,
+  saleItems = [],
+  comandas = [],
+  comandaSummaries = {},
   isSystemAdmin = false,
   venueName,
   roleLine,
@@ -170,6 +177,9 @@ export function AdminDayBoard({
   canEditClasses?: boolean;
   events?: EventDTO[];
   canEditEvents?: boolean;
+  saleItems?: SaleItemDTO[];
+  comandas?: ComandaDTO[];
+  comandaSummaries?: Record<string, ComandaSummary>;
   isSystemAdmin?: boolean;
   venueName: string;
   roleLine: string;
@@ -194,6 +204,9 @@ export function AdminDayBoard({
   });
   const [isDatePending, startDateTransition] = useTransition();
   const [focusEventId, setFocusEventId] = useState<string | null>(null);
+  const [comandaBookingId, setComandaBookingId] = useState<string | null>(null);
+  // Dono e gerente lançam; cadastrar itens e reabrir comanda fechada é só do dono.
+  const comandasOn = modules.comandas && canCreateBookings;
 
   useEffect(() => {
     if (!tabAllowed(activeTab)) setActiveTab("dia");
@@ -271,10 +284,22 @@ export function AdminDayBoard({
                 }
               : undefined
           }
+          comandaSummaries={comandasOn ? comandaSummaries : undefined}
+          onOpenComanda={comandasOn ? setComandaBookingId : undefined}
           canCreateBookings={canCreateBookings}
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
+        />
+      )}
+      {comandasOn && comandaBookingId && (
+        <BookingComanda
+          key={comandaBookingId}
+          slug={slug}
+          bookingId={comandaBookingId}
+          saleItems={saleItems}
+          canReopen={canConfigure}
+          onClose={() => setComandaBookingId(null)}
         />
       )}
       {activeTab === "desempenho" && canConfigure && modules.desempenho && (
@@ -307,6 +332,15 @@ export function AdminDayBoard({
           today={today}
           canEdit={canEditEvents}
           focusEventId={focusEventId}
+        />
+      )}
+      {activeTab === "comandas" && comandasOn && (
+        <AdminComandasPanel
+          slug={slug}
+          comandas={comandas}
+          saleItems={saleItems}
+          canEditItems={canConfigure}
+          canReopen={canConfigure}
         />
       )}
       {activeTab === "config" && canConfigure && (

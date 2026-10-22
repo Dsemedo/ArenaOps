@@ -46,6 +46,7 @@ import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
 import type { ShiftNotice } from "@/lib/notice-shifts";
 import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } from "@/lib/closures";
+import type { ComandaSummary } from "@/lib/comandas";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -305,6 +306,19 @@ function EventTag() {
   return <Badge tone="lime">Evento</Badge>;
 }
 
+/** Evento usa uma comanda só para todos os espaços. */
+function comandaKey(b: BookingDTO) {
+  return b.eventId ? `evento:${b.eventId}` : b.id;
+}
+
+function ComandaTag({ summary }: { summary: ComandaSummary }) {
+  return (
+    <Badge tone={summary.status === "open" ? "warning" : "muted"}>
+      Comanda {formatBRL(summary.totalCents)}
+    </Badge>
+  );
+}
+
 function PublicLinkTag() {
   return <Badge tone="default">Link</Badge>;
 }
@@ -410,6 +424,8 @@ export function AdminSchedule({
   blockedClasses = [],
   closures = [],
   onOpenEvent,
+  comandaSummaries,
+  onOpenComanda,
   canCreateBookings = false,
   canConfirmBookings = false,
   canManageBookings = false,
@@ -426,6 +442,9 @@ export function AdminSchedule({
   closures?: (ClosureRule & { reason: string | null })[];
   /** Com o módulo Eventos ligado: abre o evento na aba Eventos */
   onOpenEvent?: (eventId: string) => void;
+  /** Com o módulo Comandas ligado: comandas do dia (chave = reserva ou `evento:<id>`) */
+  comandaSummaries?: Record<string, ComandaSummary>;
+  onOpenComanda?: (bookingId: string) => void;
   canCreateBookings?: boolean;
   canConfirmBookings?: boolean;
   canManageBookings?: boolean;
@@ -678,6 +697,7 @@ export function AdminSchedule({
                     bookings={fieldBookings}
                     gaps={bookedOnly ? [] : gaps}
                     closed={fieldClosed}
+                    comandaSummaries={comandaSummaries}
                     venueName={venue.name}
                     canCreate={canCreateBookings}
                     onBookingClick={setSelected}
@@ -720,6 +740,8 @@ export function AdminSchedule({
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
           onOpenEvent={onOpenEvent}
+          comanda={selected && comandaSummaries ? comandaSummaries[comandaKey(selected)] : undefined}
+          onOpenComanda={onOpenComanda}
           onClose={() => setSelected(null)}
         />
       )}
@@ -733,6 +755,7 @@ function Timeline({
   bookings,
   gaps,
   closed = [],
+  comandaSummaries,
   venueName,
   canCreate = false,
   onBookingClick,
@@ -741,6 +764,7 @@ function Timeline({
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
   closed?: ClosedBlock[];
+  comandaSummaries?: Record<string, ComandaSummary>;
   venueName: string;
   canCreate?: boolean;
   onBookingClick: (b: BookingDTO) => void;
@@ -832,6 +856,7 @@ function Timeline({
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.recurrence === "class" && <TurmaTag />}
                   {b.eventId && <EventTag />}
+                  {comandaSummaries?.[comandaKey(b)] && <ComandaTag summary={comandaSummaries[comandaKey(b)]} />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                   {b.notRealized && <NotRealizedTag />}
                 </span>
@@ -1191,6 +1216,8 @@ function BookingDetailSheet({
   canManageBookings = false,
   canEditMensalistas = false,
   onOpenEvent,
+  comanda,
+  onOpenComanda,
   onClose,
 }: {
   booking: BookingDTO;
@@ -1201,6 +1228,9 @@ function BookingDetailSheet({
   canManageBookings?: boolean;
   canEditMensalistas?: boolean;
   onOpenEvent?: (eventId: string) => void;
+  /** Comanda já aberta para esta reserva (ou para o evento dela) */
+  comanda?: ComandaSummary;
+  onOpenComanda?: (bookingId: string) => void;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -1415,6 +1445,22 @@ function BookingDetailSheet({
           message={`Olá ${booking.responsibleName}! Aqui é da Arena ${venue.name} — sobre seu horário ${minuteToTime(booking.startMinute)}–${minuteToTime(booking.endMinute)}.`}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
         />
+
+        {onOpenComanda && (comanda || booking.status === "confirmed") && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            onClick={() => {
+              onClose();
+              onOpenComanda(booking.id);
+            }}
+          >
+            {comanda
+              ? `Ver comanda · ${formatBRL(comanda.totalCents)}${comanda.status === "closed" ? " (fechada)" : ""}`
+              : "Abrir comanda"}
+          </Button>
+        )}
 
         {booking.eventId ? (
           onOpenEvent && (

@@ -771,6 +771,39 @@ function SourcesCard({ data }: { data: VenuePerformance }) {
   );
 }
 
+function ConsumoCard({ data }: { data: VenuePerformance }) {
+  const c = data.consumo;
+  if (!c) return null;
+  return (
+    <Card title="Consumo das comandas">
+      {c.comandas === 0 ? (
+        <p className="text-sm text-muted">Nenhuma comanda fechada neste período.</p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-ink">
+            <span className="font-display text-xl font-bold tabular-nums">{formatBRL(c.totalCents)}</span>{" "}
+            <span className="text-muted">
+              em {c.comandas} {c.comandas === 1 ? "comanda" : "comandas"} · média{" "}
+              {formatBRL(Math.round(c.totalCents / c.comandas))}
+            </span>
+          </p>
+          <ol className="space-y-1.5">
+            {c.topItems.map((item) => (
+              <li key={item.name} className="flex items-center justify-between gap-3 text-sm">
+                <span className="truncate text-ink">{item.name}</span>
+                <span className="shrink-0 tabular-nums text-muted">
+                  {item.quantity} un. · <span className="font-semibold text-ink">{formatBRL(item.totalCents)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted">Fora do faturamento dos espaços acima.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function TopCustomersCard({ data }: { data: VenuePerformance }) {
   if (data.topCustomers.length === 0) return null;
   return (
@@ -1060,6 +1093,7 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
               <FieldsCard data={shown} onSelect={selectFromCard} />
               <div className="space-y-4">
                 <SourcesCard data={shown} />
+                <ConsumoCard data={shown} />
                 <TopCustomersCard data={shown} />
                 <LapsedCustomersCard data={shown} />
               </div>

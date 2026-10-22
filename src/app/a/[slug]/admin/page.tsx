@@ -16,12 +16,16 @@ import { addDaysISO, hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@
 
 /** Quantos dias de eventos passados a aba mostra. */
 const EVENTS_PAST_DAYS = 60;
+/** Comandas fechadas que a aba Comandas lista. */
+const COMANDAS_CLOSED_DAYS = 30;
 import { AdminDayBoard } from "@/components/admin-day-board";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
 import { venueShiftNotice } from "@/lib/notice-shifts";
+import { COMANDA_INCLUDE, toComandaDTO } from "@/lib/comanda-data";
+import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas";
 
 export default async function AdminPage({
   params,
@@ -72,6 +76,8 @@ export default async function AdminPage({
     dayClosureRows,
     upcomingClosureRows,
     eventRows,
+    saleItemRows,
+    comandaRows,
   ] = await Promise.all([
       prisma.booking.findMany({
         where: {
@@ -151,7 +157,47 @@ export default async function AdminPage({
             take: 200,
           })
         : Promise.resolve([]),
+      modules.comandas
+        ? prisma.saleItem.findMany({
+            where: { venueId: venue.id },
+            orderBy: [{ active: "desc" }, { name: "asc" }],
+          })
+        : Promise.resolve([]),
+      modules.comandas
+        ? prisma.comanda.findMany({
+            where: {
+              venueId: venue.id,
+              OR: [
+                { status: "open" },
+                { closedAt: { gte: new Date(Date.now() - COMANDAS_CLOSED_DAYS * 86_400_000) } },
+              ],
+            },
+            include: COMANDA_INCLUDE,
+            orderBy: { updatedAt: "desc" },
+            take: 150,
+          })
+        : Promise.resolve([]),
     ]);
+
+  // Comandas das reservas do dia (para a Agenda), mesmo que sejam antigas.
+  const dayComandas = modules.comandas
+    ? await prisma.comanda.findMany({
+        where: {
+          venueId: venue.id,
+          OR: [
+            { bookingId: { in: bookings.map((b) => b.id) } },
+            { eventId: { in: bookings.flatMap((b) => (b.eventId ? [b.eventId] : [])) } },
+          ],
+        },
+        select: {
+          id: true,
+          status: true,
+          bookingId: true,
+          eventId: true,
+          items: { select: { unitPriceCents: true, quantity: true } },
+        },
+      })
+    : [];
 
   const venueDTO = {
     id: venue.id,
@@ -217,6 +263,26 @@ export default async function AdminPage({
     fieldName: fieldNameById.get(b.fieldId),
     eventId: b.eventId,
   }));
+
+  const saleItemsDTO = saleItemRows.map((i) => ({
+    id: i.id,
+    name: i.name,
+    priceCents: i.priceCents,
+    category: saleCategoryOf(i.category),
+    active: i.active,
+  }));
+  const comandasDTO = comandaRows.map((c) => toComandaDTO(c, fieldNameById));
+  /** Chave: id da reserva, ou `evento:<id>` para comanda de evento. */
+  const comandaSummaries: Record<string, ComandaSummary> = {};
+  for (const c of dayComandas) {
+    const key = c.eventId ? `evento:${c.eventId}` : c.bookingId;
+    if (!key) continue;
+    comandaSummaries[key] = {
+      id: c.id,
+      status: c.status === "closed" ? "closed" : "open",
+      totalCents: linesTotal(c.items),
+    };
+  }
 
   const eventsDTO = eventRows.map((e) => ({
     id: e.id,
@@ -335,6 +401,9 @@ export default async function AdminPage({
       canEditClasses={canEditClasses}
       events={eventsDTO}
       canEditEvents={canEditEvents}
+      saleItems={saleItemsDTO}
+      comandas={comandasDTO}
+      comandaSummaries={comandaSummaries}
       isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
       roleLine={`${
