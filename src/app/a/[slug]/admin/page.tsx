@@ -59,8 +59,16 @@ export default async function AdminPage({
 
   const arenaNow = nowInArenaTimeZone();
 
-  const [bookings, blockedMensalistas, blockedClasses, weeklySeriesRows, classRows, pendingRows] =
-    await Promise.all([
+  const [
+    bookings,
+    blockedMensalistas,
+    blockedClasses,
+    weeklySeriesRows,
+    classRows,
+    pendingRows,
+    dayClosureRows,
+    upcomingClosureRows,
+  ] = await Promise.all([
       prisma.booking.findMany({
         where: {
           date,
@@ -114,6 +122,17 @@ export default async function AdminPage({
               ballRentalCents: true,
               sandSport: true,
             },
+          })
+        : Promise.resolve([]),
+      prisma.venueClosure.findMany({
+        where: { venueId: venue.id, startDate: { lte: date }, endDate: { gte: date } },
+        orderBy: { createdAt: "asc" },
+      }),
+      isOwner
+        ? prisma.venueClosure.findMany({
+            where: { venueId: venue.id, endDate: { gte: arenaNow.date } },
+            orderBy: [{ startDate: "asc" }, { startMinute: "asc" }],
+            take: 50,
           })
         : Promise.resolve([]),
     ]);
@@ -233,6 +252,18 @@ export default async function AdminPage({
     students: c.students,
   }));
 
+  const toClosureDTO = (c: (typeof dayClosureRows)[number]) => ({
+    id: c.id,
+    startDate: c.startDate,
+    endDate: c.endDate,
+    startMinute: c.startMinute,
+    endMinute: c.endMinute,
+    fieldIds: c.fieldIds,
+    reason: c.reason,
+  });
+  const dayClosuresDTO = dayClosureRows.map(toClosureDTO);
+  const upcomingClosuresDTO = upcomingClosureRows.map(toClosureDTO);
+
   const canConfigure = access.role === "owner";
   // Gerente marca avulso, confirma reserva do link e marca "não pagou / não veio".
   const canCreateBookings = access.role === "owner" || access.role === "manager";
@@ -260,6 +291,9 @@ export default async function AdminPage({
       classGroups={classGroupsDTO}
       blockedMensalistas={blockedMensalistas}
       blockedClasses={blockedClasses}
+      dayClosures={dayClosuresDTO}
+      upcomingClosures={upcomingClosuresDTO}
+      today={arenaNow.date}
       modules={modules}
       canConfigure={canConfigure}
       canCreateBookings={canCreateBookings}

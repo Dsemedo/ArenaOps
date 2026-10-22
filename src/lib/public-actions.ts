@@ -223,6 +223,13 @@ export async function createPublicBookingAction(
         error: "Esse horário acabou de ser reservado. Escolha outro.",
       };
     }
+    if (err instanceof Error && err.message === "CLOSED") {
+      return {
+        ok: false,
+        slotTaken: true,
+        error: "Esse horário não está mais disponível. Escolha outro.",
+      };
+    }
     console.error("Public booking failed:", err);
     return { ok: false, error: "Não foi possível concluir a reserva. Tente novamente." };
   }

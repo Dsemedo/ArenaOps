@@ -60,10 +60,8 @@ export async function ensureWeeklyBookingsForDate(venueId: string, dateISO: stri
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg === "CONFLICT") {
-        // Slot already taken by a one-off booking — skip materialization
-        continue;
-      }
+      // Horário já ocupado por avulso, ou agenda fechada nesse dia: não entra.
+      if (msg === "CONFLICT" || msg === "CLOSED") continue;
       throw err;
     }
   }

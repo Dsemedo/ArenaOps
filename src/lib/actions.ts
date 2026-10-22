@@ -70,6 +70,9 @@ function bookingFailure(err: unknown, fallback: string) {
   if (msg === "CONFLICT") {
     return { ok: false as const, error: "Horário já ocupado neste campo" };
   }
+  if (msg === "CLOSED") {
+    return { ok: false as const, error: "A agenda está fechada nesse horário" };
+  }
   if (USER_FACING_BOOKING_ERRORS.has(msg)) {
     return { ok: false as const, error: msg };
   }

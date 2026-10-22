@@ -45,6 +45,7 @@ import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
 import type { ShiftNotice } from "@/lib/notice-shifts";
+import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } from "@/lib/closures";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -397,6 +398,7 @@ export function AdminSchedule({
   date,
   blockedMensalistas = [],
   blockedClasses = [],
+  closures = [],
   canCreateBookings = false,
   canConfirmBookings = false,
   canManageBookings = false,
@@ -409,6 +411,8 @@ export function AdminSchedule({
   date: string;
   blockedMensalistas?: BlockedMensalista[];
   blockedClasses?: BlockedClass[];
+  /** Fechamentos que valem neste dia */
+  closures?: (ClosureRule & { reason: string | null })[];
   canCreateBookings?: boolean;
   canConfirmBookings?: boolean;
   canManageBookings?: boolean;
@@ -598,7 +602,20 @@ export function AdminSchedule({
           const fieldBookings = confirmed
             .filter((b) => b.fieldId === field.id)
             .sort((a, b) => a.startMinute - b.startMinute);
-          const gaps = computeFreeGaps(openM, closeM, fieldBookings);
+          const fieldClosed = closures
+            .filter((c) => closureAppliesTo(c, field.id, date))
+            .flatMap((c) => {
+              const r = closureRange(c);
+              const startMinute = Math.max(r.startMinute, openM);
+              const endMinute = Math.min(r.endMinute, closeM);
+              if (endMinute <= startMinute) return [];
+              const wholeDay = startMinute === openM && endMinute === closeM;
+              return [{ startMinute, endMinute, wholeDay, reason: c.reason }];
+            });
+          const gaps = computeFreeGaps(openM, closeM, [
+            ...fieldBookings,
+            ...closedRangesFor(closures, field.id, date),
+          ]);
 
           return (
             <section
@@ -618,7 +635,7 @@ export function AdminSchedule({
               </header>
 
               <div className="space-y-1.5 p-2 sm:space-y-2 sm:p-3">
-                {fieldBookings.length === 0 ? (
+                {fieldBookings.length === 0 && fieldClosed.length === 0 ? (
                   bookedOnly ? (
                     <p className="px-1 py-2 text-sm text-muted sm:py-3">Livre o dia todo.</p>
                   ) : canCreateBookings ? (
@@ -647,6 +664,7 @@ export function AdminSchedule({
                   <Timeline
                     bookings={fieldBookings}
                     gaps={bookedOnly ? [] : gaps}
+                    closed={fieldClosed}
                     venueName={venue.name}
                     canCreate={canCreateBookings}
                     onBookingClick={setSelected}
@@ -695,9 +713,12 @@ export function AdminSchedule({
   );
 }
 
+type ClosedBlock = { startMinute: number; endMinute: number; wholeDay: boolean; reason: string | null };
+
 function Timeline({
   bookings,
   gaps,
+  closed = [],
   venueName,
   canCreate = false,
   onBookingClick,
@@ -705,6 +726,7 @@ function Timeline({
 }: {
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
+  closed?: ClosedBlock[];
   venueName: string;
   canCreate?: boolean;
   onBookingClick: (b: BookingDTO) => void;
@@ -712,18 +734,37 @@ function Timeline({
 }) {
   type Item =
     | { kind: "booking"; start: number; booking: BookingDTO }
-    | { kind: "gap"; start: number; gap: { startMinute: number; endMinute: number } };
+    | { kind: "gap"; start: number; gap: { startMinute: number; endMinute: number } }
+    | { kind: "closed"; start: number; block: ClosedBlock };
 
   const items: Item[] = [
     ...bookings.map((b) => ({ kind: "booking" as const, start: b.startMinute, booking: b })),
     ...gaps
       .filter((g) => g.endMinute - g.startMinute >= 15)
       .map((g) => ({ kind: "gap" as const, start: g.startMinute, gap: g })),
+    ...closed.map((c) => ({ kind: "closed" as const, start: c.startMinute, block: c })),
   ].sort((a, b) => a.start - b.start);
 
   return (
     <ul className="space-y-1.5 sm:space-y-2">
       {items.map((item) => {
+        if (item.kind === "closed") {
+          const { block } = item;
+          return (
+            <li
+              key={`c-${block.startMinute}-${block.endMinute}`}
+              className="flex items-center gap-2 rounded-xl border border-danger/20 bg-danger/5 px-3 py-2 text-xs"
+            >
+              <span className="font-semibold text-danger">Fechado</span>
+              <span className="tabular-nums font-medium text-ink">
+                {block.wholeDay
+                  ? "o dia todo"
+                  : `${minuteToTime(block.startMinute)}–${minuteToTime(block.endMinute)}`}
+              </span>
+              {block.reason && <span className="min-w-0 truncate text-muted">· {block.reason}</span>}
+            </li>
+          );
+        }
         if (item.kind === "gap") {
           const label = (
             <>

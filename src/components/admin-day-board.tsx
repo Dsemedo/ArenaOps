@@ -23,6 +23,7 @@ import type { BlockedClass } from "@/lib/classes";
 import type { VenueModuleId } from "@/lib/modules";
 import { AdminPerformancePanel } from "./admin-performance";
 import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
+import type { ClosureDTO } from "./closure-sheet";
 
 type TabId = "dia" | "desempenho" | "mensalistas" | "turmas" | "config";
 
@@ -125,6 +126,9 @@ export function AdminDayBoard({
   classGroups = [],
   blockedMensalistas,
   blockedClasses = [],
+  dayClosures = [],
+  upcomingClosures = [],
+  today,
   modules,
   canConfigure = false,
   canCreateBookings = false,
@@ -148,6 +152,10 @@ export function AdminDayBoard({
   classGroups?: ClassGroupDTO[];
   blockedMensalistas: BlockedMensalista[];
   blockedClasses?: BlockedClass[];
+  dayClosures?: ClosureDTO[];
+  upcomingClosures?: ClosureDTO[];
+  /** Hoje no fuso da arena */
+  today: string;
   modules: Record<VenueModuleId, boolean>;
   canConfigure?: boolean;
   canCreateBookings?: boolean;
@@ -246,6 +254,7 @@ export function AdminDayBoard({
           date={date}
           blockedMensalistas={blockedMensalistas}
           blockedClasses={blockedClasses}
+          closures={dayClosures}
           canCreateBookings={canCreateBookings}
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
@@ -274,7 +283,14 @@ export function AdminDayBoard({
         />
       )}
       {activeTab === "config" && canConfigure && (
-        <AdminConfigPanel fields={fields} venue={venue} slug={slug} logoutAction={logoutAction} />
+        <AdminConfigPanel
+          fields={fields}
+          venue={venue}
+          slug={slug}
+          closures={upcomingClosures}
+          today={today}
+          logoutAction={logoutAction}
+        />
       )}
     </div>
   );

@@ -13,6 +13,7 @@ import { prisma } from "./db";
 import { fieldCategoryOf, normalizeFieldCategory, type FieldCategory } from "./field-category";
 import { priceForDuration } from "./money";
 import { addDaysISO, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
+import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 
 export type PerformancePeriod = "week" | "month";
 
@@ -236,6 +237,7 @@ export function collectOccurrences(
   start: string,
   end: string,
   until?: ArenaNow,
+  closures: ClosureRule[] = [],
 ) {
   const fieldById = new Map(fields.map((f) => [f.id, f]));
   const seriesById = new Map(series.map((s) => [s.id, s]));
@@ -289,6 +291,8 @@ export function collectOccurrences(
         rangesOverlap(s.startMinute, s.endMinute, b.startMinute, b.endMinute),
       );
       if (taken) continue;
+      // Agenda fechada nesse dia: o mensalista não entra (a Agenda também não cria a marcação).
+      if (isClosed(closures, s.fieldId, date, s.startMinute, s.endMinute)) continue;
       if (until && !hasEnded(date, s.endMinute, until)) continue;
 
       const estimated =
@@ -319,14 +323,13 @@ function totals(
   occurrences: Occurrence[],
   cancelled: number,
   activeIds: Set<string>,
-  openMinutesPerField: number,
+  totalOpen: number,
   now: ArenaNow,
 ): PerformanceTotals {
   const priced = occurrences.filter((o) => o.priceCents !== null);
   const revenueCents = sumBy(priced, (o) => o.priceCents ?? 0);
   const ended = occurrences.filter((o) => hasEnded(o.date, o.endMinute, now));
   const missed = ended.filter((o) => o.notRealized);
-  const totalOpen = openMinutesPerField * activeIds.size;
   const bookedActive = sumBy(
     occurrences.filter((o) => activeIds.has(o.fieldId)),
     minutesOf,
@@ -419,19 +422,30 @@ export function buildPerformance(input: {
   fields: FieldRow[];
   bookings: BookingRow[];
   series: SeriesRow[];
+  closures?: ClosureRule[];
 }): VenuePerformance {
   const { period, offset, now, openHour, closeHour, fields, bookings, series } = input;
+  const closures = input.closures ?? [];
   const today = now.date;
   const range = performanceRange(period, today, offset);
-  const current = collectOccurrences(fields, bookings, series, range.start, range.end);
-  const previous = collectOccurrences(fields, bookings, series, range.prevStart, range.prevEnd);
+  const collect = (start: string, end: string, until?: ArenaNow) =>
+    collectOccurrences(fields, bookings, series, start, end, until, closures);
+  const current = collect(range.start, range.end);
+  const previous = collect(range.prevStart, range.prevEnd);
 
   const activeIds = new Set(fields.filter((f) => f.active).map((f) => f.id));
   const openHours = Math.max(0, closeHour - openHour);
-  const daysOf = (start: string, end: string) =>
-    differenceInCalendarDays(parseISO(end), parseISO(start)) + 1;
-  const openPerField = openHours * 60 * daysOf(range.start, range.end);
-  const prevOpenPerField = openHours * 60 * daysOf(range.prevStart, range.prevEnd);
+  const openM = openHour * 60;
+  const closeM = closeHour * 60;
+  /** Minutos abertos dos espaços no período, descontando a agenda fechada. */
+  const openMinutes = (fieldIds: Iterable<string>, start: string, end: string) => {
+    const dates = datesBetween(start, end);
+    let total = 0;
+    for (const fieldId of fieldIds) {
+      for (const d of dates) total += closeM - openM - closedMinutes(closures, fieldId, d, openM, closeM);
+    }
+    return Math.max(0, total);
+  };
   const occ = current.occurrences;
 
   const ongoing = range.start <= today && today <= range.end;
@@ -441,14 +455,27 @@ export function buildPerformance(input: {
   const prevNow = ongoing ? previousDayCut(range, elapsedDays) : undefined;
   let toDate: VenuePerformance["toDate"] = null;
   if (prevNow && elapsedDays > 0) {
-    const elapsedOpen = openHours * 60 * elapsedDays;
-    const cur = collectOccurrences(fields, bookings, series, range.start, range.end, dayCut);
-    const prev = collectOccurrences(fields, bookings, series, range.prevStart, range.prevEnd, prevNow);
+    const cur = collect(range.start, range.end, dayCut);
+    const prev = collect(range.prevStart, range.prevEnd, prevNow);
+    const currentEnd = addDaysISO(today, -1);
+    const previousEnd = addDaysISO(prevNow.date, -1);
     toDate = {
-      current: totals(cur.occurrences, cur.cancelled, activeIds, elapsedOpen, dayCut),
-      previous: totals(prev.occurrences, prev.cancelled, activeIds, elapsedOpen, prevNow),
-      currentEnd: addDaysISO(today, -1),
-      previousEnd: addDaysISO(prevNow.date, -1),
+      current: totals(
+        cur.occurrences,
+        cur.cancelled,
+        activeIds,
+        openMinutes(activeIds, range.start, currentEnd),
+        dayCut,
+      ),
+      previous: totals(
+        prev.occurrences,
+        prev.cancelled,
+        activeIds,
+        openMinutes(activeIds, range.prevStart, previousEnd),
+        prevNow,
+      ),
+      currentEnd,
+      previousEnd,
     };
   }
 
@@ -458,6 +485,7 @@ export function buildPerformance(input: {
       const mine = occ.filter((o) => o.fieldId === f.id);
       if (!f.active && mine.length === 0) return [];
       const bookedMinutes = sumBy(mine, minutesOf);
+      const fieldOpen = f.active ? openMinutes([f.id], range.start, range.end) : 0;
       return [
         {
           id: f.id,
@@ -465,8 +493,7 @@ export function buildPerformance(input: {
           bookings: mine.length,
           bookedMinutes,
           revenueCents: sumBy(mine, (o) => o.priceCents ?? 0),
-          occupancy:
-            f.active && openPerField > 0 ? Math.min(1, bookedMinutes / openPerField) : null,
+          occupancy: f.active && fieldOpen > 0 ? Math.min(1, bookedMinutes / fieldOpen) : null,
         },
       ];
     });
@@ -483,7 +510,7 @@ export function buildPerformance(input: {
 
   const heatRange = heatmapWindow(range.end, today);
   const heatDates = datesBetween(heatRange.start, heatRange.end);
-  const heatOcc = collectOccurrences(fields, bookings, series, heatRange.start, heatRange.end).occurrences;
+  const heatOcc = collect(heatRange.start, heatRange.end).occurrences;
   const hours = Array.from({ length: openHours }, (_, i) => openHour + i);
   const bands = DAY_BANDS.map((b) => ({
     label: b.label,
@@ -506,15 +533,24 @@ export function buildPerformance(input: {
     hours,
     bands,
     rows: weekdays.map((weekday) => {
-      const daysWithWeekday = heatDates.filter((d) => weekdayOf(d) === weekday).length;
-      const capacity = daysWithWeekday * activeIds.size * 60;
+      const days = heatDates.filter((d) => weekdayOf(d) === weekday);
+      const capacityAt = (h: number) => {
+        let total = 0;
+        for (const fieldId of activeIds) {
+          for (const d of days) total += 60 - closedMinutes(closures, fieldId, d, h * 60, (h + 1) * 60);
+        }
+        return total;
+      };
       const bookedAt = (h: number) => booked.get(`${weekday}|${h}`) ?? 0;
       return {
         weekday,
-        cells: hours.map((h) => (capacity > 0 ? Math.min(1, bookedAt(h) / capacity) : null)),
+        cells: hours.map((h) => {
+          const capacity = capacityAt(h);
+          return capacity > 0 ? Math.min(1, bookedAt(h) / capacity) : null;
+        }),
         bands: bands.map((b) => {
           const bandHours = hours.filter((h) => h >= b.from && h < b.to);
-          const bandCapacity = capacity * bandHours.length;
+          const bandCapacity = sumBy(bandHours, capacityAt);
           return bandCapacity > 0 ? Math.min(1, sumBy(bandHours, bookedAt) / bandCapacity) : null;
         }),
       };
@@ -545,8 +581,14 @@ export function buildPerformance(input: {
     end: range.end,
     today,
     nowMinute: now.minute,
-    current: totals(occ, current.cancelled, activeIds, openPerField, now),
-    previous: totals(previous.occurrences, previous.cancelled, activeIds, prevOpenPerField, now),
+    current: totals(occ, current.cancelled, activeIds, openMinutes(activeIds, range.start, range.end), now),
+    previous: totals(
+      previous.occurrences,
+      previous.cancelled,
+      activeIds,
+      openMinutes(activeIds, range.prevStart, range.prevEnd),
+      now,
+    ),
     previousStart: range.prevStart,
     previousEnd: range.prevEnd,
     ongoing,
@@ -641,7 +683,7 @@ export async function getVenuePerformance(
   const from = candidatesFrom.sort()[0];
   const to = candidatesTo.sort().at(-1) ?? range.end;
   const fieldIds = venue.fields.map((f) => f.id);
-  const [bookings, series] = await Promise.all([
+  const [bookings, series, closures] = await Promise.all([
     prisma.booking.findMany({
       where: { fieldId: { in: fieldIds }, date: { gte: from, lte: to } },
       select: {
@@ -679,6 +721,10 @@ export async function getVenuePerformance(
         customerPhone: true,
       },
     }),
+    prisma.venueClosure.findMany({
+      where: { venueId, startDate: { lte: to }, endDate: { gte: from } },
+      select: { startDate: true, endDate: true, startMinute: true, endMinute: true, fieldIds: true },
+    }),
   ]);
 
   const scopedIds = new Set(scopedFields.map((f) => f.id));
@@ -691,6 +737,7 @@ export async function getVenuePerformance(
     fields: scopedFields,
     bookings: bookings.filter((b) => scopedIds.has(b.fieldId)),
     series: series.filter((s) => scopedIds.has(s.fieldId)),
+    closures,
   });
   // Sumido é cliente da arena: quem só trocou de campo não sumiu.
   if (withLapsed) performance.lapsedCustomers = lapsedCustomers(venue.fields, bookings, series, now);

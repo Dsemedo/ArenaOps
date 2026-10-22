@@ -214,7 +214,7 @@ export function DatePickerPopover({
       role="dialog"
       aria-label="Escolher data"
       style={{ top: pos.top, left: pos.left }}
-      className="fixed z-[90] w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
+      className="fixed z-[110] w-[17.5rem] -translate-x-1/2 rounded-2xl border border-line bg-white p-3 shadow-lg animate-fade-up"
     >
       <div className="mb-2 flex items-center justify-between gap-1">
         <button

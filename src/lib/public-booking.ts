@@ -3,6 +3,7 @@ import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
+import { closedRangesFor } from "./closures";
 import {
   NOTICE_PREVIOUS_DAY,
   noticeForStart,
@@ -141,14 +142,20 @@ export async function getPublicAvailability(
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
 
-  const bookings = await prisma.booking.findMany({
-    where: {
-      date,
-      fieldId: { in: activeFields.map((f) => f.id) },
-      status: "confirmed",
-    },
-    select: { fieldId: true, startMinute: true, endMinute: true },
-  });
+  const [bookings, closures] = await Promise.all([
+    prisma.booking.findMany({
+      where: {
+        date,
+        fieldId: { in: activeFields.map((f) => f.id) },
+        status: "confirmed",
+      },
+      select: { fieldId: true, startMinute: true, endMinute: true },
+    }),
+    prisma.venueClosure.findMany({
+      where: { venueId: venue.id, startDate: { lte: date }, endDate: { gte: date } },
+      select: { startDate: true, endDate: true, startMinute: true, endMinute: true, fieldIds: true },
+    }),
+  ]);
 
   const notice = venueShiftNotice(venue);
   const grid = buildStartGrid(venue.openHour, venue.closeHour).filter((start) =>
@@ -157,7 +164,10 @@ export async function getPublicAvailability(
   const closeMinute = venue.closeHour * 60;
 
   return activeFields.map((field) => {
-    const taken = bookings.filter((b) => b.fieldId === field.id);
+    const taken = [
+      ...bookings.filter((b) => b.fieldId === field.id),
+      ...closedRangesFor(closures, field.id, date),
+    ];
     const maxDuration = hasFlexibleDuration(fieldCategoryOf(field.category))
       ? closeMinute
       : PUBLIC_MAX_DURATION_MINUTES;

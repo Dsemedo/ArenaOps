@@ -58,7 +58,7 @@ export async function ensureClassBookingsForDate(venueId: string, dateISO: strin
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg === "CONFLICT") continue;
+      if (msg === "CONFLICT" || msg === "CLOSED") continue;
       throw err;
     }
   }

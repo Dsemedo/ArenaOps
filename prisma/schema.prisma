@@ -119,6 +119,27 @@ model Venue {
   logo         VenueLogo?
   modules      VenueModule[]
   classGroups  ClassGroup[]
+  closures     VenueClosure[]
+}
+
+/// Agenda fechada num dia (ou período de dias), inteiro ou num horário, em todos os espaços ou em alguns.
+model VenueClosure {
+  id          String   @id @default(cuid())
+  venueId     String
+  /// yyyy-MM-dd; igual a endDate quando é um dia só
+  startDate   String
+  endDate     String
+  /// null = dia inteiro; senão vale esse horário em cada dia do período
+  startMinute Int?
+  endMinute   Int?
+  /// Vazio = todos os espaços
+  fieldIds    String[]
+  /// Interno, só o painel vê
+  reason      String?
+  createdAt   DateTime @default(now())
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, startDate, endDate])
 }
 
 /// Módulo liberado (ou não) para a arena pelo admin do sistema.

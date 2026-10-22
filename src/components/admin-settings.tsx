@@ -14,6 +14,9 @@ import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { ChangePasswordButton } from "./change-password";
 import { InstallAppButton } from "./install-app";
 import { Sheet, type FieldDTO, type VenueDTO } from "./admin-panels";
+import { ClosureSheet, type ClosureDTO } from "./closure-sheet";
+import { deleteClosureAction } from "@/lib/closure-actions";
+import { closureTimeLabel } from "@/lib/closures";
 import {
   addFieldAction,
   deleteFieldAction,
@@ -32,7 +35,7 @@ import {
   uploadFieldPhotoAction,
   uploadVenueLogoAction,
 } from "@/lib/actions";
-import { formatNotice } from "@/lib/time";
+import { formatCompactDateLabel, formatNotice, formatShortDate } from "@/lib/time";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME, pickBrandColor } from "@/lib/brand-color";
 import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL } from "@/lib/field-category";
@@ -57,7 +60,7 @@ import {
 
 type ActionResult = { ok: true } | { ok: false; error: string };
 
-const SECTIONS = ["campos", "precos", "horario", "regras", "pix", "aparencia", "dados"] as const;
+const SECTIONS = ["campos", "precos", "horario", "fechados", "regras", "pix", "aparencia", "dados"] as const;
 type SectionId = (typeof SECTIONS)[number];
 
 const DISCARD_MESSAGE = "Você tem alterações não salvas. Sair sem salvar?";
@@ -100,11 +103,16 @@ export function AdminConfigPanel({
   fields,
   venue,
   slug,
+  closures,
+  today,
   logoutAction,
 }: {
   fields: FieldDTO[];
   venue: VenueDTO;
   slug: string;
+  /** Fechamentos de hoje em diante */
+  closures: ClosureDTO[];
+  today: string;
   logoutAction: () => Promise<void>;
 }) {
   const linkAvailable = venue.publicBookingAvailable;
@@ -210,6 +218,9 @@ export function AdminConfigPanel({
         {section === "campos" && <FieldsScreen {...screen} fields={fields} />}
         {section === "precos" && <PricesScreen {...screen} fields={fields} />}
         {section === "horario" && <HoursScreen {...screen} />}
+        {section === "fechados" && (
+          <ClosuresScreen {...screen} closures={closures} fields={fields} today={today} />
+        )}
         {section === "regras" && <RulesScreen {...screen} />}
         {section === "pix" && <PixScreen {...screen} />}
         {section === "aparencia" && <AppearanceScreen {...screen} />}
@@ -276,6 +287,15 @@ export function AdminConfigPanel({
           title="Horário de funcionamento"
           summary={`Das ${hourLabel(venue.openHour)} às ${hourLabel(venue.closeHour)}, todos os dias`}
           onClick={() => open("horario")}
+        />
+        <SettingsRow
+          title="Dias e horários fechados"
+          summary={
+            closures.length === 0
+              ? "Nenhum fechamento marcado"
+              : `${plural(closures.length, "fechamento", "fechamentos")} · próximo em ${formatShortDate(closures[0].startDate)}`
+          }
+          onClick={() => open("fechados")}
         />
       </SettingsGroup>
 
@@ -1128,6 +1148,90 @@ function HoursScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
           </Select>
         </div>
       </ScreenForm>
+    </>
+  );
+}
+
+function ClosuresScreen({
+  onBack,
+  slug,
+  venue,
+  closures,
+  fields,
+  today,
+}: ScreenProps & { closures: ClosureDTO[]; fields: FieldDTO[]; today: string }) {
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const fieldName = new Map(fields.map((f) => [f.id, f.name]));
+
+  function reopen(c: ClosureDTO) {
+    if (!window.confirm("Reabrir esses horários? Reservas canceladas no fechamento não voltam.")) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await deleteClosureAction(slug, c.id);
+        if (!result.ok) setError(result.error);
+      } catch {
+        setError(SAVE_FAILED);
+      }
+    });
+  }
+
+  return (
+    <>
+      <ScreenHeader
+        title="Dias e horários fechados"
+        description="Horários fechados somem da reserva pelo link e não recebem marcações, mensalistas nem turmas."
+        onBack={onBack}
+      />
+      <div className="space-y-3">
+        <Button type="button" className="w-full" onClick={() => setCreating(true)}>
+          Fechar dia ou horário
+        </Button>
+        {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+        {closures.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-line bg-white/50 p-5 text-center text-sm text-muted">
+            Nenhum fechamento marcado.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
+            {closures.map((c) => (
+              <li key={c.id} className="flex items-start gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-ink">
+                    {c.startDate === c.endDate
+                      ? formatCompactDateLabel(c.startDate)
+                      : `${formatShortDate(c.startDate)} a ${formatShortDate(c.endDate)}`}
+                    <span className="font-normal text-muted"> · {closureTimeLabel(c)}</span>
+                  </span>
+                  <span className="block truncate text-xs text-muted">
+                    {c.fieldIds.length === 0
+                      ? "Todos os espaços"
+                      : c.fieldIds.map((id) => fieldName.get(id) ?? "Espaço removido").join(", ")}
+                    {c.reason ? ` · ${c.reason}` : ""}
+                  </span>
+                </span>
+                <Button type="button" variant="ghost" disabled={pending} onClick={() => reopen(c)}>
+                  Reabrir
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {creating && (
+        <ClosureSheet
+          slug={slug}
+          venueName={venue.name}
+          today={today}
+          defaultDate={today}
+          openHour={venue.openHour}
+          closeHour={venue.closeHour}
+          fields={fields}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </>
   );
 }

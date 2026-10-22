@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { rangesOverlap } from "./time";
+import { isClosed } from "./closures";
 
 export type BookingFields = {
   fieldId: string;
@@ -35,10 +36,29 @@ export type UpdateBookingInput = BookingFields & {
 };
 
 const MAX_RETRIES = 5;
+/** Erros que não adianta tentar de novo. */
+const FINAL_ERRORS = new Set(["CONFLICT", "CLOSED", "Reserva não encontrada"]);
 
-/** Trava o campo, checa conflito e cria a reserva dentro de uma transação já aberta. */
+/** Com o campo já travado: recusa horário que cai num fechamento da agenda. */
+async function assertNotClosedInTx(
+  tx: Prisma.TransactionClient,
+  fieldId: string,
+  date: string,
+  startMinute: number,
+  endMinute: number,
+) {
+  const field = await tx.field.findUnique({ where: { id: fieldId }, select: { venueId: true } });
+  if (!field) return;
+  const closures = await tx.venueClosure.findMany({
+    where: { venueId: field.venueId, startDate: { lte: date }, endDate: { gte: date } },
+  });
+  if (isClosed(closures, fieldId, date, startMinute, endMinute)) throw new Error("CLOSED");
+}
+
+/** Trava o campo, checa fechamento e conflito e cria a reserva dentro de uma transação já aberta. */
 async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBookingInput) {
   await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${input.fieldId} FOR UPDATE`;
+  await assertNotClosedInTx(tx, input.fieldId, input.date, input.startMinute, input.endMinute);
 
   const existing = await tx.booking.findMany({
     where: {
@@ -100,7 +120,7 @@ async function withCreateRetries<T>(run: () => Promise<T>): Promise<T> {
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg === "CONFLICT") throw err;
+      if (FINAL_ERRORS.has(msg)) throw err;
       if (attempt < MAX_RETRIES - 1) {
         await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
         continue;
@@ -148,9 +168,18 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
           throw new Error("Reserva não encontrada");
         }
 
-        const lockFieldIds = Array.from(new Set([current.fieldId, input.fieldId]));
+        const lockFieldIds = Array.from(new Set([current.fieldId, input.fieldId])).sort();
         for (const fieldId of lockFieldIds) {
           await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${fieldId} FOR UPDATE`;
+        }
+
+        // Reserva mantida dentro de um fechamento continua editável; só não pode ir para um horário fechado.
+        const moved =
+          input.fieldId !== current.fieldId ||
+          input.startMinute !== current.startMinute ||
+          input.endMinute !== current.endMinute;
+        if (moved) {
+          await assertNotClosedInTx(tx, input.fieldId, current.date, input.startMinute, input.endMinute);
         }
 
         const existing = await tx.booking.findMany({
@@ -192,7 +221,7 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg === "CONFLICT" || msg === "Reserva não encontrada") throw err;
+      if (FINAL_ERRORS.has(msg)) throw err;
       if (attempt < MAX_RETRIES - 1) {
         await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
         continue;
