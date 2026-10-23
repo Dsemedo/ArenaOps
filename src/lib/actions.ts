@@ -350,8 +350,10 @@ export async function cancelBookingAction(
   slug: string,
   bookingId: string,
   mode: "this" | "future",
+  cancelledBy?: unknown,
 ) {
   await assertVenue(slug, "owner");
+  const by = cancelledBy === "customer" || cancelledBy === "arena" ? cancelledBy : null;
 
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
@@ -370,7 +372,7 @@ export async function cancelBookingAction(
   if (mode === "this" || !booking.seriesId) {
     await prisma.booking.update({
       where: { id: bookingId },
-      data: { status: "cancelled" },
+      data: { status: "cancelled", cancelledBy: by },
     });
   } else {
     await prisma.weeklySeries.update({

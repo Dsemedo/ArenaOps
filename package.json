@@ -13,6 +13,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:setup": "tsx prisma/assert-dev-db.ts && prisma db push && tsx prisma/seed.ts",
     "db:schema-push": "tsx prisma/assert-dev-db.ts && prisma db push",
+    "db:copy-arena-teste": "tsx prisma/copy-arena-teste.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

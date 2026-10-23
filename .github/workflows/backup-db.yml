@@ -1,6 +1,7 @@
 name: Backup do banco
 
 # Todo dia às 03:00 de Brasília. Também pode ser disparado à mão (aba Actions → Run workflow).
+# Retenção (regras de lifecycle no bucket): daily/ 30 dias, monthly/ 365 dias, yearly/ 5 anos.
 on:
   schedule:
     - cron: "0 6 * * *"
@@ -72,7 +73,9 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-18 age
-          pg_dump --version
+          # O runner já traz o Postgres 16; sem isto, pg_dump/pg_restore/psql seriam os da versão 16.
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
 
       - name: Gerar dump
         env:
@@ -80,6 +83,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if ! pg_dump --version | grep -q ' 18\.'; then
+            echo "::error::pg_dump não é da versão 18: $(pg_dump --version)"
+            exit 1
+          fi
           stamp="$(date -u +%Y-%m-%dT%H%MZ)"
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           tables="$(psql "$DB" -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
@@ -130,8 +137,16 @@ jobs:
           set -euo pipefail
           file="arenaops-$STAMP.dump.age"
           aws s3 cp "$file" "s3://$BUCKET/daily/$file" --endpoint-url "$ENDPOINT" --only-show-errors
-          if [ "$(date -u +%d)" = "01" ]; then
-            aws s3 cp "$file" "s3://$BUCKET/monthly/$file" --endpoint-url "$ENDPOINT" --only-show-errors
-          fi
           aws s3 ls "s3://$BUCKET/daily/$file" --endpoint-url "$ENDPOINT"
           echo "Backup enviado: daily/$file"
+
+          # A primeira execução bem-sucedida de cada mês e de cada ano guarda uma cópia
+          # de longo prazo; se o dia 1º falhar, o dia seguinte cobre a lacuna.
+          for kind in monthly yearly; do
+            if [ "$kind" = monthly ]; then period="$(date -u +%Y-%m)"; else period="$(date -u +%Y)"; fi
+            existing="$(aws s3 ls "s3://$BUCKET/$kind/arenaops-$period" --endpoint-url "$ENDPOINT" || true)"
+            if [ -z "$existing" ]; then
+              aws s3 cp "$file" "s3://$BUCKET/$kind/$file" --endpoint-url "$ENDPOINT" --only-show-errors
+              echo "Cópia de longo prazo: $kind/$file"
+            fi
+          done

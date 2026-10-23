@@ -15,6 +15,7 @@ import { priceForDuration } from "./money";
 import { addDaysISO, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
 import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 import { isVenueModuleEnabled } from "./venue-modules";
+import { customerKeyOf } from "./customers";
 
 export type PerformancePeriod = "week" | "month";
 
@@ -234,7 +235,10 @@ function datesBetween(start: string, end: string): string[] {
 }
 
 /** Mensalista vale na data? Mesma regra da materialização na Agenda. */
-function seriesRunsOn(s: SeriesRow, date: string): boolean {
+export function seriesRunsOn(
+  s: Pick<SeriesRow, "startDate" | "endDate" | "weekday" | "active">,
+  date: string,
+): boolean {
   if (date < s.startDate || weekdayOf(date) !== s.weekday) return false;
   // Encerrar grava endDate e cancela as marcações a partir dele.
   if (!s.active) return !!s.endDate && date < s.endDate;
@@ -389,19 +393,8 @@ function totals(
   };
 }
 
-/**
- * Cliente = telefone + nome. Só o telefone não basta: há arenas que usam o mesmo
- * número de preenchimento para clientes diferentes.
- */
 function customerKey(o: Occurrence): string {
-  const digits = o.customerPhone.replace(/\D/g, "");
-  const name = o.customerName
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-  return `${digits}|${name}`;
+  return customerKeyOf(o.customerPhone, o.customerName);
 }
 
 export function lapsedCustomers(

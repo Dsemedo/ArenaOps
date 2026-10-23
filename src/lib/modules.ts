@@ -3,7 +3,14 @@
  * Agenda é núcleo e não entra aqui.
  */
 
-export const VENUE_MODULES = ["mensalistas", "desempenho", "turmas", "eventos", "comandas"] as const;
+export const VENUE_MODULES = [
+  "mensalistas",
+  "desempenho",
+  "turmas",
+  "eventos",
+  "comandas",
+  "clientes",
+] as const;
 
 export type VenueModuleId = (typeof VENUE_MODULES)[number];
 
@@ -44,6 +51,12 @@ export const VENUE_MODULE_DEFS: VenueModuleDef[] = [
     id: "comandas",
     label: "Comandas",
     description: "Cadastro dos itens vendidos (bebidas, comidas) e comanda de consumo a partir de cada reserva.",
+    defaultEnabled: false,
+  },
+  {
+    id: "clientes",
+    label: "Clientes",
+    description: "Aba com a lista de clientes das reservas e o histórico de cada um (só o dono).",
     defaultEnabled: false,
   },
 ];

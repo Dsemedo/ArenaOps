@@ -17,6 +17,7 @@ import {
   generateTimeOptions,
   computeFreeGaps,
   formatCompactDateLabel,
+  formatShortDate,
   hasEnded,
   weekdayName,
 } from "@/lib/time";
@@ -47,6 +48,7 @@ import type { BlockedClass } from "@/lib/classes";
 import type { ShiftNotice } from "@/lib/notice-shifts";
 import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } from "@/lib/closures";
 import type { ComandaSummary } from "@/lib/comandas";
+import type { CustomerFlag } from "@/lib/customers";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -88,6 +90,8 @@ export type BookingDTO = {
   fieldName?: string;
   /** Marcação de um evento (customerName = nome do evento) */
   eventId?: string | null;
+  /** Módulo Clientes: o que aconteceu na última reserva anterior da pessoa */
+  historyFlag?: CustomerFlag | null;
 };
 
 export type VenueDTO = {
@@ -335,6 +339,18 @@ function NotRealizedTag() {
   return <Badge tone="danger">Não pagou / não veio</Badge>;
 }
 
+function historyFlagWhat(flag: CustomerFlag) {
+  return flag.kind === "cancelled" ? "cancelou" : "não pagou / não veio";
+}
+
+function HistoryFlagTag({ flag }: { flag: CustomerFlag }) {
+  return (
+    <Badge tone="warning">
+      ⚠ Última vez: {historyFlagWhat(flag)} ({formatShortDate(flag.date)})
+    </Badge>
+  );
+}
+
 function PaymentTag({ method }: { method: string }) {
   if (!method || method === "unpaid") {
     return <Badge tone="muted">A combinar</Badge>;
@@ -426,6 +442,7 @@ export function AdminSchedule({
   onOpenEvent,
   comandaSummaries,
   onOpenComanda,
+  onOpenCustomer,
   canCreateBookings = false,
   canConfirmBookings = false,
   canManageBookings = false,
@@ -445,6 +462,8 @@ export function AdminSchedule({
   /** Com o módulo Comandas ligado: comandas do dia (chave = reserva ou `evento:<id>`) */
   comandaSummaries?: Record<string, ComandaSummary>;
   onOpenComanda?: (bookingId: string) => void;
+  /** Com o módulo Clientes (só o dono): abre o perfil de quem reservou */
+  onOpenCustomer?: (b: BookingDTO) => void;
   canCreateBookings?: boolean;
   canConfirmBookings?: boolean;
   canManageBookings?: boolean;
@@ -742,6 +761,7 @@ export function AdminSchedule({
           onOpenEvent={onOpenEvent}
           comanda={selected && comandaSummaries ? comandaSummaries[comandaKey(selected)] : undefined}
           onOpenComanda={onOpenComanda}
+          onOpenCustomer={onOpenCustomer}
           onClose={() => setSelected(null)}
         />
       )}
@@ -859,6 +879,7 @@ function Timeline({
                   {comandaSummaries?.[comandaKey(b)] && <ComandaTag summary={comandaSummaries[comandaKey(b)]} />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
                   {b.notRealized && <NotRealizedTag />}
+                  {b.historyFlag && <HistoryFlagTag flag={b.historyFlag} />}
                 </span>
                 <span className="mt-0.5 block truncate text-xs tabular-nums text-ink">
                   {bookingPaymentLine(b)}
@@ -1218,6 +1239,7 @@ function BookingDetailSheet({
   onOpenEvent,
   comanda,
   onOpenComanda,
+  onOpenCustomer,
   onClose,
 }: {
   booking: BookingDTO;
@@ -1231,20 +1253,28 @@ function BookingDetailSheet({
   /** Comanda já aberta para esta reserva (ou para o evento dela) */
   comanda?: ComandaSummary;
   onOpenComanda?: (bookingId: string) => void;
+  onOpenCustomer?: (b: BookingDTO) => void;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"this" | "future" | null>(null);
+  const [cancelledBy, setCancelledBy] = useState<"customer" | "arena" | null>(null);
   const isWeekly = booking.recurrence === "weekly" && !!booking.seriesId;
+  // Avulsa e reserva do link: quem cancelou decide se entra no aviso "última vez" do cliente.
+  const asksWhoCancelled = booking.recurrence === "none" && !booking.eventId;
   const fieldName =
     booking.fieldName || fields.find((f) => f.id === booking.fieldId)?.name || "Campo";
 
   function runCancel(mode: "this" | "future") {
+    if (asksWhoCancelled && !cancelledBy) {
+      setError("Escolha quem cancelou");
+      return;
+    }
     setError(null);
     startTransition(async () => {
-      const result = await cancelBookingAction(slug, booking.id, mode);
+      const result = await cancelBookingAction(slug, booking.id, mode, asksWhoCancelled ? cancelledBy : undefined);
       if (!result.ok) {
         setError(result.error);
         setConfirmMode(null);
@@ -1331,6 +1361,41 @@ function BookingDetailSheet({
             )}
           </p>
 
+          {asksWhoCancelled && !endingSeries && (
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1 text-sm font-semibold text-ink">Quem cancelou?</legend>
+              {(
+                [
+                  { value: "customer", label: "O cliente desistiu", hint: "Aparece como aviso na próxima reserva dele" },
+                  { value: "arena", label: "A arena cancelou", hint: "Chuva, manutenção, horário recusado…" },
+                ] as const
+              ).map((o) => (
+                <label
+                  key={o.value}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+                    cancelledBy === o.value ? "border-turf/50 bg-lime-soft/50" : "border-line bg-white hover:border-turf/30"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="cancelledBy"
+                    value={o.value}
+                    checked={cancelledBy === o.value}
+                    onChange={() => {
+                      setCancelledBy(o.value);
+                      setError(null);
+                    }}
+                    className="mt-0.5 accent-turf"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-ink">{o.label}</span>
+                    <span className="block text-xs text-muted">{o.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+
           {error && (
             <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
           )}
@@ -1349,7 +1414,7 @@ function BookingDetailSheet({
               type="button"
               variant="danger"
               className="flex-1"
-              disabled={pending}
+              disabled={pending || (asksWhoCancelled && !endingSeries && !cancelledBy)}
               onClick={() => runCancel(confirmMode)}
             >
               {pending ? "Cancelando…" : endingSeries ? "Encerrar" : "Confirmar cancelamento"}
@@ -1434,6 +1499,29 @@ function BookingDetailSheet({
             </div>
           </dl>
         </div>
+
+        {booking.historyFlag && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+            <p>
+              <span className="font-semibold">Da última vez</span> ({formatCompactDateLabel(booking.historyFlag.date)}),{" "}
+              {booking.historyFlag.kind === "cancelled"
+                ? "esta pessoa cancelou a reserva."
+                : "esta pessoa não pagou ou não veio."}
+            </p>
+            {onOpenCustomer && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCustomer(booking);
+                }}
+                className="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-amber-950 underline underline-offset-2 hover:bg-amber-100"
+              >
+                Ver cliente
+              </button>
+            )}
+          </div>
+        )}
 
         {error && (
           <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>

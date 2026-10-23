@@ -303,6 +303,8 @@ model Booking {
   ownerConfirmedAt DateTime?
   /// Dono marcou que o cliente não pagou ou não veio; fica fora do faturamento realizado
   notRealizedAt   DateTime?
+  /// Quem cancelou: customer | arena (null = cancelamento antigo, sem essa informação)
+  cancelledBy     String?
   /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
   publicTokenHash String?  @unique
   /// Turma que originou esta marcação (recurrence = "class")
