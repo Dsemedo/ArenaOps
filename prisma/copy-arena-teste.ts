@@ -8,7 +8,7 @@
  *
  * Uso: SOURCE_DATABASE_URL=<URL da produção só nesta sessão> pnpm db:copy-arena-teste
  */
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { databaseHost, isDevDatabase } from "./db-target";
 
 const SLUG = "arena-teste";
@@ -95,7 +95,9 @@ async function main() {
     await dev.$transaction(
       async (tx) => {
         await tx.venue.deleteMany({ where: { OR: [{ slug: SLUG }, { id: data.venue.id }] } });
-        await tx.venue.create({ data: data.venue });
+        await tx.venue.create({
+          data: { ...data.venue, weekHours: data.venue.weekHours ?? Prisma.DbNull },
+        });
         await tx.venueLogo.createMany({ data: data.logos });
         await tx.field.createMany({ data: data.fields });
         await tx.fieldPhoto.createMany({ data: data.fieldPhotos });

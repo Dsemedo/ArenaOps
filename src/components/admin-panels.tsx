@@ -49,6 +49,7 @@ import type { ShiftNotice } from "@/lib/notice-shifts";
 import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } from "@/lib/closures";
 import type { ComandaSummary } from "@/lib/comandas";
 import type { CustomerFlag } from "@/lib/customers";
+import { hoursOnDate, type WeekHours } from "@/lib/venue-hours";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -104,6 +105,8 @@ export type VenueDTO = {
   address: string | null;
   openHour: number;
   closeHour: number;
+  /** Horário de cada dia da semana (0 = domingo); null = não abre */
+  weekHours: WeekHours;
   publicMinNotice: ShiftNotice;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
@@ -486,8 +489,9 @@ export function AdminSchedule({
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const fieldCategories = [...new Set(activeFields.map((f) => f.category))];
   const confirmed = bookings.filter((b) => b.status === "confirmed");
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
+  const dayHours = hoursOnDate(venue.weekHours, date);
+  const openM = (dayHours?.open ?? venue.openHour) * 60;
+  const closeM = (dayHours?.close ?? venue.closeHour) * 60;
   const visibleFields =
     fieldFilter === "all"
       ? activeFields
@@ -650,6 +654,12 @@ export function AdminSchedule({
         </div>
       )}
 
+      {!dayHours && (
+        <p className="rounded-xl border border-line bg-sand/80 px-3 py-2.5 text-sm text-muted">
+          A arena não abre neste dia, pelo horário de funcionamento (Ajustes › Horário de funcionamento).
+        </p>
+      )}
+
       <div className="space-y-3 sm:space-y-4">
         {visibleFields.map((field) => {
           const fieldBookings = confirmed
@@ -665,10 +675,9 @@ export function AdminSchedule({
               const wholeDay = startMinute === openM && endMinute === closeM;
               return [{ startMinute, endMinute, wholeDay, reason: c.reason }];
             });
-          const gaps = computeFreeGaps(openM, closeM, [
-            ...fieldBookings,
-            ...closedRangesFor(closures, field.id, date),
-          ]);
+          const gaps = dayHours
+            ? computeFreeGaps(openM, closeM, [...fieldBookings, ...closedRangesFor(closures, field.id, date)])
+            : [];
 
           return (
             <section
@@ -689,7 +698,9 @@ export function AdminSchedule({
 
               <div className="space-y-1.5 p-2 sm:space-y-2 sm:p-3">
                 {fieldBookings.length === 0 && fieldClosed.length === 0 ? (
-                  bookedOnly ? (
+                  !dayHours ? (
+                    <p className="px-1 py-2 text-sm text-muted sm:py-3">Fechado neste dia.</p>
+                  ) : bookedOnly ? (
                     <p className="px-1 py-2 text-sm text-muted sm:py-3">Livre o dia todo.</p>
                   ) : canCreateBookings ? (
                     <button
@@ -1032,18 +1043,23 @@ function BookingFormSheet({
   const isWeekly = !!booking && booking.recurrence === "weekly" && !!booking.seriesId;
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Marcar novo: só o horário do dia. Editar: o horário geral, porque a reserva pode estar fora de um horário novo.
+  const dayHours = (!editing && hoursOnDate(venue.weekHours, date)) || {
+    open: venue.openHour,
+    close: venue.closeHour,
+  };
   const times = useMemo(
-    () => generateTimeOptions(venue.openHour, venue.closeHour, 15),
-    [venue.openHour, venue.closeHour],
+    () => generateTimeOptions(dayHours.open, dayHours.close, 15),
+    [dayHours.open, dayHours.close],
   );
 
   const defaultStartStr = minuteToTime(
-    booking?.startMinute ?? defaultStart ?? venue.openHour * 60,
+    booking?.startMinute ?? defaultStart ?? dayHours.open * 60,
   );
   const defaultEndStr = minuteToTime(
     booking?.endMinute ??
       defaultEnd ??
-      Math.min((defaultStart ?? venue.openHour * 60) + 60, venue.closeHour * 60),
+      Math.min((defaultStart ?? dayHours.open * 60) + 60, dayHours.close * 60),
   );
   const [fieldId, setFieldId] = useState(booking?.fieldId ?? defaultFieldId ?? fields[0]?.id);
   const [startStr, setStartStr] = useState(defaultStartStr);

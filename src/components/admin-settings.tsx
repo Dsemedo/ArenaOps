@@ -37,6 +37,7 @@ import {
 } from "@/lib/actions";
 import { formatCompactDateLabel, formatNotice, formatShortDate } from "@/lib/time";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
+import { WEEK_ORDER, weekHoursSummary } from "@/lib/venue-hours";
 import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME, pickBrandColor } from "@/lib/brand-color";
 import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL } from "@/lib/field-category";
 import {
@@ -58,7 +59,7 @@ import {
   type PixKeyType,
 } from "@/lib/pix";
 
-type ActionResult = { ok: true } | { ok: false; error: string };
+type ActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
 const SECTIONS = ["campos", "precos", "horario", "fechados", "regras", "pix", "aparencia", "dados"] as const;
 type SectionId = (typeof SECTIONS)[number];
@@ -285,7 +286,7 @@ export function AdminConfigPanel({
         />
         <SettingsRow
           title="Horário de funcionamento"
-          summary={`Das ${hourLabel(venue.openHour)} às ${hourLabel(venue.closeHour)}, todos os dias`}
+          summary={weekHoursSummary(venue.weekHours)}
           onClick={() => open("horario")}
         />
         <SettingsRow
@@ -682,12 +683,14 @@ function ScreenForm({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setSaved(false);
+    setNotice(null);
     const fd = new FormData(e.currentTarget);
     startTransition(async () => {
       try {
@@ -696,6 +699,7 @@ function ScreenForm({
         else {
           onDirty(false);
           setSaved(true);
+          setNotice(result.notice ?? null);
         }
       } catch {
         setError(SAVE_FAILED);
@@ -714,7 +718,13 @@ function ScreenForm({
       <div className="sticky bottom-0 z-10 -mx-4 space-y-2 border-t border-line bg-sand/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:-mx-6 sm:px-6">
         {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
         {!error && saved && !dirty && (
-          <p className="rounded-xl bg-lime-soft px-3 py-2 text-sm text-turf">Salvo.</p>
+          <p
+            className={`rounded-xl px-3 py-2 text-sm ${
+              notice ? "border border-amber-300 bg-amber-50 text-amber-950" : "bg-lime-soft text-turf"
+            }`}
+          >
+            {notice ?? "Salvo."}
+          </p>
         )}
         <Button type="submit" className="w-full" disabled={pending || !dirty}>
           {pending ? "Salvando…" : dirty ? "Salvar alterações" : "Salvar"}
@@ -1122,31 +1132,92 @@ function PricesScreen({ onBack, dirty, onDirty, slug, venue, fields }: ScreenPro
   );
 }
 
+const WEEKDAY_LABEL = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
 function HoursScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
+  const [open, setOpen] = useState(() => venue.weekHours.map((d) => d !== null));
+  const [hours, setHours] = useState(() =>
+    venue.weekHours.map((d) => d ?? { open: venue.openHour, close: venue.closeHour }),
+  );
+
+  /** Repete o horário de segunda nos outros dias úteis. */
+  function copyMondayToWeekdays() {
+    setOpen((prev) => prev.map((v, wd) => (wd >= 1 && wd <= 5 ? prev[1] : v)));
+    setHours((prev) => prev.map((h, wd) => (wd >= 1 && wd <= 5 ? { ...prev[1] } : h)));
+    onDirty(true);
+  }
+
   return (
     <>
       <ScreenHeader
         title="Horário de funcionamento"
-        description="Vale para todos os dias."
+        description="Pode ser diferente em cada dia. Vale para a Agenda e para a reserva pelo link."
         onBack={onBack}
       />
       <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updateVenueHoursAction(slug, fd)}>
-        <div className="grid grid-cols-2 gap-3">
-          <Select label="Abre" name="openHour" defaultValue={String(venue.openHour)}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h} value={h}>
-                {hourLabel(h)}
-              </option>
-            ))}
-          </Select>
-          <Select label="Fecha" name="closeHour" defaultValue={String(venue.closeHour)}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h + 1} value={h + 1}>
-                {hourLabel(h + 1)}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <ul className="divide-y divide-line">
+          {WEEK_ORDER.map((wd) => (
+            <li key={wd} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 first:pt-0 last:pb-0">
+              <label className="flex w-28 shrink-0 items-center gap-2 text-sm font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  name={`open_${wd}`}
+                  checked={open[wd]}
+                  onChange={(e) => setOpen((prev) => prev.map((v, i) => (i === wd ? e.target.checked : v)))}
+                  className="h-4 w-4 accent-turf"
+                />
+                {WEEKDAY_LABEL[wd]}
+              </label>
+              {open[wd] ? (
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <Select
+                    aria-label={`${WEEKDAY_LABEL[wd]}: abre`}
+                    name={`openHour_${wd}`}
+                    value={String(hours[wd].open)}
+                    onChange={(e) =>
+                      setHours((prev) => prev.map((h, i) => (i === wd ? { ...h, open: Number(e.target.value) } : h)))
+                    }
+                    className="min-w-0 flex-1"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={h}>
+                        {hourLabel(h)}
+                      </option>
+                    ))}
+                  </Select>
+                  <span className="text-sm text-muted">às</span>
+                  <Select
+                    aria-label={`${WEEKDAY_LABEL[wd]}: fecha`}
+                    name={`closeHour_${wd}`}
+                    value={String(hours[wd].close)}
+                    onChange={(e) =>
+                      setHours((prev) => prev.map((h, i) => (i === wd ? { ...h, close: Number(e.target.value) } : h)))
+                    }
+                    className="min-w-0 flex-1"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h + 1} value={h + 1}>
+                        {hourLabel(h + 1)}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+              ) : (
+                <span className="text-sm text-muted">Fechado</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          onClick={copyMondayToWeekdays}
+          className="text-sm font-semibold text-turf underline-offset-2 hover:underline"
+        >
+          Repetir o horário de segunda até sexta
+        </button>
+        <p className="text-xs text-muted">
+          Mudar o horário não cancela nada: reservas já marcadas fora dele continuam na Agenda.
+        </p>
       </ScreenForm>
     </>
   );

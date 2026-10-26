@@ -16,6 +16,7 @@ import { addDaysISO, arenaDayStart, hasEnded, rangesOverlap, weekdayOf, type Are
 import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 import { isVenueModuleEnabled } from "./venue-modules";
 import { customerKeyOf } from "./customers";
+import { hoursOnDate, venueWeekHours, weekHoursOf, type WeekHours } from "./venue-hours";
 
 export type PerformancePeriod = "week" | "month";
 
@@ -452,6 +453,8 @@ export function buildPerformance(input: {
   now: ArenaNow;
   openHour: number;
   closeHour: number;
+  /** Horário por dia da semana; sem ele, todos os dias usam openHour/closeHour */
+  weekHours?: WeekHours;
   fields: FieldRow[];
   bookings: BookingRow[];
   series: SeriesRow[];
@@ -468,14 +471,19 @@ export function buildPerformance(input: {
 
   const activeIds = new Set(fields.filter((f) => f.active).map((f) => f.id));
   const openHours = Math.max(0, closeHour - openHour);
-  const openM = openHour * 60;
-  const closeM = closeHour * 60;
-  /** Minutos abertos dos espaços no período, descontando a agenda fechada. */
+  const week = input.weekHours ?? weekHoursOf(null, openHour, closeHour);
+  /** Minutos abertos dos espaços no período (horário de cada dia), descontando a agenda fechada. */
   const openMinutes = (fieldIds: Iterable<string>, start: string, end: string) => {
     const dates = datesBetween(start, end);
     let total = 0;
     for (const fieldId of fieldIds) {
-      for (const d of dates) total += closeM - openM - closedMinutes(closures, fieldId, d, openM, closeM);
+      for (const d of dates) {
+        const day = hoursOnDate(week, d);
+        if (!day) continue;
+        const openM = day.open * 60;
+        const closeM = day.close * 60;
+        total += closeM - openM - closedMinutes(closures, fieldId, d, openM, closeM);
+      }
     }
     return Math.max(0, total);
   };
@@ -571,7 +579,10 @@ export function buildPerformance(input: {
     bands,
     rows: weekdays.map((weekday) => {
       const days = heatDates.filter((d) => weekdayOf(d) === weekday);
+      const dayHours = week[weekday];
       const capacityAt = (h: number) => {
+        // Hora em que a arena não abre nesse dia da semana fica vazia no mapa.
+        if (!dayHours || h < dayHours.open || h >= dayHours.close) return 0;
         let total = 0;
         for (const fieldId of activeIds) {
           for (const d of days) total += 60 - closedMinutes(closures, fieldId, d, h * 60, (h + 1) * 60);
@@ -736,6 +747,7 @@ export async function getVenuePerformance(
     select: {
       openHour: true,
       closeHour: true,
+      weekHours: true,
       fields: {
         select: {
           id: true,
@@ -817,6 +829,7 @@ export async function getVenuePerformance(
     now,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
+    weekHours: venueWeekHours(venue),
     fields: scopedFields,
     bookings: bookings.filter((b) => scopedIds.has(b.fieldId)),
     series: series.filter((s) => scopedIds.has(s.fieldId)),

@@ -45,6 +45,14 @@ import {
 } from "./performance";
 import { hasEnded, isISODate, nowInArenaTimeZone } from "./time";
 import {
+  fitsHours,
+  hoursOnDate,
+  outsideHoursMessage,
+  venueWeekHours,
+  weekEnvelope,
+  type WeekHours,
+} from "./venue-hours";
+import {
   USER_COOKIE,
   createUserSessionToken,
   getCurrentUser,
@@ -154,10 +162,9 @@ export async function createBookingAction(slug: string, formData: FormData) {
   const extras = courtExtras(venue, field.category, formData);
   if (!extras.ok) return { ok: false as const, error: extras.error };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  const day = hoursOnDate(venueWeekHours(venue), data.date);
+  if (!fitsHours(day, data.startMinute, data.endMinute)) {
+    return { ok: false as const, error: outsideHoursMessage(day) };
   }
 
   try {
@@ -274,10 +281,9 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   const extras = courtExtras(venue, field.category, formData);
   if (!extras.ok) return { ok: false as const, error: extras.error };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  const day = hoursOnDate(venueWeekHours(venue), booking.date);
+  if (!fitsHours(day, data.startMinute, data.endMinute)) {
+    return { ok: false as const, error: outsideHoursMessage(day) };
   }
 
   try {
@@ -540,10 +546,9 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
   const extras = courtExtras(venue, field.category, formData);
   if (!extras.ok) return { ok: false as const, error: extras.error };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  const day = venueWeekHours(venue)[data.weekday] ?? null;
+  if (!fitsHours(day, data.startMinute, data.endMinute)) {
+    return { ok: false as const, error: outsideHoursMessage(day, data.weekday) };
   }
 
   const { todayISO } = await import("./time");
@@ -625,10 +630,9 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
   const extras = courtExtras(venue, field.category, formData);
   if (!extras.ok) return { ok: false as const, error: extras.error };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  const day = venueWeekHours(venue)[data.weekday] ?? null;
+  if (!fitsHours(day, data.startMinute, data.endMinute)) {
+    return { ok: false as const, error: outsideHoursMessage(day, data.weekday) };
   }
 
   const { todayISO } = await import("./time");
@@ -725,28 +729,54 @@ export async function updateVenueInfoAction(slug: string, formData: FormData) {
   return { ok: true as const };
 }
 
-export async function updateVenueHoursAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "owner");
+const WEEKDAY_NAME = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-  const parsed = venueHoursSchema.safeParse({
-    openHour: formData.get("openHour"),
-    closeHour: formData.get("closeHour"),
-  });
-  if (!parsed.success) {
-    return { ok: false as const, error: parsed.error.errors[0]?.message || "Horário inválido" };
+/** Horário por dia da semana; o horário geral vira a abertura mais cedo e o fechamento mais tarde. */
+export async function updateVenueHoursAction(slug: string, formData: FormData) {
+  const access = await assertVenue(slug, "owner");
+
+  const week: WeekHours = [];
+  for (let wd = 0; wd < 7; wd++) {
+    if (formData.get(`open_${wd}`) !== "on") {
+      week.push(null);
+      continue;
+    }
+    const parsed = venueHoursSchema.safeParse({
+      openHour: formData.get(`openHour_${wd}`),
+      closeHour: formData.get(`closeHour_${wd}`),
+    });
+    if (!parsed.success) {
+      return { ok: false as const, error: `${WEEKDAY_NAME[wd]}: ${parsed.error.errors[0]?.message || "horário inválido"}` };
+    }
+    if (parsed.data.closeHour <= parsed.data.openHour) {
+      return { ok: false as const, error: `${WEEKDAY_NAME[wd]}: o fechamento deve ser depois da abertura` };
+    }
+    week.push({ open: parsed.data.openHour, close: parsed.data.closeHour });
   }
-  if (parsed.data.closeHour <= parsed.data.openHour) {
-    return { ok: false as const, error: "Fechamento deve ser após abertura" };
-  }
+  const envelope = weekEnvelope(week);
+  if (!envelope) return { ok: false as const, error: "A arena precisa abrir em pelo menos um dia" };
 
   await prisma.venue.update({
-    where: { slug },
-    data: { openHour: parsed.data.openHour, closeHour: parsed.data.closeHour },
+    where: { id: access.venueId },
+    data: { weekHours: week, openHour: envelope.openHour, closeHour: envelope.closeHour },
   });
+
+  // Mudar o horário não cancela nada: só avisa o que ficou fora.
+  const upcoming = await prisma.booking.findMany({
+    where: { field: { venueId: access.venueId }, status: "confirmed", date: { gte: nowInArenaTimeZone().date } },
+    select: { date: true, startMinute: true, endMinute: true },
+  });
+  const outside = upcoming.filter((b) => !fitsHours(hoursOnDate(week, b.date), b.startMinute, b.endMinute)).length;
 
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
-  return { ok: true as const };
+  return {
+    ok: true as const,
+    notice:
+      outside > 0
+        ? `Salvo. ${outside === 1 ? "1 reserva já marcada fica" : `${outside} reservas já marcadas ficam`} fora do novo horário e ${outside === 1 ? "continua" : "continuam"} na Agenda.`
+        : undefined,
+  };
 }
 
 function publicBookingUnavailable(slug: string) {
