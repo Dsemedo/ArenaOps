@@ -36,6 +36,8 @@ export type CreateBookingInput = BookingFields & {
   ballRentalCents?: number | null;
   sandSport?: string | null;
   publicTokenHash?: string | null;
+  /** Usuário do painel que marcou (vem da sessão, nunca do formulário) */
+  createdById?: string | null;
 };
 
 export type UpdateBookingInput = BookingFields & {
@@ -122,6 +124,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       ballRentalCents: input.ballRentalCents ?? null,
       sandSport: input.sandSport ?? null,
       publicTokenHash: input.publicTokenHash ?? null,
+      createdById: input.createdById ?? null,
     },
   });
 }

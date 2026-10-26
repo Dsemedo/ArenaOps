@@ -92,6 +92,8 @@ export type BookingDTO = {
   eventId?: string | null;
   /** Módulo Clientes: o que aconteceu na última reserva anterior da pessoa */
   historyFlag?: CustomerFlag | null;
+  /** Usuário do painel que marcou (null = pelo link, turma, evento ou reserva antiga) */
+  createdByName?: string | null;
 };
 
 export type VenueDTO = {
@@ -1498,6 +1500,12 @@ function BookingDetailSheet({
               </dd>
             </div>
           </dl>
+          {booking.createdByName && (
+            <p className="mt-2.5 border-t border-line pt-2 text-xs text-muted">
+              {booking.recurrence === "weekly" ? "Mensalista cadastrado por" : "Marcado por"}{" "}
+              {booking.createdByName}
+            </p>
+          )}
         </div>
 
         {booking.historyFlag && (
