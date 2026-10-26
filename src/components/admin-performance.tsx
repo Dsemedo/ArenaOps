@@ -14,6 +14,7 @@ import type {
 } from "@/lib/performance";
 import { whatsappHref } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "./whatsapp-icon";
+import { Badge } from "./ui";
 
 const MIN_OFFSET = -24;
 const MAX_OFFSET = 6;
@@ -654,20 +655,23 @@ function FieldsCard({
   onSelect,
 }: {
   data: VenuePerformance;
-  onSelect: (scope: PerformanceScope) => void;
+  onSelect: (scope: PerformanceScope, name: string) => void;
 }) {
   // Com um campo escolhido, a página inteira já é dele.
   if (data.byField.length === 0 || data.scope.startsWith("campo:")) return null;
-  const selectable = new Set(data.fieldOptions.length > 1 ? data.fieldOptions.map((f) => f.id) : []);
+  const selectable = data.byField.length > 1;
   return (
     <Card title="Por campo">
-      {selectable.size > 0 && <p className="text-xs text-muted">Toque num campo para ver só ele.</p>}
+      {selectable && <p className="text-xs text-muted">Toque num campo para ver só ele.</p>}
       <ul className="space-y-1">
         {data.byField.map((f) => {
           const content = (
             <>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <p className="text-sm font-semibold text-ink">{f.name}</p>
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                  {f.name}
+                  {!f.active && <Badge tone="muted">Desativado</Badge>}
+                </p>
                 <p className="text-sm font-semibold tabular-nums text-ink">
                   {formatBRL(f.revenueCents)}
                 </p>
@@ -689,10 +693,10 @@ function FieldsCard({
           );
           return (
             <li key={f.id}>
-              {selectable.has(f.id) ? (
+              {selectable ? (
                 <button
                   type="button"
-                  onClick={() => onSelect(`campo:${f.id}`)}
+                  onClick={() => onSelect(`campo:${f.id}`, f.name)}
                   className="block w-full space-y-1.5 rounded-xl px-2 py-2 text-left transition hover:bg-lime-soft/50"
                 >
                   {content}
@@ -876,7 +880,7 @@ function scopeName(data: VenuePerformance): string | null {
   if (data.scope === "all") return null;
   if (data.scope.startsWith("campo:")) {
     const id = data.scope.slice("campo:".length);
-    return data.fieldOptions.find((f) => f.id === id)?.name ?? data.byField[0]?.name ?? null;
+    return data.fieldOptions.find((f) => f.id === id)?.name ?? data.byField.find((f) => f.id === id)?.name ?? null;
   }
   return CATEGORY_SCOPE[data.scope.slice("modalidade:".length) as FieldCategory]?.all ?? null;
 }
@@ -884,15 +888,20 @@ function scopeName(data: VenuePerformance): string | null {
 function ScopeSelect({
   options,
   value,
+  inactiveName,
   onChange,
 }: {
   options: VenuePerformance["fieldOptions"];
   value: PerformanceScope;
+  /** Espaço desativado escolhido pelo "Por campo" (não está na lista dos ativos) */
+  inactiveName?: string | null;
   onChange: (scope: PerformanceScope) => void;
 }) {
   if (options.length < 2 && value === "all") return null;
   const categories = [...new Set(options.map((f) => f.category))];
   const active = value !== "all";
+  const inactivePicked =
+    value.startsWith("campo:") && !options.some((f) => `campo:${f.id}` === value);
   return (
     <div className="relative">
       <select
@@ -906,6 +915,7 @@ function ScopeSelect({
         }`}
       >
         <option value="all">Todos os espaços</option>
+        {inactivePicked && <option value={value}>{`${inactiveName ?? "Espaço"} (desativado)`}</option>}
         {categories.length > 1
           ? categories.map((c) => (
               <optgroup key={c} label={CATEGORY_SCOPE[c].group}>
@@ -951,6 +961,7 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
   const [period, setPeriod] = useState<PerformancePeriod>("week");
   const [offset, setOffset] = useState(0);
   const [scope, setScope] = useState<PerformanceScope>("all");
+  const [pickedName, setPickedName] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, VenuePerformance>>({});
   const [shown, setShown] = useState<VenuePerformance | null>(null);
   const [loading, setLoading] = useState(true);
@@ -990,9 +1001,12 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
     !!display && display.period === period && display.offset === offset && display.scope === scope;
   const stale = loading && !isCurrent;
 
-  const scopeLabel = shown ? scopeName(shown) : null;
+  const scopeLabel = shown
+    ? (scopeName(shown) ?? (shown.scope.startsWith("campo:") ? pickedName : null))
+    : null;
 
-  const selectFromCard = (next: PerformanceScope) => {
+  const selectFromCard = (next: PerformanceScope, name: string) => {
+    setPickedName(name);
     setScope(next);
     topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -1001,7 +1015,9 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
     <div ref={topRef} className="scroll-mt-4 space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="w-full font-display text-xl font-bold text-ink sm:w-auto">Desempenho</h2>
-        {shown && <ScopeSelect options={shown.fieldOptions} value={scope} onChange={setScope} />}
+        {shown && (
+          <ScopeSelect options={shown.fieldOptions} value={scope} inactiveName={pickedName} onChange={setScope} />
+        )}
         <div className="ml-auto">
           <Toggle
             options={PERIODS}

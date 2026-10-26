@@ -98,6 +98,8 @@ export type VenuePerformance = {
   byField: {
     id: string;
     name: string;
+    /** Desativado só aparece enquanto tiver marcação no período */
+    active: boolean;
     bookings: number;
     bookedMinutes: number;
     revenueCents: number;
@@ -524,6 +526,7 @@ export function buildPerformance(input: {
         {
           id: f.id,
           name: f.name,
+          active: f.active,
           bookings: mineCounted.length,
           bookedMinutes,
           revenueCents: sumBy(mineCounted, (o) => o.priceCents ?? 0),
