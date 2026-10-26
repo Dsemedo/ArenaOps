@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { BrandLogo } from "./brand-logo";
 
 export function Button({
   children,
@@ -165,16 +166,13 @@ export function Badge({
 
 export function Brand({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
   const sizes = {
-    sm: "text-xl",
-    md: "text-2xl",
-    lg: "text-4xl",
+    sm: { mark: "h-5 w-5", text: "text-xl" },
+    md: { mark: "h-6 w-6", text: "text-2xl" },
+    lg: { mark: "h-9 w-9", text: "text-4xl" },
   };
   return (
-    <a
-      href="/"
-      className={`font-[family-name:var(--font-syne)] font-bold tracking-tight text-turf ${sizes[size]}`}
-    >
-      ArenaOps
+    <a href="/" aria-label="ArenaOps" className="inline-flex text-ink">
+      <BrandLogo markClassName={sizes[size].mark} textClassName={sizes[size].text} />
     </a>
   );
 }
