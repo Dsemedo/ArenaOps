@@ -23,6 +23,8 @@ model User {
   memberships    VenueMember[]
   passwordResets PasswordResetToken[]
   appUsage       AppUsageDay[]
+  bookingsCreated Booking[]      @relation("BookingCreatedBy")
+  seriesCreated   WeeklySeries[] @relation("SeriesCreatedBy")
 }
 
 /// Tentativas de login recentes, para limitar força bruta. `key` = "email:<sha256>" ou "ip:<endereço>".
@@ -305,6 +307,8 @@ model Booking {
   notRealizedAt   DateTime?
   /// Quem cancelou: customer | arena (null = cancelamento antigo, sem essa informação)
   cancelledBy     String?
+  /// Usuário do painel que marcou (null = pelo link, turma, evento ou reserva antiga)
+  createdById     String?
   /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
   publicTokenHash String?  @unique
   /// Turma que originou esta marcação (recurrence = "class")
@@ -315,6 +319,7 @@ model Booking {
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
   event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  createdBy       User?       @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   comanda         Comanda?
 
   @@unique([seriesId, date])
@@ -389,7 +394,10 @@ model WeeklySeries {
   /// Quadra de areia: volei | beach_tenis | futevolei
   sandSport       String?
   active          Boolean @default(true)
+  /// Usuário que cadastrou; copiado para as marcações da série
+  createdById     String?
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  createdBy       User?   @relation("SeriesCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([fieldId, weekday, active])
 }

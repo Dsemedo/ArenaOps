@@ -181,6 +181,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
           ballRentalCents: extras.ballRentalCents,
           sandSport: extras.sandSport,
           active: true,
+          createdById: access.userId,
         },
         {
           fieldId: data.fieldId,
@@ -195,6 +196,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
           priceCents: price.cents,
           ballRentalCents: extras.ballRentalCents,
           sandSport: extras.sandSport,
+          createdById: access.userId,
         },
       );
     } else {
@@ -212,6 +214,7 @@ export async function createBookingAction(slug: string, formData: FormData) {
         ballRentalCents: extras.ballRentalCents,
         sandSport: extras.sandSport,
         recurrence: "none",
+        createdById: access.userId,
       });
     }
   } catch (err) {
@@ -562,6 +565,7 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
       ballRentalCents: extras.ballRentalCents,
       sandSport: extras.sandSport,
       active: true,
+      createdById: access.userId,
     },
   });
 

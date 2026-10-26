@@ -57,6 +57,7 @@ export async function ensureWeeklyBookingsForDate(venueId: string, dateISO: stri
         sandSport: series.sandSport,
         recurrence: "weekly",
         seriesId: series.id,
+        createdById: series.createdById,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";

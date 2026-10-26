@@ -86,6 +86,7 @@ export default async function AdminPage({
           fieldId: { in: fieldIds },
           status: "confirmed",
         },
+        include: { createdBy: { select: { name: true } } },
         orderBy: { startMinute: "asc" },
       }),
       getBlockedMensalistasForDate(venue.id, date),
@@ -266,6 +267,7 @@ export default async function AdminPage({
     fieldName: fieldNameById.get(b.fieldId),
     eventId: b.eventId,
     historyFlag: historyFlags[b.id] ?? null,
+    createdByName: b.createdBy?.name ?? null,
   }));
 
   const saleItemsDTO = saleItemRows.map((i) => ({
