@@ -276,6 +276,7 @@ export default async function AdminPage({
     priceCents: i.priceCents,
     category: saleCategoryOf(i.category),
     active: i.active,
+    stock: i.stock,
   }));
   const comandasDTO = comandaRows.map((c) => toComandaDTO(c, fieldNameById));
   /** Chave: id da reserva, ou `evento:<id>` para comanda de evento. */

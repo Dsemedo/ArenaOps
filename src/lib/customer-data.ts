@@ -247,6 +247,17 @@ export async function getCustomerDetail(
     }
   }
 
+  // Comanda avulsa com o mesmo nome e telefone também é consumo da pessoa.
+  const avulsas = withComandas
+    ? (
+        await prisma.comanda.findMany({
+          where: { venueId, status: "closed", bookingId: null, eventId: null, customerName: { not: null } },
+          select: { customerName: true, customerPhone: true, items: { select: { unitPriceCents: true, quantity: true } } },
+        })
+      ).filter((c) => customerKeyOf(c.customerPhone ?? "", c.customerName ?? "") === key)
+    : [];
+  const avulsaCents = avulsas.reduce((n, c) => n + linesTotal(c.items), 0);
+
   const realized = rows.filter((r) => r.status === "realized");
   const withComanda = rows.filter((r) => r.comandaCents !== null);
   const byField = new Map<string, number>();
@@ -276,8 +287,10 @@ export async function getCustomerDetail(
       reservedCents: realized.reduce((n, r) => n + (r.priceCents ?? 0), 0),
       notRealized: rows.filter((r) => r.status === "notRealized").length,
       cancelled: rows.filter((r) => r.status === "cancelled").length,
-      consumoCents: withComandas ? withComanda.reduce((n, r) => n + (r.comandaCents ?? 0), 0) : null,
-      comandas: withComanda.length,
+      consumoCents: withComandas
+        ? withComanda.reduce((n, r) => n + (r.comandaCents ?? 0), 0) + avulsaCents
+        : null,
+      comandas: withComanda.length + avulsas.length,
     },
     upcoming: rows
       .filter((r) => r.status === "upcoming")

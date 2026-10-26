@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { linesTotal, type ComandaDTO } from "./comandas";
+import { nowInArenaTimeZone } from "./time";
 
 /** O que a comanda precisa carregar para virar DTO. */
 export const COMANDA_INCLUDE = {
@@ -51,6 +52,10 @@ export function toComandaDTO(c: ComandaRow, fieldNameById: Map<string, string>):
     bookingId: c.bookingId,
     eventId: c.eventId,
     ref,
+    avulsa:
+      !c.bookingId && !c.eventId && c.customerName
+        ? { name: c.customerName, phone: c.customerPhone, date: nowInArenaTimeZone(c.createdAt).date }
+        : null,
     items,
     totalCents: linesTotal(items),
   };

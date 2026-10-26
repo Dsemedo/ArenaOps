@@ -12,7 +12,7 @@ import {
 import { prisma } from "./db";
 import { fieldCategoryOf, normalizeFieldCategory, type FieldCategory } from "./field-category";
 import { priceForDuration } from "./money";
-import { addDaysISO, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
+import { addDaysISO, arenaDayStart, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
 import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 import { isVenueModuleEnabled } from "./venue-modules";
 import { customerKeyOf } from "./customers";
@@ -663,13 +663,22 @@ export function buildPerformance(input: {
 
 const TOP_CONSUMO_ITEMS = 5;
 
-/** Comandas fechadas cuja reserva (ou evento) cai no período. */
+/** Comandas fechadas cuja reserva (ou evento) cai no período; avulsa conta pelo dia em que fechou. */
 async function consumoInRange(venueId: string, start: string, end: string) {
   const comandas = await prisma.comanda.findMany({
     where: {
       venueId,
       status: "closed",
-      OR: [{ booking: { date: { gte: start, lte: end } } }, { event: { date: { gte: start, lte: end } } }],
+      OR: [
+        { booking: { date: { gte: start, lte: end } } },
+        { event: { date: { gte: start, lte: end } } },
+        {
+          bookingId: null,
+          eventId: null,
+          customerName: { not: null },
+          closedAt: { gte: arenaDayStart(start), lt: arenaDayStart(addDaysISO(end, 1)) },
+        },
+      ],
     },
     select: { items: { select: { name: true, unitPriceCents: true, quantity: true } } },
   });
