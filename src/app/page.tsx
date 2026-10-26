@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { getImageProps } from "next/image";
 import Link from "next/link";
 import { Fraunces } from "next/font/google";
 import { BrandLogo } from "@/components/brand-logo";
@@ -118,6 +118,29 @@ function WhatsAppButton({ label = "Falar no WhatsApp", className = "" }: { label
   );
 }
 
+/**
+ * Foto do topo com versão vertical para celular e tablet: a horizontal, esticada para cobrir um topo alto,
+ * ficava ampliada demais e borrada.
+ */
+function HeroPhoto() {
+  const common = { alt: "", sizes: "100vw", loading: "eager" as const, fetchPriority: "high" as const };
+  const {
+    props: { srcSet: wideSrcSet },
+  } = getImageProps({ ...common, src: "/home/arena-complexo.webp", width: 1280, height: 720 });
+  const {
+    props: { srcSet: tallSrcSet, ...imgProps },
+  } = getImageProps({ ...common, src: "/home/arena-complexo-vertical.webp", width: 720, height: 1280 });
+
+  return (
+    <picture>
+      <source media="(min-width: 1024px)" srcSet={wideSrcSet} />
+      <source media="(max-width: 1023px)" srcSet={tallSrcSet} />
+      {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+      <img {...imgProps} className="absolute inset-0 h-full w-full object-cover object-bottom" />
+    </picture>
+  );
+}
+
 /** Ilustração estática da página de reserva pública. */
 function BookingPhone() {
   return (
@@ -191,14 +214,7 @@ export default function HomePage() {
 
         {/* Hero sobre a foto; -mt-16 coloca a foto atrás do topo fixo (h-16). */}
         <section className="relative -mt-16 overflow-hidden bg-grama-escura">
-          <Image
-            src="/home/arena-complexo.webp"
-            alt=""
-            fill
-            priority
-            sizes="100vw"
-            className="object-cover object-bottom"
-          />
+          <HeroPhoto />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/55 to-black/25" />
           <div className="relative mx-auto max-w-6xl px-6 pb-44 pt-32 sm:pb-56 sm:pt-40">
             <div className="flex flex-col items-start gap-5 [text-shadow:0_1px_14px_rgba(0,0,0,0.55)] sm:mx-auto sm:max-w-3xl sm:items-center sm:text-center">
