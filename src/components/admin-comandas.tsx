@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Badge, Button, Input, Select } from "./ui";
 import { Sheet } from "./admin-panels";
+import { PhoneInput } from "./phone-input";
 import {
   addComandaItemAction,
+  adjustStockAction,
   closeComandaAction,
   createSaleItemAction,
+  openAvulsaComandaAction,
   openComandaAction,
   reopenComandaAction,
   setComandaLineQuantityAction,
@@ -14,10 +17,15 @@ import {
 } from "@/lib/comanda-actions";
 import {
   COMANDA_MAX_QUANTITY,
+  COMANDA_NAME_MAX,
   COMANDA_PAYMENT_METHODS,
   SALE_CATEGORIES,
   SALE_CATEGORY_LABEL,
   SALE_ITEM_NAME_MAX,
+  STOCK_ENTRY_MAX,
+  STOCK_MAX,
+  comandaTitle,
+  stockLabel,
   type ComandaDTO,
   type SaleItemDTO,
 } from "@/lib/comandas";
@@ -27,9 +35,14 @@ import { formatCompactDateLabel, minuteToTime } from "@/lib/time";
 
 const FAILED = "Não foi possível falar com o servidor. Verifique a conexão e tente de novo.";
 
-type ActionResult = { ok: true; comanda: ComandaDTO } | { ok: false; error: string };
+type ActionResult =
+  | { ok: true; comanda: ComandaDTO; negativeStock?: { name: string; stock: number }[] }
+  | { ok: false; error: string };
 
 function refLine(c: ComandaDTO) {
+  if (c.avulsa) {
+    return `Avulsa · ${formatCompactDateLabel(c.avulsa.date)}${c.avulsa.phone ? ` · ${c.avulsa.phone}` : ""}`;
+  }
   if (!c.ref) return "Reserva removida";
   return `${formatCompactDateLabel(c.ref.date)} · ${minuteToTime(c.ref.startMinute)}–${minuteToTime(c.ref.endMinute)}${
     c.ref.fieldNames ? ` · ${c.ref.fieldNames}` : ""
@@ -64,12 +77,14 @@ export function ComandaSheet({
   const [quantity, setQuantity] = useState(1);
   const [payment, setPayment] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [negativeStock, setNegativeStock] = useState<{ name: string; stock: number }[]>([]);
   const [pending, startTransition] = useTransition();
   const open = comanda.status === "open";
   const available = saleItems.filter((i) => i.active);
 
   function run(action: () => Promise<ActionResult>, after?: () => void) {
     setError(null);
+    setNegativeStock([]);
     startTransition(async () => {
       try {
         const result = await action();
@@ -78,6 +93,7 @@ export function ComandaSheet({
           return;
         }
         setComanda(result.comanda);
+        setNegativeStock(result.negativeStock ?? []);
         after?.();
       } catch {
         setError(FAILED);
@@ -102,8 +118,9 @@ export function ComandaSheet({
       <div className="space-y-3">
         <div className="rounded-xl border border-line bg-white/80 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <p className="font-display text-base font-bold text-ink">{comanda.ref?.title ?? "Comanda"}</p>
+            <p className="font-display text-base font-bold text-ink">{comandaTitle(comanda)}</p>
             {comanda.eventId && <Badge tone="lime">Evento</Badge>}
+            {comanda.avulsa && <Badge tone="default">Avulsa</Badge>}
             <StatusBadge c={comanda} />
           </div>
           <p className="mt-0.5 text-xs tabular-nums text-muted">{refLine(comanda)}</p>
@@ -177,6 +194,7 @@ export function ComandaSheet({
                     {items.map((i) => (
                       <option key={i.id} value={i.id}>
                         {i.name} · {formatBRL(i.priceCents)}
+                        {i.stock !== null ? ` · ${stockLabel(i.stock)}` : ""}
                       </option>
                     ))}
                   </optgroup>
@@ -200,6 +218,12 @@ export function ComandaSheet({
         )}
 
         {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+        {negativeStock.length > 0 && (
+          <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Estoque ficou negativo:{" "}
+            {negativeStock.map((i) => `${i.name} (${stockLabel(i.stock)})`).join(", ")}. Corrija em Itens à venda.
+          </p>
+        )}
 
         {open ? (
           <div className="flex items-end gap-2 border-t border-line pt-3">
@@ -348,6 +372,19 @@ function SaleItemForm({
             ))}
           </Select>
         </div>
+        {!item && (
+          <Input
+            label="Estoque inicial (opcional)"
+            name="stock"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={STOCK_MAX}
+            step={1}
+            placeholder="Em branco = não controla"
+            hint="Baixa sozinho quando a comanda é fechada."
+          />
+        )}
         {item && (
           <label className="flex items-center gap-2.5 text-sm text-ink">
             <input type="checkbox" name="active" defaultChecked={item.active} className="h-4 w-4 accent-turf" />
@@ -357,6 +394,193 @@ function SaleItemForm({
         {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Salvando…" : item ? "Salvar item" : "Cadastrar item"}
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Estoque do item (dono e gerente): entrada, correção ou parar de controlar. */
+function StockSheet({
+  slug,
+  item,
+  canEditItem,
+  onEditItem,
+  onDone,
+}: {
+  slug: string;
+  item: SaleItemDTO;
+  canEditItem: boolean;
+  onEditItem: () => void;
+  onDone: () => void;
+}) {
+  const [stock, setStock] = useState(item.stock);
+  const [mode, setMode] = useState<"entry" | "set">(item.stock === null ? "set" : "entry");
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function run(nextMode: "entry" | "set" | "off", raw?: string) {
+    setError(null);
+    setSaved(null);
+    startTransition(async () => {
+      try {
+        const result = await adjustStockAction(slug, item.id, nextMode, raw);
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        setStock(result.stock);
+        setValue("");
+        setSaved(nextMode === "off" ? "Estoque deixou de ser controlado." : "Estoque atualizado.");
+        if (result.stock !== null) setMode("entry");
+      } catch {
+        setError(FAILED);
+      }
+    });
+  }
+
+  return (
+    <Sheet title={item.name} onClose={() => !pending && onDone()}>
+      <div className="space-y-3">
+        <div className="rounded-xl border border-line bg-white/80 p-3">
+          <p className="text-xs font-semibold text-muted">Estoque</p>
+          <p
+            className={`font-display text-2xl font-bold tabular-nums ${
+              stock !== null && stock < 0 ? "text-danger" : "text-ink"
+            }`}
+          >
+            {stock === null ? "Não controla" : stockLabel(stock)}
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            Baixa quando a comanda é fechada; comanda aberta ainda não conta. Reabrir devolve.
+          </p>
+        </div>
+
+        {stock !== null && (
+          <div role="tablist" className="flex rounded-xl border border-line bg-white/80 p-1">
+            {(
+              [
+                ["entry", "Entrada"],
+                ["set", "Corrigir"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => {
+                  setMode(m);
+                  setValue("");
+                  setError(null);
+                }}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  mode === m ? "bg-turf text-on-turf" : "text-ink hover:bg-lime-soft/60"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(mode, value);
+          }}
+          className="flex items-end gap-2"
+        >
+          <Input
+            label={mode === "entry" ? "Quantas unidades entraram" : stock === null ? "Estoque atual" : "Estoque correto agora"}
+            type="number"
+            inputMode="numeric"
+            step={1}
+            min={mode === "entry" ? 1 : -STOCK_MAX}
+            max={mode === "entry" ? STOCK_ENTRY_MAX : STOCK_MAX}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="min-w-0 flex-1"
+            disabled={pending}
+            required
+          />
+          <Button type="submit" disabled={pending || value.trim() === ""}>
+            {mode === "entry" ? "Somar" : stock === null ? "Controlar" : "Salvar"}
+          </Button>
+        </form>
+
+        {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+        {saved && <p className="rounded-xl bg-turf/10 px-3 py-2 text-sm text-turf">{saved}</p>}
+
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+          {canEditItem && (
+            <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={onEditItem}>
+              Editar item
+            </Button>
+          )}
+          {stock !== null && (
+            <Button type="button" variant="ghost" className="flex-1" disabled={pending} onClick={() => run("off")}>
+              Parar de controlar
+            </Button>
+          )}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Comanda sem reserva: nome obrigatório, telefone opcional. */
+function AvulsaForm({
+  slug,
+  onOpened,
+  onClose,
+}: {
+  slug: string;
+  onOpened: (c: ComandaDTO) => void;
+  onClose: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await openAvulsaComandaAction(slug, fd);
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        onOpened(result.comanda);
+      } catch {
+        setError(FAILED);
+      }
+    });
+  }
+
+  return (
+    <Sheet title="Comanda avulsa" onClose={() => !pending && onClose()}>
+      <form onSubmit={onSubmit} className="space-y-3">
+        <Input
+          label="Nome"
+          name="name"
+          required
+          maxLength={COMANDA_NAME_MAX}
+          placeholder="Ex: João, Mesa 3, Balcão"
+          autoFocus
+        />
+        <PhoneInput
+          label="Telefone (opcional)"
+          name="phone"
+          hint="Com telefone, o consumo aparece no perfil do cliente."
+        />
+        {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+        <Button type="submit" className="w-full" disabled={pending}>
+          {pending ? "Abrindo…" : "Abrir comanda"}
         </Button>
       </form>
     </Sheet>
@@ -375,8 +599,9 @@ function ComandaRow({ c, onOpen }: { c: ComandaDTO; onOpen: (c: ComandaDTO) => v
       >
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-ink">{c.ref?.title ?? "Comanda"}</span>
+            <span className="truncate text-sm font-semibold text-ink">{comandaTitle(c)}</span>
             {c.eventId && <Badge tone="lime">Evento</Badge>}
+            {c.avulsa && <Badge tone="default">Avulsa</Badge>}
             <StatusBadge c={c} />
           </span>
           <span className="block truncate text-xs tabular-nums text-muted">
@@ -405,9 +630,13 @@ export function AdminComandasPanel({
   const [view, setView] = useState<"comandas" | "itens">("comandas");
   const [opened, setOpened] = useState<ComandaDTO | null>(null);
   const [editing, setEditing] = useState<SaleItemDTO | "new" | null>(null);
+  const [stockItemId, setStockItemId] = useState<string | null>(null);
+  const [creatingAvulsa, setCreatingAvulsa] = useState(false);
 
   const open = comandas.filter((c) => c.status === "open");
   const closed = comandas.filter((c) => c.status === "closed");
+  const negative = saleItems.filter((i) => i.stock !== null && i.stock < 0);
+  const stockItem = saleItems.find((i) => i.id === stockItemId) ?? null;
   const itemsByCategory = useMemo(
     () => SALE_CATEGORIES.map((cat) => ({ cat, items: saleItems.filter((i) => i.category === cat) })),
     [saleItems],
@@ -435,11 +664,27 @@ export function AdminComandasPanel({
         </div>
       </div>
 
+      {negative.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setView("itens")}
+          className="block w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-sm text-amber-950 transition hover:bg-amber-100"
+        >
+          <span className="font-semibold">Estoque negativo:</span> {negative.map((i) => i.name).join(", ")}. Toque
+          para corrigir.
+        </button>
+      )}
+
       {view === "comandas" ? (
         <div className="space-y-4">
-          <p className="text-sm text-muted">
-            Abra a comanda pela reserva na Agenda. Aqui ficam as abertas e as fechadas dos últimos 30 dias.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 flex-1 text-sm text-muted">
+              Abra pela reserva na Agenda, ou crie uma avulsa. Aqui ficam as abertas e as fechadas dos últimos 30 dias.
+            </p>
+            <Button type="button" variant="lime" onClick={() => setCreatingAvulsa(true)}>
+              + Comanda avulsa
+            </Button>
+          </div>
           {comandas.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
               Nenhuma comanda ainda.
@@ -491,12 +736,22 @@ export function AdminComandasPanel({
                         <li key={i.id}>
                           <button
                             type="button"
-                            disabled={!canEditItems}
-                            onClick={() => setEditing(i)}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition enabled:hover:bg-lime-soft/40"
+                            onClick={() => setStockItemId(i.id)}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-lime-soft/40"
                           >
-                            <span className={`min-w-0 flex-1 truncate text-sm font-medium ${i.active ? "text-ink" : "text-muted line-through"}`}>
-                              {i.name}
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={`block truncate text-sm font-medium ${i.active ? "text-ink" : "text-muted line-through"}`}
+                              >
+                                {i.name}
+                              </span>
+                              <span
+                                className={`block text-xs tabular-nums ${
+                                  i.stock !== null && i.stock < 0 ? "font-semibold text-danger" : "text-muted"
+                                }`}
+                              >
+                                {stockLabel(i.stock) ?? "Sem controle de estoque"}
+                              </span>
                             </span>
                             {!i.active && <Badge tone="muted">Indisponível</Badge>}
                             <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{formatBRL(i.priceCents)}</span>
@@ -523,6 +778,29 @@ export function AdminComandasPanel({
       )}
       {canEditItems && editing && (
         <SaleItemForm slug={slug} item={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+      )}
+      {stockItem && !editing && (
+        <StockSheet
+          key={stockItem.id}
+          slug={slug}
+          item={stockItem}
+          canEditItem={canEditItems}
+          onEditItem={() => {
+            setEditing(stockItem);
+            setStockItemId(null);
+          }}
+          onDone={() => setStockItemId(null)}
+        />
+      )}
+      {creatingAvulsa && (
+        <AvulsaForm
+          slug={slug}
+          onOpened={(c) => {
+            setCreatingAvulsa(false);
+            setOpened(c);
+          }}
+          onClose={() => setCreatingAvulsa(false)}
+        />
       )}
     </div>
   );

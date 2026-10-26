@@ -36,6 +36,11 @@ export function nowInArenaTimeZone(now: Date = new Date()): { date: string; minu
 
 export type ArenaNow = { date: string; minute: number };
 
+/** Meia-noite do dia no fuso das arenas (America/Sao_Paulo não tem horário de verão desde 2019). */
+export function arenaDayStart(dateISO: string): Date {
+  return new Date(`${dateISO}T00:00:00-03:00`);
+}
+
 /** O jogo já terminou? (data/hora no fuso da arena) */
 export function hasEnded(
   date: string,
