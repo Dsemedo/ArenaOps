@@ -126,10 +126,10 @@ function HeroPhoto() {
   const common = { alt: "", sizes: "100vw", loading: "eager" as const, fetchPriority: "high" as const };
   const {
     props: { srcSet: wideSrcSet },
-  } = getImageProps({ ...common, src: "/home/arena-complexo.webp", width: 1280, height: 720 });
+  } = getImageProps({ ...common, src: "/home/arena-areia-society.webp", width: 1280, height: 720 });
   const {
     props: { srcSet: tallSrcSet, ...imgProps },
-  } = getImageProps({ ...common, src: "/home/arena-complexo-vertical.webp", width: 720, height: 1280 });
+  } = getImageProps({ ...common, src: "/home/arena-areia-society-retrato.webp", width: 720, height: 1090 });
 
   return (
     <picture>
