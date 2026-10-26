@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
+import { BrandLogo } from "./brand-logo";
 import { DateNav } from "./date-nav";
 import { ChangePasswordButton } from "./change-password";
 import { AppUsageTracker, InstallAppButton } from "./install-app";
@@ -389,8 +390,8 @@ export function AdminDayBoard({
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-white/70 px-3 py-5 lg:flex xl:w-64">
         <div className="px-2">
-          <Link href={homeHref} className="font-display text-sm font-bold text-turf">
-            ArenaOps
+          <Link href={homeHref} aria-label="ArenaOps" className="inline-flex text-ink">
+            <BrandLogo markClassName="h-4 w-4" textClassName="text-sm" />
           </Link>
           <h1 className="mt-2 font-display text-lg font-bold leading-snug text-ink">{venueName}</h1>
           <p className="mt-0.5 text-xs text-muted">{roleLine}</p>
@@ -450,8 +451,8 @@ export function AdminDayBoard({
           {/* Mobile header */}
           <header className="mb-3 animate-fade-up lg:hidden">
             <div className="flex items-center justify-between gap-2">
-              <Link href={homeHref} className="font-display text-xs font-bold text-turf">
-                ArenaOps
+              <Link href={homeHref} aria-label="ArenaOps" className="inline-flex text-ink">
+                <BrandLogo markClassName="h-3.5 w-3.5" textClassName="text-xs" />
               </Link>
               {/* O dono acha estas opções em Ajustes › Conta. */}
               {!canConfigure && (

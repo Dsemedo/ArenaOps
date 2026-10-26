@@ -1,4 +1,19 @@
+import { getImageProps } from "next/image";
 import Link from "next/link";
+import { Fraunces } from "next/font/google";
+import { BrandLogo } from "@/components/brand-logo";
+import { HomePricing } from "@/components/home-pricing";
+import { HomeFaq } from "@/components/home/home-faq";
+import { HomeHeader } from "@/components/home/home-header";
+import { OwnerPanel } from "@/components/home/owner-panel";
+import { HeroHeadline, HomeMotion, Reveal, StaggerItem, StaggerList } from "@/components/home/motion";
+
+const fraunces = Fraunces({
+  subsets: ["latin"],
+  weight: ["600"],
+  variable: "--font-fraunces",
+  display: "swap",
+});
 
 const FOUNDER_WHATSAPP = (process.env.NEXT_PUBLIC_FOUNDER_WHATSAPP || "").replace(/\D/g, "");
 const WHATSAPP_HREF = FOUNDER_WHATSAPP
@@ -7,184 +22,157 @@ const WHATSAPP_HREF = FOUNDER_WHATSAPP
     )}`
   : null;
 
-const BEFORE_AFTER = [
+const PILLARS = [
   {
-    before: "Cliente pergunta no WhatsApp se tem horário livre — às 23h.",
-    after: "O cliente vê os horários livres e reserva sozinho pelo link.",
+    title: "Agenda e quadras",
+    text: "Society e areia na mesma tela, com horários fixos, avulsos e bloqueios de feriado ou manutenção.",
   },
   {
-    before: "Dois times marcados no mesmo horário.",
-    after: "Horário ocupado não aparece para reservar.",
+    title: "Mensalistas e turmas",
+    text: "Horários fixos entram na agenda toda semana. Turmas com alunos e horário reservado.",
   },
   {
-    before: "Pix combinado na conversa e esquecido.",
-    after: "Código Pix com o valor certo, direto para a chave da arena.",
+    title: "Clientes",
+    text: "Histórico de quem joga, quem mais frequenta e quem parou de vir.",
   },
   {
-    before: "Mensalista anotado no caderno.",
-    after: "Mensalistas entram na agenda toda semana, sem recadastrar.",
+    title: "Números",
+    text: "Faturamento previsto e realizado e horários mais cheios, por quadra e por modalidade.",
+  },
+];
+
+const ROLES = [
+  {
+    role: "Dono",
+    items: [
+      "Configura quadras, preços e horários",
+      "Vê faturamento e desempenho",
+      "Cuida de mensalistas, turmas e eventos",
+      "Lista de clientes com histórico",
+    ],
   },
   {
-    before: "Fim do mês sem saber quanto entrou.",
-    after: "Faturamento previsto e realizado no painel.",
+    role: "Gerente",
+    items: [
+      "Opera a agenda do dia",
+      "Marca horários avulsos",
+      "Confirma reservas do link e o Pix",
+      "Marca quem não pagou ou não veio",
+    ],
   },
 ];
 
 const STEPS = [
-  {
-    title: "Cadastre seus campos",
-    text: "Informe os campos, o horário de funcionamento e o valor da hora.",
-  },
-  {
-    title: "Compartilhe o link",
-    text: "Coloque na bio do Instagram e no WhatsApp. A página leva o logo da sua arena.",
-  },
-  {
-    title: "Receba e confirme",
-    text: "O cliente reserva e paga no Pix. Você confere e confirma com um toque.",
-  },
-];
-
-const FEATURES = [
-  {
-    title: "Agenda do dia",
-    text: "Todos os campos numa tela, com quem vem jogar, telefone e valor.",
-  },
-  {
-    title: "Reserva pelo link",
-    text: "Página com a cara da sua arena. O cliente não baixa app nem cria conta.",
-  },
-  {
-    title: "Pix na reserva",
-    text: "Copia e cola com o valor já preenchido, direto para a sua chave.",
-  },
-  {
-    title: "Mensalistas",
-    text: "Horário fixo toda semana, sempre na agenda, com valor por jogo.",
-  },
-  {
-    title: "Desempenho",
-    text: "Faturamento previsto e realizado, horários mais cheios e quem mais joga.",
-  },
-  {
-    title: "Equipe e celular",
-    text: "Gerentes acompanham a agenda. Instale o painel no celular como um app.",
-  },
+  { title: "A gente configura com você", text: "Quadras, horários, preços e os mensalistas que você já tem." },
+  { title: "Sua equipe começa a usar", text: "Cada gerente com o próprio acesso, no celular ou no computador." },
+  { title: "Você acompanha os números", text: "Faturamento, ocupação e clientes atualizados todo dia." },
 ];
 
 const FAQ = [
   {
-    q: "Meu cliente precisa baixar algum aplicativo?",
-    a: "Não. Ele abre o link da arena no celular, escolhe o horário e reserva. Também não precisa criar conta.",
-  },
-  {
-    q: "O dinheiro do Pix passa pelo ArenaOps?",
-    a: "Não. O código Pix é gerado com a chave da sua arena, então o pagamento cai direto na sua conta.",
-  },
-  {
-    q: "E se o cliente reservar e não pagar?",
-    a: "Toda reserva pelo link chega como “A confirmar”. Você confere o Pix no banco e confirma; o cliente acompanha o status pela mesma página.",
-  },
-  {
-    q: "Funciona com mais de um campo?",
-    a: "Sim. Cada campo tem a sua agenda e o seu valor por hora.",
+    q: "Preciso instalar alguma coisa?",
+    a: "Não. Funciona no navegador do celular e do computador, e dá para instalar como app.",
   },
   {
     q: "Minha equipe pode usar?",
-    a: "Sim. Gerentes acompanham a agenda e os mensalistas; configurações e números da arena ficam só com o dono.",
+    a: "Sim. Cada gerente tem o próprio acesso, e números e configurações ficam só com o dono.",
+  },
+  {
+    q: "Serve para society e areia juntas?",
+    a: "Sim. Cada quadra ou campo tem a própria agenda e o próprio valor por hora.",
+  },
+  {
+    q: "O Pix passa pelo ArenaOps?",
+    a: "Não. O código usa a chave da sua arena e o dinheiro cai direto na sua conta.",
   },
   {
     q: "Como eu começo?",
-    a: "Chame a gente no WhatsApp pelo botão desta página e colocamos sua arena no ar.",
+    a: "Chame no WhatsApp. A gente configura a sua arena com você.",
   },
 ];
 
-function StartButton({ className = "" }: { className?: string }) {
-  const base = `inline-flex items-center justify-center rounded-xl bg-lime px-5 py-3 text-sm font-bold text-turf-deep ${className}`;
+const BOOKING_SLOTS: { hour: string; state: "busy" | "free" | "picked" }[] = [
+  { hour: "17:00", state: "busy" },
+  { hour: "18:00", state: "free" },
+  { hour: "19:00", state: "busy" },
+  { hour: "20:00", state: "picked" },
+  { hour: "21:00", state: "free" },
+  { hour: "22:00", state: "free" },
+];
+
+function WhatsAppButton({ label = "Falar no WhatsApp", className = "" }: { label?: string; className?: string }) {
+  const base = `inline-flex items-center justify-center rounded-full bg-limao px-5 py-3 text-sm font-bold text-grama-escura ${className}`;
   return WHATSAPP_HREF ? (
-    <a href={WHATSAPP_HREF} target="_blank" rel="noopener noreferrer" className={`${base} hover:brightness-95`}>
-      Quero para minha arena
+    <a
+      href={WHATSAPP_HREF}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${base} transition hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0`}
+    >
+      {label}
     </a>
   ) : (
     <span className={`${base} cursor-default`} title="Configure NEXT_PUBLIC_FOUNDER_WHATSAPP">
-      Quero para minha arena
+      {label}
     </span>
   );
 }
 
-function CheckIcon({ className = "" }: { className?: string }) {
+/**
+ * Foto do topo com versão vertical para celular e tablet: a horizontal, esticada para cobrir um topo alto,
+ * ficava ampliada demais e borrada.
+ */
+function HeroPhoto() {
+  const common = { alt: "", sizes: "100vw", loading: "eager" as const, fetchPriority: "high" as const };
+  const {
+    props: { srcSet: wideSrcSet },
+  } = getImageProps({ ...common, src: "/home/arena-areia-society.webp", width: 1280, height: 720 });
+  const {
+    props: { srcSet: tallSrcSet, ...imgProps },
+  } = getImageProps({ ...common, src: "/home/arena-areia-society-retrato.webp", width: 720, height: 1090 });
+
   return (
-    <svg viewBox="0 0 20 20" fill="none" aria-hidden className={className}>
-      <path d="M5 10.5l3.2 3L15 6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <picture>
+      <source media="(min-width: 1024px)" srcSet={wideSrcSet} />
+      <source media="(max-width: 1023px)" srcSet={tallSrcSet} />
+      {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+      <img {...imgProps} className="absolute inset-0 h-full w-full object-cover object-bottom" />
+    </picture>
   );
 }
 
-const MOCK_AGENDA = [
-  { time: "18:00", name: "Time do Lucas", tag: "Mensalista", tone: "bg-lime-soft text-turf-deep" },
-  { time: "19:00", name: "Rafael Souza", tag: "A confirmar", tone: "bg-amber-100 text-amber-900" },
-  { time: "20:00", name: null, tag: null, tone: "" },
-  { time: "21:00", name: "Pelada da Firma", tag: "Link", tone: "bg-sand text-ink" },
-];
-
-function HeroMockup() {
+/** Ilustração estática da página de reserva pública. */
+function BookingPhone() {
   return (
     <div
-      className="relative mx-auto w-full max-w-sm pb-12 pt-14 lg:max-w-none"
       role="img"
-      aria-label="Prévia do painel do ArenaOps"
+      aria-label="Prévia da página de reserva da arena no celular"
+      className="w-[230px] rounded-[30px] bg-tinta p-[7px]"
     >
-      <div aria-hidden className="rounded-3xl border border-line bg-white p-5 shadow-xl shadow-turf/10">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="font-display text-base font-bold text-ink">Agenda</p>
-            <p className="text-xs text-muted">Hoje · Campo 1</p>
-          </div>
-          <span className="rounded-lg bg-lime px-2.5 py-1 text-xs font-bold text-turf-deep">+ Marcar</span>
+      <div aria-hidden className="overflow-hidden rounded-3xl bg-areia-surface">
+        <div className="bg-grama px-3.5 pb-3 pt-4">
+          <p className="text-[13px] font-bold text-areia">Arena Beira-Mar</p>
+          <p className="text-[10px] text-areia-soft">Reserve seu horário</p>
         </div>
-        <ul className="mt-4 space-y-2">
-          {MOCK_AGENDA.map((row) =>
-            row.name ? (
-              <li key={row.time} className="flex items-center gap-3 rounded-xl border border-turf/15 px-3 py-2.5">
-                <span className="text-sm font-bold tabular-nums text-turf">{row.time}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{row.name}</span>
-                <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${row.tone}`}>
-                  {row.tag}
-                </span>
-              </li>
-            ) : (
-              <li
-                key={row.time}
-                className="flex items-center gap-3 rounded-xl border border-dashed border-line bg-sand/70 px-3 py-2.5"
-              >
-                <span className="text-sm font-bold tabular-nums text-muted">{row.time}</span>
-                <span className="text-sm text-muted">Livre</span>
-              </li>
-            ),
-          )}
-        </ul>
-      </div>
-
-      <div
-        aria-hidden
-        className="absolute right-0 top-0 w-56 rounded-2xl border border-line bg-white p-3 shadow-lg shadow-turf/10 animate-fade-up sm:-right-6"
-        style={{ animationDelay: "600ms" }}
-      >
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-turf">Nova reserva pelo link</p>
-        <p className="mt-1 text-sm font-bold text-ink">Campo 2 · Hoje, 20:00</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-          <span className="rounded bg-turf px-1.5 py-0.5 text-[10px] font-bold text-on-turf">PIX</span>
-          R$ 150,00
+        <div className="grid grid-cols-3 gap-1.5 p-3">
+          {BOOKING_SLOTS.map((s) => (
+            <span
+              key={s.hour}
+              className={`rounded-lg border py-2 text-center text-[11px] font-bold tabular-nums ${
+                s.state === "picked"
+                  ? "border-grama bg-grama text-areia"
+                  : s.state === "busy"
+                    ? "border-transparent bg-areia-soft text-tinta-muted/60 line-through"
+                    : "border-areia-line text-tinta"
+              }`}
+            >
+              {s.hour}
+            </span>
+          ))}
+        </div>
+        <p className="mx-3 mb-3.5 rounded-[10px] bg-grama py-2.5 text-center text-[11px] font-bold text-areia">
+          Reservar 20:00 · Pix R$ 150
         </p>
-      </div>
-
-      <div
-        aria-hidden
-        className="absolute bottom-0 left-0 rounded-2xl bg-turf-deep px-4 py-3 text-on-turf shadow-lg shadow-turf/20 animate-fade-up sm:-left-6"
-        style={{ animationDelay: "750ms" }}
-      >
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-lime">Faturamento da semana</p>
-        <p className="mt-0.5 font-display text-xl font-bold tabular-nums">R$ 4.850</p>
       </div>
     </div>
   );
@@ -192,201 +180,218 @@ function HeroMockup() {
 
 export default function HomePage() {
   return (
-    <main className="relative overflow-hidden">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[44rem]">
-        <div className="absolute -left-24 top-0 h-[28rem] w-[28rem] rounded-full bg-turf/10 blur-3xl" />
-        <div className="absolute -right-16 top-40 h-[22rem] w-[22rem] rounded-full bg-lime/40 blur-3xl" />
-      </div>
-
-      <div className="relative mx-auto max-w-6xl px-6">
-        <header className="flex items-center justify-between py-6 animate-fade-up">
-          <p className="font-display text-2xl font-bold tracking-tight text-turf">ArenaOps</p>
-          <nav className="flex items-center gap-6" aria-label="Principal">
-            <a href="#como-funciona" className="hidden text-sm font-semibold text-muted hover:text-ink sm:inline">
-              Como funciona
-            </a>
-            <a href="#recursos" className="hidden text-sm font-semibold text-muted hover:text-ink sm:inline">
+    <main className={`${fraunces.variable} home-serif min-h-screen bg-areia text-tinta`}>
+      <HomeMotion>
+        <HomeHeader>
+          <Link
+            href="/"
+            aria-label="ArenaOps, início"
+            className="text-white transition-colors group-data-[scrolled=true]:text-tinta"
+          >
+            <BrandLogo />
+          </Link>
+          <nav className="flex items-center gap-6 text-sm" aria-label="Principal">
+            <a
+              href="#recursos"
+              className="hidden text-white/75 transition-colors hover:text-white group-data-[scrolled=true]:text-tinta-muted group-data-[scrolled=true]:hover:text-tinta sm:inline"
+            >
               Recursos
             </a>
-            <a href="#duvidas" className="hidden text-sm font-semibold text-muted hover:text-ink sm:inline">
-              Dúvidas
+            <a
+              href="#precos"
+              className="hidden text-white/75 transition-colors hover:text-white group-data-[scrolled=true]:text-tinta-muted group-data-[scrolled=true]:hover:text-tinta sm:inline"
+            >
+              Preços
             </a>
             <Link
               href="/entrar"
-              className="rounded-xl bg-turf px-3.5 py-2 text-sm font-semibold text-on-turf hover:bg-turf-deep"
+              className="font-semibold text-white transition-colors group-data-[scrolled=true]:text-tinta group-data-[scrolled=true]:hover:text-grama"
             >
               Entrar
             </Link>
           </nav>
-        </header>
+        </HomeHeader>
 
-        {/* Hero */}
-        <section className="grid items-center gap-8 pb-16 pt-10 lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:pt-16">
-          <div>
-            <p
-              className="inline-flex rounded-full border border-turf/15 bg-white/70 px-3 py-1 text-xs font-semibold text-turf animate-fade-up"
-              style={{ animationDelay: "60ms" }}
-            >
-              Para arenas de society, futevôlei, beach tennis e afins
-            </p>
-            <h1
-              className="mt-5 font-display text-4xl font-bold leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-6xl animate-fade-up"
-              style={{ animationDelay: "120ms" }}
-            >
-              Chega de marcar horário <span className="text-turf">no WhatsApp.</span>
-            </h1>
-            <p
-              className="mt-5 max-w-xl text-lg leading-relaxed text-muted animate-fade-up"
-              style={{ animationDelay: "200ms" }}
-            >
-              O cliente reserva sozinho pelo link da sua arena e paga no Pix. Você acompanha agenda,
-              mensalistas e faturamento num painel só.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3 animate-fade-up" style={{ animationDelay: "280ms" }}>
-              <StartButton />
-              <Link
-                href="/entrar"
-                className="inline-flex items-center rounded-xl border border-line bg-white/70 px-5 py-3 text-sm font-semibold text-ink hover:bg-white"
-              >
-                Já tenho conta
-              </Link>
+        {/* Hero sobre a foto; -mt-16 coloca a foto atrás do topo fixo (h-16). */}
+        <section className="relative -mt-16 overflow-hidden bg-grama-escura">
+          <HeroPhoto />
+          <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/55 to-black/25" />
+          <div className="relative mx-auto max-w-6xl px-6 pb-44 pt-32 sm:pb-56 sm:pt-40">
+            <div className="flex flex-col items-start gap-5 [text-shadow:0_1px_14px_rgba(0,0,0,0.55)] sm:mx-auto sm:max-w-3xl sm:items-center sm:text-center">
+              <Reveal>
+                <p className="inline-flex items-center gap-2 text-sm text-white/80">
+                  <span aria-hidden className="h-2 w-2 rounded-full bg-limao" />
+                  Sistema de gestão para arenas de society e quadras de areia
+                </p>
+              </Reveal>
+              <HeroHeadline
+                text="A gestão da sua arena, em um só lugar."
+                className="text-4xl font-semibold leading-[1.08] text-white sm:text-6xl"
+              />
+              <Reveal delay={0.45}>
+                <p className="max-w-2xl text-base leading-relaxed text-white/85 sm:text-lg">
+                  Agenda de todas as quadras, mensalistas, turmas e faturamento. O dono acompanha os números e a equipe
+                  cuida do dia a dia.
+                </p>
+              </Reveal>
+              <Reveal delay={0.55} className="flex flex-wrap gap-2.5">
+                <WhatsAppButton />
+                <a
+                  href="#recursos"
+                  className="inline-flex items-center rounded-full border border-white/35 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0"
+                >
+                  Ver recursos
+                </a>
+              </Reveal>
             </div>
-            <ul
-              className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted animate-fade-up"
-              style={{ animationDelay: "360ms" }}
-            >
-              {["Cliente não baixa app", "Pix direto na sua conta", "Funciona no celular"].map((t) => (
-                <li key={t} className="flex items-center gap-1.5">
-                  <CheckIcon className="h-4 w-4 text-turf" />
-                  {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="px-4 animate-fade-up sm:px-8" style={{ animationDelay: "300ms" }}>
-            <HeroMockup />
           </div>
         </section>
-      </div>
 
-      {/* Antes e depois */}
-      <section className="border-y border-line bg-white/60">
-        <div className="mx-auto max-w-6xl px-6 py-20">
-          <h2 className="max-w-2xl font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Sua rotina muda no primeiro dia.
-          </h2>
-          <p className="mt-3 max-w-2xl text-muted">
-            O que hoje depende de conversa, caderno e memória passa a ficar organizado sozinho.
-          </p>
-          <div className="mt-10 overflow-hidden rounded-2xl border border-line bg-white">
-            <div className="hidden grid-cols-2 border-b border-line bg-sand/60 text-xs font-semibold uppercase tracking-wide text-muted sm:grid">
-              <p className="px-5 py-3">Sem o ArenaOps</p>
-              <p className="border-l border-line px-5 py-3 text-turf">Com o ArenaOps</p>
+        {/* Painel do dono */}
+        <section className="mx-auto max-w-6xl px-6 pt-16 sm:pt-24">
+          <Reveal className="mx-auto max-w-2xl text-center">
+            <h2 className="text-3xl font-semibold leading-tight text-tinta sm:text-4xl">Sua arena inteira numa tela.</h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-tinta-muted">
+              Agenda de todas as quadras e os números do mês, atualizados a cada reserva.
+            </p>
+          </Reveal>
+          <Reveal delay={0.1} className="mx-auto mt-10 max-w-5xl sm:mt-12">
+            <OwnerPanel />
+          </Reveal>
+        </section>
+
+        {/* Pilares */}
+        <section id="recursos" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-24 sm:pt-32">
+          <Reveal>
+            <h2 className="max-w-xl text-3xl font-semibold leading-tight text-tinta sm:text-4xl">
+              Tudo que acontece na arena, organizado.
+            </h2>
+          </Reveal>
+          <StaggerList className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-7">
+            {PILLARS.map((item) => (
+              <StaggerItem key={item.title} className="border-t border-areia-line pt-5">
+                <h3 className="text-xl font-semibold text-tinta">{item.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-tinta-muted">{item.text}</p>
+              </StaggerItem>
+            ))}
+          </StaggerList>
+        </section>
+
+        {/* Dono e equipe */}
+        <section className="mx-auto max-w-6xl px-6 pt-20 sm:pt-28">
+          <Reveal className="grid gap-8 rounded-[22px] border border-areia-line bg-areia-surface p-6 sm:p-10 lg:grid-cols-[0.9fr_1fr_1fr] lg:gap-10">
+            <div>
+              <h2 className="text-3xl font-semibold leading-tight text-tinta">Cada um vê o que precisa.</h2>
+              <p className="mt-3 text-sm leading-relaxed text-tinta-muted">
+                A equipe opera o dia sem ter acesso ao financeiro. Você decide quem entra.
+              </p>
             </div>
-            <ul className="divide-y divide-line">
-              {BEFORE_AFTER.map((row) => (
-                <li key={row.before} className="grid sm:grid-cols-2">
-                  <p className="flex gap-2.5 px-5 pb-1 pt-4 text-sm text-muted sm:py-4">
-                    <span aria-hidden className="mt-0.5 font-bold text-danger/70">✕</span>
-                    <span>
-                      <span className="sr-only">Sem o ArenaOps: </span>
-                      {row.before}
-                    </span>
-                  </p>
-                  <p className="flex gap-2.5 px-5 pb-4 pt-1 text-sm font-medium text-ink sm:border-l sm:border-line sm:py-4">
-                    <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-turf" />
-                    <span>
-                      <span className="sr-only">Com o ArenaOps: </span>
-                      {row.after}
-                    </span>
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <div className="mx-auto max-w-6xl px-6">
-        {/* Como funciona */}
-        <section id="como-funciona" className="scroll-mt-8 py-20">
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Do cadastro à primeira reserva.
-          </h2>
-          <ol className="mt-10 grid gap-4 md:grid-cols-3">
-            {STEPS.map((s, i) => (
-              <li key={s.title} className="rounded-2xl border border-line bg-white/80 p-6">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-turf font-display text-sm font-bold text-on-turf">
-                  {i + 1}
+            {ROLES.map((group) => (
+              <div key={group.role}>
+                <span
+                  className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider ${
+                    group.role === "Dono" ? "bg-grama text-areia" : "bg-areia-soft text-grama"
+                  }`}
+                >
+                  {group.role}
                 </span>
-                <h3 className="mt-4 text-lg font-bold text-ink">{s.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{s.text}</p>
-              </li>
+                <ul className="mt-3 space-y-2">
+                  {group.items.map((item) => (
+                    <li key={item} className="flex gap-2 text-sm text-tinta">
+                      <span aria-hidden className="text-grama">
+                        ✓
+                      </span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ol>
+          </Reveal>
         </section>
 
-        {/* Recursos */}
-        <section id="recursos" className="scroll-mt-8 pb-20">
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Tudo o que a arena precisa no dia a dia.
-          </h2>
-          <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((f) => (
-              <li key={f.title} className="rounded-2xl border border-line bg-white/80 p-6">
-                <span aria-hidden className="block h-1.5 w-8 rounded-full bg-lime" />
-                <h3 className="mt-4 text-lg font-bold text-ink">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.text}</p>
-              </li>
-            ))}
-          </ul>
+        {/* Reserva pelo link como diferencial */}
+        <section className="mx-auto max-w-6xl px-6 pt-20 sm:pt-28">
+          <div className="grid items-center gap-8 md:grid-cols-2 md:gap-14">
+            <Reveal>
+              <p className="text-xs font-extrabold uppercase tracking-widest text-ouro">E tem mais</p>
+              <h2 className="mt-3 text-3xl font-semibold leading-tight text-tinta sm:text-4xl">
+                Se quiser, seu cliente reserva sozinho.
+              </h2>
+              <p className="mt-3 text-[15px] leading-relaxed text-tinta-muted">
+                Uma página com o logo da arena para divulgar no Instagram e no WhatsApp. O cliente escolhe o horário,
+                paga no Pix direto na sua chave e a reserva cai na agenda como “A confirmar”.
+              </p>
+            </Reveal>
+            <Reveal delay={0.15} className="flex md:justify-center">
+              <BookingPhone />
+            </Reveal>
+          </div>
+        </section>
+
+        {/* Como funciona */}
+        <section id="como-funciona" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-20 sm:pt-28">
+          <div className="grid items-start gap-6 md:grid-cols-[0.9fr_1.1fr] md:gap-14">
+            <Reveal>
+              <h2 className="text-3xl font-semibold leading-tight text-tinta sm:text-4xl">Começar é simples.</h2>
+            </Reveal>
+            <StaggerList as="ol">
+              {STEPS.map((step, i) => (
+                <StaggerItem key={step.title} className="flex gap-4 border-b border-areia-line py-4">
+                  <span className="w-5 text-sm font-semibold tabular-nums text-tinta-muted">{i + 1}</span>
+                  <div>
+                    <p className="text-[15px] font-semibold text-tinta">{step.title}</p>
+                    <p className="mt-0.5 text-sm leading-relaxed text-tinta-muted">{step.text}</p>
+                  </div>
+                </StaggerItem>
+              ))}
+            </StaggerList>
+          </div>
+        </section>
+
+        {/* Preço */}
+        <section id="precos" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-20 sm:pt-28">
+          <Reveal>
+            <HomePricing ctaHref={WHATSAPP_HREF} />
+          </Reveal>
         </section>
 
         {/* Dúvidas */}
-        <section id="duvidas" className="scroll-mt-8 pb-20">
-          <h2 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Dúvidas frequentes
-          </h2>
-          <div className="mt-8 divide-y divide-line rounded-2xl border border-line bg-white/80">
-            {FAQ.map((item) => (
-              <details key={item.q} className="group px-5 py-4">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-ink [&::-webkit-details-marker]:hidden">
-                  {item.q}
-                  <span
-                    aria-hidden
-                    className="text-xl leading-none text-turf transition-transform group-open:rotate-45"
-                  >
-                    +
-                  </span>
-                </summary>
-                <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">{item.a}</p>
-              </details>
-            ))}
-          </div>
+        <section id="duvidas" className="mx-auto max-w-2xl scroll-mt-20 px-6 pt-20 sm:pt-28">
+          <Reveal>
+            <h2 className="mb-4 text-3xl font-semibold text-tinta sm:text-4xl">Dúvidas</h2>
+            <HomeFaq items={FAQ} />
+          </Reveal>
         </section>
 
         {/* Chamado final */}
-        <section className="pb-20">
-          <div className="rounded-3xl bg-turf-deep px-6 py-12 text-center sm:px-12">
-            <h2 className="font-display text-3xl font-bold tracking-tight text-on-turf sm:text-4xl">
-              Bora organizar sua arena?
-            </h2>
-            <p className="mx-auto mt-3 max-w-xl text-on-turf/75">
-              Fale com a gente no WhatsApp e coloque sua agenda para receber reservas pelo link.
-            </p>
-            <StartButton className="mt-8" />
-          </div>
+        <section className="mx-auto max-w-6xl px-6 pt-20 sm:pt-28">
+          <Reveal className="flex flex-col items-start justify-between gap-6 rounded-[24px] bg-grama-escura px-6 py-10 sm:px-12 sm:py-14 md:flex-row md:items-center">
+            <div>
+              <h2 className="text-3xl font-semibold text-white sm:text-4xl">Sua arena organizada, do campo ao caixa.</h2>
+              <p className="mt-3 text-[15px] text-white/75">Teste por 30 dias. A gente configura com você.</p>
+            </div>
+            <WhatsAppButton className="shrink-0" />
+          </Reveal>
         </section>
-      </div>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-6 text-sm text-muted">
-          <p className="font-display font-bold text-turf">ArenaOps</p>
-          <Link href="/entrar" className="font-semibold hover:text-ink">
-            Entrar no painel
-          </Link>
-        </div>
-      </footer>
+        <footer className="mt-20 border-t border-areia-line sm:mt-28">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-sm text-tinta-muted">
+            <BrandLogo markClassName="h-4 w-4" textClassName="text-base" className="text-tinta" />
+            <nav className="flex flex-wrap gap-5" aria-label="Rodapé">
+              {WHATSAPP_HREF ? (
+                <a href={WHATSAPP_HREF} target="_blank" rel="noopener noreferrer" className="hover:text-tinta">
+                  Contato
+                </a>
+              ) : null}
+              <Link href="/entrar" className="hover:text-tinta">
+                Entrar no painel
+              </Link>
+            </nav>
+            <p>© {new Date().getFullYear()} ArenaOps</p>
+          </div>
+        </footer>
+      </HomeMotion>
     </main>
   );
 }

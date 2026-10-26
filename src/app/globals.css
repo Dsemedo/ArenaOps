@@ -11,6 +11,18 @@
   --muted: #5a635d;
   --line: #e3e5e1;
   --danger: #b83b2e;
+  /* Home pública (direção “Areia e verde”) */
+  --areia: #f5f0e8;
+  --areia-soft: #ece4d6;
+  --areia-line: #e4dccf;
+  --areia-surface: #fffdf9;
+  --grama: #1f4d3a;
+  --ouro: #c08a3e;
+  --tinta: #1d2420;
+  --tinta-muted: #6e6b61;
+  --pendente: #a8672a;
+  --limao: #c9eb5e;
+  --grama-escura: #112a20;
   --background: var(--sand);
   --foreground: var(--ink);
 }
@@ -26,6 +38,17 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-danger: var(--danger);
+  --color-areia: var(--areia);
+  --color-areia-soft: var(--areia-soft);
+  --color-areia-line: var(--areia-line);
+  --color-areia-surface: var(--areia-surface);
+  --color-grama: var(--grama);
+  --color-ouro: var(--ouro);
+  --color-tinta: var(--tinta);
+  --color-tinta-muted: var(--tinta-muted);
+  --color-pendente: var(--pendente);
+  --color-limao: var(--limao);
+  --color-grama-escura: var(--grama-escura);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-display: var(--font-syne);
@@ -64,6 +87,20 @@ h2,
 h3,
 .font-display {
   font-family: var(--font-syne), system-ui, sans-serif;
+}
+
+/* Títulos com serifa só na home; precisa vencer a regra h1/h2/h3 acima. */
+.home-serif h1,
+.home-serif h2,
+.home-serif h3 {
+  font-family: var(--font-fraunces), Georgia, "Times New Roman", serif;
+  letter-spacing: -0.015em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.home-serif) {
+    scroll-behavior: smooth;
+  }
 }
 
 .field-atmosphere {
