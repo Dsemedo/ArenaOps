@@ -11,6 +11,7 @@ import {
   updateClassGroupSchema,
 } from "./validators";
 import { todayISO } from "./time";
+import { classHoursError, venueWeekHours } from "./venue-hours";
 
 async function assertTurmas(slug: string) {
   const access = await requireVenueAccess(slug, "owner");
@@ -80,11 +81,8 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
   const field = venue.fields.find((f) => f.id === data.fieldId && f.active);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
-  }
+  const hoursError = classHoursError(venueWeekHours(venue), data.weekdays, data.startMinute, data.endMinute);
+  if (hoursError) return { ok: false as const, error: hoursError };
 
   const today = todayISO();
   await prisma.classGroup.create({
@@ -155,11 +153,8 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   const field = venue.fields.find((f) => f.id === data.fieldId);
   if (!field) return { ok: false as const, error: "Campo inválido" };
 
-  const openM = venue.openHour * 60;
-  const closeM = venue.closeHour * 60;
-  if (data.startMinute < openM || data.endMinute > closeM) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
-  }
+  const hoursError = classHoursError(venueWeekHours(venue), data.weekdays, data.startMinute, data.endMinute);
+  if (hoursError) return { ok: false as const, error: hoursError };
 
   const today = todayISO();
   const scheduleChanged =

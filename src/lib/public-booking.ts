@@ -4,6 +4,7 @@ import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
 import { closedRangesFor } from "./closures";
+import { hoursOnDate, venueWeekHours } from "./venue-hours";
 import {
   NOTICE_PREVIOUS_DAY,
   noticeForStart,
@@ -115,6 +116,7 @@ type VenueForAvailability = {
   id: string;
   openHour: number;
   closeHour: number;
+  weekHours: unknown;
   publicMinNoticeMorningMinutes: number;
   publicMinNoticeAfternoonMinutes: number;
   publicMinNoticeEveningMinutes: number;
@@ -138,6 +140,7 @@ export async function getPublicAvailability(
 ): Promise<PublicFieldSlots[]> {
   const activeFields = venue.fields.filter((f) => f.active);
   if (activeFields.length === 0) return [];
+  const day = hoursOnDate(venueWeekHours(venue), date);
 
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
@@ -158,10 +161,11 @@ export async function getPublicAvailability(
   ]);
 
   const notice = venueShiftNotice(venue);
-  const grid = buildStartGrid(venue.openHour, venue.closeHour).filter((start) =>
+  // Dia em que a arena não abre: os espaços aparecem sem nenhum horário.
+  const grid = (day ? buildStartGrid(day.open, day.close) : []).filter((start) =>
     isSlotBookableNow(date, start, now, noticeForStart(notice, start)),
   );
-  const closeMinute = venue.closeHour * 60;
+  const closeMinute = (day?.close ?? 0) * 60;
 
   return activeFields.map((field) => {
     const taken = [

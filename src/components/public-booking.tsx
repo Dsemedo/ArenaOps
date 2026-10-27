@@ -497,6 +497,7 @@ export function PublicBookingBoard({
   selectedDate,
   selectedDateLabel,
   fields,
+  closedDay = false,
 }: {
   slug: string;
   venue: { name: string; address: string | null; phone: string | null; logoUrl: string | null };
@@ -508,6 +509,8 @@ export function PublicBookingBoard({
   selectedDate: string;
   selectedDateLabel: string;
   fields: PublicFieldView[];
+  /** A arena não abre no dia escolhido */
+  closedDay?: boolean;
 }) {
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
@@ -717,10 +720,12 @@ export function PublicBookingBoard({
           {totalFree === 0 ? (
             <div className="rounded-2xl border border-line bg-white/70 px-4 py-6 text-center">
               <p className="text-sm font-semibold text-ink">
-                Nenhum horário livre de {formatDuration(activeDuration)} neste dia
+                {closedDay
+                  ? "A arena não abre neste dia"
+                  : `Nenhum horário livre de ${formatDuration(activeDuration)} neste dia`}
               </p>
               <p className="mt-1 text-sm text-muted">
-                {activeDuration > 60
+                {activeDuration > 60 && !closedDay
                   ? "Tente um tempo menor ou toque na data acima para escolher outro dia."
                   : "Toque na data acima para escolher outro dia."}
               </p>

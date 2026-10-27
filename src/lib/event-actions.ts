@@ -11,6 +11,7 @@ import { ensureClassBookingsForDate } from "./classes";
 import { parseBRLToCents } from "./money";
 import { formatPhoneBR } from "./phone";
 import { isISODate, nowInArenaTimeZone } from "./time";
+import { fitsHours, hoursOnDate, outsideHoursMessage, venueWeekHours } from "./venue-hours";
 
 const eventSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome do evento").max(80, "Nome do evento muito longo"),
@@ -68,11 +69,17 @@ async function parseEvent(venueId: string, formData: FormData) {
 
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
-    select: { openHour: true, closeHour: true, fields: { select: { id: true, name: true, active: true } } },
+    select: {
+      openHour: true,
+      closeHour: true,
+      weekHours: true,
+      fields: { select: { id: true, name: true, active: true } },
+    },
   });
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
-  if (data.startMinute < venue.openHour * 60 || data.endMinute > venue.closeHour * 60) {
-    return { ok: false as const, error: "Fora do horário de funcionamento" };
+  const day = hoursOnDate(venueWeekHours(venue), data.date);
+  if (!fitsHours(day, data.startMinute, data.endMinute)) {
+    return { ok: false as const, error: outsideHoursMessage(day) };
   }
 
   const fieldIds = [...new Set(formData.getAll("fieldId").map(String))];

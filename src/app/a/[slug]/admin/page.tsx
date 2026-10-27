@@ -27,6 +27,7 @@ import { venueShiftNotice } from "@/lib/notice-shifts";
 import { COMANDA_INCLUDE, toComandaDTO } from "@/lib/comanda-data";
 import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas";
 import { customerFlagsFor } from "@/lib/customer-flags";
+import { venueWeekHours } from "@/lib/venue-hours";
 
 export default async function AdminPage({
   params,
@@ -211,6 +212,7 @@ export default async function AdminPage({
     address: venue.address,
     openHour: venue.openHour,
     closeHour: venue.closeHour,
+    weekHours: venueWeekHours(venue),
     publicMinNotice: venueShiftNotice(venue),
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { nowInArenaTimeZone, formatDateLabel } from "@/lib/time";
+import { hoursOnDate, venueWeekHours } from "@/lib/venue-hours";
 import {
   getPublicAvailability,
   isPublicBookingDate,
@@ -126,6 +127,7 @@ export default async function PublicBookingPage({
         selectedDate={date}
         selectedDateLabel={formatDateLabel(date)}
         fields={fields}
+        closedDay={!hoursOnDate(venueWeekHours(venue), date)}
       />
     </>
   );

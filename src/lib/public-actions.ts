@@ -9,6 +9,7 @@ import { ensureClassBookingsForDate } from "./classes";
 import { publicBookingSchema } from "./validators";
 import { formatPhoneBR } from "./phone";
 import { formatNotice, nowInArenaTimeZone } from "./time";
+import { hoursOnDate, venueWeekHours } from "./venue-hours";
 import { isFeatureEnabled } from "./features";
 import { priceForDuration } from "./money";
 import { buildPixCode, isPixKeyType } from "./pix";
@@ -108,9 +109,9 @@ export async function createPublicBookingAction(
   }
 
   const category = fieldCategoryOf(field.category);
-  if (
-    !isValidPublicRange(venue.openHour, venue.closeHour, data.startMinute, data.durationMinutes, category)
-  ) {
+  const day = hoursOnDate(venueWeekHours(venue), data.date);
+  if (!day) return { ok: false, error: "A arena não abre neste dia" };
+  if (!isValidPublicRange(day.open, day.close, data.startMinute, data.durationMinutes, category)) {
     return { ok: false, error: "Horário inválido" };
   }
   const slot = {

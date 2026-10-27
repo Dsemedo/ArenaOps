@@ -85,8 +85,12 @@ model Venue {
   address      String?
   /// Legacy shared password — no longer used for login
   passwordHash String?
+  /// Horário geral: abertura mais cedo e fechamento mais tarde da semana
   openHour     Int           @default(8)
   closeHour    Int           @default(23)
+  /// Horário por dia da semana: 7 itens (0 = domingo), { open, close } em horas ou null = fechado.
+  /// null = todos os dias usam openHour/closeHour.
+  weekHours    Json?
   slotMinutes  Int           @default(60)
   /// Reserva pública por link (/a/[slug]/reservar)
   publicBookingEnabled Boolean @default(false)
