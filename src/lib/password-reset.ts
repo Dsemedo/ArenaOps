@@ -2,8 +2,10 @@
 
 import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
+import { headers } from "next/headers";
 import { prisma } from "./db";
 import { appBaseUrl, passwordResetEmail, sendEmail } from "./email";
+import { clientIp, passwordResetThrottleKeys, registerLoginAttempt } from "./login-throttle";
 import { PRODUCTION_APP_URL } from "./site";
 import { forgotPasswordSchema, resetPasswordSchema } from "./validators";
 
@@ -27,6 +29,12 @@ export async function requestPasswordResetAction(formData: FormData) {
   }
 
   const email = parsed.data.email;
+  // Antes de buscar o usuário: a resposta de bloqueio não pode revelar se o e-mail existe.
+  const attempt = await registerLoginAttempt(passwordResetThrottleKeys(email, clientIp(await headers())));
+  if (attempt.throttled) {
+    return { ok: false as const, error: "Muitos pedidos. Aguarde alguns minutos e tente de novo." };
+  }
+
   const user = await prisma.user.findUnique({ where: { email } });
 
   // Always return the same message (don't reveal whether the email exists).

@@ -25,6 +25,11 @@ export const PUBLIC_MAX_UPCOMING_PER_PHONE = 2;
 /** Teto de reservas pelo link por arena numa janela curta (contém spam em massa). */
 export const PUBLIC_VENUE_BURST_LIMIT = 15;
 export const PUBLIC_VENUE_BURST_WINDOW_MINUTES = 10;
+/**
+ * Tentativas de reserva pelo link por IP em 15 min, somando todas as arenas. Folgado de propósito:
+ * operadora de celular e Wi-Fi da arena põem muitos clientes atrás do mesmo IP.
+ */
+export const PUBLIC_MAX_ATTEMPTS_PER_IP = 20;
 
 /** `freeMinutes`: minutos livres a partir do início, limitado à maior duração permitida. */
 export type PublicStart = { startMinute: number; freeMinutes: number };

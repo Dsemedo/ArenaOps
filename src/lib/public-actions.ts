@@ -2,7 +2,9 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { prisma } from "./db";
+import { clientIp, registerThrottledAction } from "./login-throttle";
 import { createBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
@@ -17,6 +19,7 @@ import { buildPixCode, isPixKeyType } from "./pix";
 import { resolveCourtExtras } from "./ball-rental";
 import { fieldCategoryOf } from "./field-category";
 import {
+  PUBLIC_MAX_ATTEMPTS_PER_IP,
   PUBLIC_MAX_UPCOMING_PER_PHONE,
   PUBLIC_VENUE_BURST_LIMIT,
   PUBLIC_VENUE_BURST_WINDOW_MINUTES,
@@ -160,6 +163,14 @@ export async function createPublicBookingAction(
           }),
         }
       : null;
+
+  const ip = clientIp(await headers());
+  if (ip && (await registerThrottledAction(`booking-ip:${ip}`, PUBLIC_MAX_ATTEMPTS_PER_IP)).throttled) {
+    return {
+      ok: false,
+      error: "Muitas tentativas de reserva deste aparelho. Aguarde alguns minutos ou fale com a arena.",
+    };
+  }
 
   const phone = formatPhoneBR(data.customerPhone);
   const venueFieldIds = venue.fields.map((f) => f.id);
