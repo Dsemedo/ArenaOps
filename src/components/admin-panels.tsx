@@ -41,7 +41,7 @@ import {
   toVenueBallSettings,
 } from "@/lib/ball-rental";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
-import { centsToInput, formatBRL, priceForDuration } from "@/lib/money";
+import { centsToInput, formatBRL } from "@/lib/money";
 import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
@@ -50,6 +50,7 @@ import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } fro
 import type { ComandaSummary } from "@/lib/comandas";
 import type { CustomerFlag } from "@/lib/customers";
 import { hoursOnDate, type WeekHours } from "@/lib/venue-hours";
+import { bookingPrice, type PriceTable, type VenuePricing } from "@/lib/pricing";
 
 const CATEGORY_SCOPE: Record<FieldCategory, { group: string; all: string }> = {
   futebol: { group: "Futebol", all: "Todo o futebol" },
@@ -63,6 +64,8 @@ export type FieldDTO = {
   sortOrder: number;
   active: boolean;
   hourlyPriceCents: number | null;
+  /** Campo de futebol: tabela de preços (null = só o valor por hora) */
+  priceTable: PriceTable | null;
   description: string | null;
   category: FieldCategory;
   photoUrl: string | null;
@@ -107,6 +110,8 @@ export type VenueDTO = {
   closeHour: number;
   /** Horário de cada dia da semana (0 = domingo); null = não abre */
   weekHours: WeekHours;
+  /** Como a arena cobra: preço por hora ou, com "Preços detalhados", as tabelas */
+  pricing: VenuePricing;
   publicMinNotice: ShiftNotice;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
@@ -958,12 +963,15 @@ function CourtExtrasFields({
   initialSport,
   initialWantsBall,
   onBallCents,
+  onSport,
 }: {
   category: FieldCategory;
   balls: VenueDTO["ballRental"];
   initialSport: string | null;
   initialWantsBall: boolean;
   onBallCents: (cents: number) => void;
+  /** Modalidade escolhida (o preço da areia depende dela) */
+  onSport?: (sport: string | null) => void;
 }) {
   const [sport, setSport] = useState(initialSport ?? "");
   const [wantsBall, setWantsBall] = useState(initialWantsBall);
@@ -981,6 +989,7 @@ function CourtExtrasFields({
           setSport(e.target.value);
           setWantsBall(false);
           onBallCents(0);
+          onSport?.(e.target.value || null);
         }}
       >
         <option value="">Selecione</option>
@@ -1065,11 +1074,18 @@ function BookingFormSheet({
   const [startStr, setStartStr] = useState(defaultStartStr);
   const [endStr, setEndStr] = useState(defaultEndStr);
   const [ballExtra, setBallExtra] = useState(booking?.ballRentalCents ?? 0);
+  const [sport, setSport] = useState<string | null>(booking?.sandSport ?? null);
+  const [mensalista, setMensalista] = useState(false);
   const selectedField = fields.find((f) => f.id === fieldId);
-  const fieldPrice = priceForDuration(
-    selectedField?.hourlyPriceCents ?? null,
-    Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
-  );
+  const fieldPrice = selectedField
+    ? bookingPrice(selectedField, venue.pricing, {
+        date,
+        startMinute: timeStrToMinute(startStr),
+        endMinute: timeStrToMinute(endStr),
+        sandSport: sport,
+        mensalista: mensalista || isWeekly,
+      })
+    : null;
   const suggestedPrice = fieldPrice === null ? null : fieldPrice + ballExtra;
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -1107,6 +1123,7 @@ function BookingFormSheet({
           onChange={(e) => {
             setFieldId(e.target.value);
             setBallExtra(0);
+            setSport(null);
           }}
           required
         >
@@ -1125,6 +1142,7 @@ function BookingFormSheet({
             initialSport={booking && booking.fieldId === fieldId ? booking.sandSport : null}
             initialWantsBall={Boolean(booking && booking.fieldId === fieldId && booking.ballRentalCents !== null)}
             onBallCents={setBallExtra}
+            onSport={setSport}
           />
         )}
 
@@ -1196,6 +1214,8 @@ function BookingFormSheet({
             <input
               type="checkbox"
               name="mensalista"
+              checked={mensalista}
+              onChange={(e) => setMensalista(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-line accent-turf"
             />
             <span>
@@ -1728,11 +1748,13 @@ const WEEKDAYS = [
 function SeriesScheduleFields({
   fields,
   balls,
+  pricing,
   times,
   initial,
 }: {
   fields: FieldDTO[];
   balls: VenueDTO["ballRental"];
+  pricing: VenuePricing;
   times: string[];
   initial: {
     fieldId?: string;
@@ -1753,11 +1775,19 @@ function SeriesScheduleFields({
       ? (ballOfferFor(toVenueBallSettings(balls), "areia", normalizeSandSport(initial.sandSport))?.cents ?? 0)
       : 0,
   );
+  const [sport, setSport] = useState<string | null>(initial.sandSport);
+  const [weekday, setWeekday] = useState(Number(initial.weekday));
   const selectedField = fields.find((f) => f.id === fieldId);
-  const fieldPrice = priceForDuration(
-    selectedField?.hourlyPriceCents ?? null,
-    Math.max(0, timeStrToMinute(endStr) - timeStrToMinute(startStr)),
-  );
+  // Valor por jogo do mensalista: faixa do início, dia da semana (sábado/domingo = fim de semana).
+  const fieldPrice = selectedField
+    ? bookingPrice(selectedField, pricing, {
+        weekday,
+        startMinute: timeStrToMinute(startStr),
+        endMinute: timeStrToMinute(endStr),
+        sandSport: sport,
+        mensalista: true,
+      })
+    : null;
   const suggestedPrice = fieldPrice === null ? null : fieldPrice + ballExtra;
 
   return (
@@ -1769,6 +1799,7 @@ function SeriesScheduleFields({
         onChange={(e) => {
           setFieldId(e.target.value);
           setBallExtra(0);
+          setSport(null);
         }}
         required
       >
@@ -1786,9 +1817,16 @@ function SeriesScheduleFields({
           initialSport={fieldId === initial.fieldId ? initial.sandSport : null}
           initialWantsBall={fieldId === initial.fieldId && initial.wantsBall}
           onBallCents={setBallExtra}
+          onSport={setSport}
         />
       )}
-      <Select label="Dia da semana" name="weekday" defaultValue={initial.weekday} required>
+      <Select
+        label="Dia da semana"
+        name="weekday"
+        defaultValue={initial.weekday}
+        onChange={(e) => setWeekday(Number(e.target.value))}
+        required
+      >
         {WEEKDAYS.map((d) => (
           <option key={d.value} value={d.value}>
             {d.label}
@@ -2030,6 +2068,7 @@ export function AdminMensalistasPanel({
             <SeriesScheduleFields
               fields={activeFields}
               balls={venue.ballRental}
+              pricing={venue.pricing}
               times={times}
               initial={{
                 fieldId: activeFields[0]?.id,
@@ -2079,6 +2118,7 @@ export function AdminMensalistasPanel({
             <SeriesScheduleFields
               fields={activeFields}
               balls={venue.ballRental}
+              pricing={venue.pricing}
               times={times}
               initial={{
                 fieldId: editing.fieldId,

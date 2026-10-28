@@ -38,6 +38,8 @@ import {
 import { formatCompactDateLabel, formatNotice, formatShortDate } from "@/lib/time";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { WEEK_ORDER, weekHoursSummary } from "@/lib/venue-hours";
+import { PRICE_BANDS_MAX, usesPriceTable, type PriceTable } from "@/lib/pricing";
+import { SAND_SPORTS, SAND_SPORT_LABEL } from "@/lib/ball-rental";
 import { brandTheme, DEFAULT_BRAND_COLOR, DEFAULT_THEME, pickBrandColor } from "@/lib/brand-color";
 import { FIELD_CATEGORIES, FIELD_CATEGORY_LABEL } from "@/lib/field-category";
 import {
@@ -231,7 +233,7 @@ export function AdminConfigPanel({
   }
 
   const activeFields = fields.filter((f) => f.active);
-  const unpriced = activeFields.filter((f) => f.hourlyPriceCents === null).length;
+  const unpriced = activeFields.filter((f) => !hasPrice(f, venue)).length;
   const hasPix = Boolean(venue.pix?.key);
 
   return (
@@ -241,7 +243,7 @@ export function AdminConfigPanel({
         steps={[
           {
             id: "precos",
-            label: "Valor por hora dos espaços",
+            label: venue.pricing.detailed ? "Tabela de preços dos espaços" : "Valor por hora dos espaços",
             done: activeFields.length > 0 && unpriced === 0,
             onClick: () => open("precos"),
           },
@@ -589,12 +591,20 @@ function fieldsSummary(fields: FieldDTO[]) {
   return parts.filter(Boolean).join(" · ");
 }
 
+/** O espaço tem como cobrar: preço por hora ou, com "Preços detalhados", a tabela que vale para ele. */
+function hasPrice(f: FieldDTO, venue: VenueDTO): boolean {
+  if (!usesPriceTable(venue.pricing, f.category)) return f.hourlyPriceCents !== null;
+  if (f.category === "areia") return Object.keys(venue.pricing.sandPrices).length > 0;
+  return f.priceTable !== null;
+}
+
 function pricesSummary(fields: FieldDTO[], venue: VenueDTO, linkAvailable: boolean) {
   const prices = fields
     .filter((f) => f.active && f.hourlyPriceCents !== null)
     .map((f) => f.hourlyPriceCents as number);
   const parts: string[] = [];
-  if (prices.length === 0) parts.push("Nenhum valor definido");
+  if (venue.pricing.detailed) parts.push("Preços detalhados por campo, esporte, dia e horário");
+  else if (prices.length === 0) parts.push("Nenhum valor definido");
   else {
     const min = Math.min(...prices);
     const max = Math.max(...prices);
@@ -1067,33 +1077,196 @@ function FieldEditSheet({
   );
 }
 
+type PriceRow = { from: number; weekday: string; weekend: string; mensalista: string };
+
+function rowsFrom(table: PriceTable | null, hourlyCents: number | null): PriceRow[] {
+  const bands = table ?? [{ from: 0, weekday: hourlyCents, weekend: null, mensalista: null }];
+  return bands.map((b) => ({
+    from: b.from,
+    weekday: centsToInput(b.weekday),
+    weekend: centsToInput(b.weekend),
+    mensalista: centsToInput(b.mensalista),
+  }));
+}
+
+/** Preço por hora: segunda a sexta, fim de semana/feriado e mensalista; "Variar por horário" divide o dia em faixas. */
+function PriceTableEditor({
+  title,
+  subtitle,
+  name,
+  initial,
+  onDirty,
+}: {
+  title: string;
+  subtitle?: string;
+  name: string;
+  initial: PriceRow[];
+  onDirty: (dirty: boolean) => void;
+}) {
+  const [rows, setRows] = useState(initial);
+  const banded = rows.length > 1;
+
+  function update(i: number, patch: Partial<PriceRow>) {
+    setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  }
+  function addBand() {
+    const last = rows[rows.length - 1];
+    const from = Math.min(23, Math.max(last.from + 1, rows.length === 1 ? 18 : last.from + 1));
+    setRows((prev) => [...prev, { from, weekday: "", weekend: "", mensalista: "" }]);
+    onDirty(true);
+  }
+  function removeBand(i: number) {
+    setRows((prev) => prev.filter((_, j) => j !== i));
+    onDirty(true);
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-white/80 p-3">
+      <div>
+        <p className="text-sm font-semibold text-ink">{title}</p>
+        {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
+      </div>
+      <input type="hidden" name={name} value={JSON.stringify(rows)} />
+      {rows.map((r, i) => (
+        <div key={i} className={`space-y-2 ${i > 0 ? "border-t border-line pt-2" : ""}`}>
+          {banded && (
+            <div className="flex items-center gap-2">
+              {i === 0 ? (
+                <span className="text-xs font-semibold text-muted">Desde a abertura</span>
+              ) : (
+                <>
+                  <span className="text-xs font-semibold text-muted">A partir das</span>
+                  <select
+                    aria-label={`${title}: início da faixa ${i + 1}`}
+                    value={r.from}
+                    onChange={(e) => update(i, { from: Number(e.target.value) })}
+                    className="rounded-lg border border-line bg-white px-2 py-1 text-xs text-ink"
+                  >
+                    {Array.from({ length: 23 }, (_, h) => h + 1).map((h) => (
+                      <option key={h} value={h}>
+                        {hourLabel(h)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => removeBand(i)}
+                    className="ml-auto text-xs font-semibold text-muted hover:text-danger"
+                  >
+                    Remover faixa
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            <Input
+              label="Seg a sex"
+              inputMode="decimal"
+              placeholder="A combinar"
+              value={r.weekday}
+              onChange={(e) => update(i, { weekday: e.target.value })}
+            />
+            <Input
+              label="Sáb, dom e feriado"
+              inputMode="decimal"
+              placeholder="Igual"
+              value={r.weekend}
+              onChange={(e) => update(i, { weekend: e.target.value })}
+            />
+            <Input
+              label="Mensalista"
+              inputMode="decimal"
+              placeholder="Igual"
+              value={r.mensalista}
+              onChange={(e) => update(i, { mensalista: e.target.value })}
+            />
+          </div>
+        </div>
+      ))}
+      {rows.length < PRICE_BANDS_MAX && (
+        <button
+          type="button"
+          onClick={addBand}
+          className="text-xs font-semibold text-turf underline-offset-2 hover:underline"
+        >
+          {banded ? "+ Outra faixa de horário" : "Variar por horário"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function PricesScreen({ onBack, dirty, onDirty, slug, venue, fields }: ScreenProps & { fields: FieldDTO[] }) {
   const sorted = [...fields].sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder);
   const showBall = venue.publicBookingAvailable;
   const hasFutebol = fields.some((f) => f.category === "futebol");
   const hasAreia = fields.some((f) => f.category === "areia");
+  // Com "Preços detalhados", futebol e areia usam as tabelas e o preço por hora fica só para espaço de evento.
+  const detailed = venue.pricing.detailed;
+  const futebol = detailed ? sorted.filter((f) => f.category === "futebol") : [];
+  const hourlyFields = detailed ? sorted.filter((f) => f.category === "evento") : sorted;
+  const label = (f: FieldDTO) => `${f.name}${f.active ? "" : " (inativo)"}`;
 
   return (
     <>
       <ScreenHeader
         title="Preços"
-        description="Valor por hora de cada espaço. Deixe vazio para mostrar “a combinar”."
+        description={
+          detailed
+            ? "Valores por hora. Sábado, domingo e feriado nacional usam o preço de fim de semana; vazio = igual ao de segunda a sexta. A reserva paga a faixa em que começa. Sem valor, fica a combinar."
+            : "Valor por hora de cada espaço. Deixe vazio para mostrar “a combinar”."
+        }
         onBack={onBack}
       />
       <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updatePricesAction(slug, fd)}>
-        <div className="space-y-3">
-          {sorted.map((f) => (
-            <Input
-              key={f.id}
-              label={`${f.name}${f.active ? "" : " (inativo)"}`}
-              name={`price_${f.id}`}
-              inputMode="decimal"
-              placeholder="A combinar"
-              defaultValue={centsToInput(f.hourlyPriceCents)}
-              hint={f.active && f.hourlyPriceCents === null ? "Sem valor: o cliente vê “a combinar”." : undefined}
-            />
-          ))}
-        </div>
+        {futebol.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-ink">Campos de futebol</p>
+            {futebol.map((f) => (
+              <PriceTableEditor
+                key={f.id}
+                title={label(f)}
+                name={`table_field_${f.id}`}
+                initial={rowsFrom(f.priceTable, null)}
+                onDirty={onDirty}
+              />
+            ))}
+          </div>
+        )}
+
+        {detailed && hasAreia && (
+          <div className={`space-y-2 ${futebol.length > 0 ? "border-t border-line pt-4" : ""}`}>
+            <p className="text-sm font-semibold text-ink">Quadras de areia, por esporte</p>
+            <p className="text-xs text-muted">Vale para todas as quadras de areia.</p>
+            {SAND_SPORTS.map((sport) => (
+              <PriceTableEditor
+                key={sport}
+                title={SAND_SPORT_LABEL[sport]}
+                name={`table_sport_${sport}`}
+                initial={rowsFrom(venue.pricing.sandPrices[sport] ?? null, null)}
+                onDirty={onDirty}
+              />
+            ))}
+          </div>
+        )}
+
+        {hourlyFields.length > 0 && (
+          <div className={`space-y-3 ${detailed ? "border-t border-line pt-4" : ""}`}>
+            {detailed && <p className="text-sm font-semibold text-ink">Espaços de evento: preço por hora</p>}
+            {hourlyFields.map((f) => (
+              <Input
+                key={f.id}
+                label={label(f)}
+                name={`price_${f.id}`}
+                inputMode="decimal"
+                placeholder="A combinar"
+                defaultValue={centsToInput(f.hourlyPriceCents)}
+                hint={f.active && f.hourlyPriceCents === null ? "Sem valor: o cliente vê “a combinar”." : undefined}
+              />
+            ))}
+          </div>
+        )}
 
         {showBall && (hasFutebol || hasAreia) && (
           <div className="space-y-3 border-t border-line pt-4">

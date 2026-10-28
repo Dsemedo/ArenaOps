@@ -28,6 +28,7 @@ import { COMANDA_INCLUDE, toComandaDTO } from "@/lib/comanda-data";
 import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas";
 import { customerFlagsFor } from "@/lib/customer-flags";
 import { venueWeekHours } from "@/lib/venue-hours";
+import { parsePriceTable, venuePricing } from "@/lib/pricing";
 
 export default async function AdminPage({
   params,
@@ -213,6 +214,7 @@ export default async function AdminPage({
     openHour: venue.openHour,
     closeHour: venue.closeHour,
     weekHours: venueWeekHours(venue),
+    pricing: venuePricing(modules.precos, venue.sandPrices),
     publicMinNotice: venueShiftNotice(venue),
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
@@ -241,6 +243,7 @@ export default async function AdminPage({
     sortOrder: f.sortOrder,
     active: f.active,
     hourlyPriceCents: f.hourlyPriceCents,
+    priceTable: parsePriceTable(f.priceTable),
     description: f.description,
     category: fieldCategoryOf(f.category),
     photoUrl: f.photo ? fieldPhotoUrl(venue.slug, f.id, f.photo.updatedAt) : null,
@@ -355,6 +358,7 @@ export default async function AdminPage({
     startMinute: c.startMinute,
     endMinute: c.endMinute,
     notes: c.notes,
+    hourlyPriceCents: c.hourlyPriceCents,
     students: c.students,
   }));
 

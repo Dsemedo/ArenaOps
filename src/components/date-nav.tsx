@@ -17,6 +17,7 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { addDaysISO, formatCompactDateLabel, formatDateLabel, formatShortDate, todayISO } from "@/lib/time";
+import { nationalHoliday } from "@/lib/holidays";
 
 const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
 
@@ -39,6 +40,7 @@ export function DateNav({
   const prev = addDaysISO(date, -1);
   const next = addDaysISO(date, 1);
   const today = todayISO();
+  const holiday = nationalHoliday(date);
 
   function href(d: string) {
     const params = new URLSearchParams();
@@ -118,6 +120,7 @@ export function DateNav({
             <span className="sm:hidden">{formatCompactDateLabel(date)}</span>
             <span className="hidden sm:inline">{formatDateLabel(date)}</span>
           </span>
+          {holiday && <span className="block text-xs font-semibold text-amber-700">Feriado · {holiday}</span>}
         </div>
 
         {!isToday && !open && (
@@ -138,6 +141,7 @@ export function DateNav({
             today={today}
             onSelect={goTo}
             onClose={() => setOpen(false)}
+            showHolidays
           />
         )}
       </div>
@@ -164,6 +168,7 @@ export function DatePickerPopover({
   maxDate,
   onSelect,
   onClose,
+  showHolidays = false,
 }: {
   popoverRef: React.RefObject<HTMLDivElement | null>;
   anchorRef: React.RefObject<HTMLElement | null>;
@@ -173,6 +178,8 @@ export function DatePickerPopover({
   maxDate?: string;
   onSelect: (dateISO: string) => void;
   onClose: () => void;
+  /** Marca os feriados nacionais (só aparece; não fecha o dia) */
+  showHolidays?: boolean;
 }) {
   const selectedDate = parseISO(selected);
   const [month, setMonth] = useState(() => startOfMonth(selectedDate));
@@ -253,14 +260,17 @@ export function DatePickerPopover({
           const isSelected = isSameDay(day, selectedDate);
           const isToday = iso === today;
           const outOfRange = (minDate && iso < minDate) || (maxDate && iso > maxDate);
+          const holidayName = showHolidays ? nationalHoliday(iso) : null;
           return (
             <button
               key={iso}
               type="button"
               onClick={() => onSelect(iso)}
               disabled={!!outOfRange}
+              title={holidayName ? `Feriado · ${holidayName}` : undefined}
+              aria-label={holidayName ? `${format(day, "d")}, feriado: ${holidayName}` : undefined}
               className={[
-                "h-8 rounded-lg text-xs font-semibold transition",
+                "relative h-8 rounded-lg text-xs font-semibold transition",
                 outOfRange
                   ? "cursor-not-allowed text-muted/30"
                   : inMonth
@@ -276,6 +286,9 @@ export function DatePickerPopover({
               ].join(" ")}
             >
               {format(day, "d")}
+              {holidayName && (
+                <span aria-hidden className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-amber-500" />
+              )}
             </button>
           );
         })}

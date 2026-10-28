@@ -91,6 +91,9 @@ model Venue {
   /// Horário por dia da semana: 7 itens (0 = domingo), { open, close } em horas ou null = fechado.
   /// null = todos os dias usam openHour/closeHour.
   weekHours    Json?
+  /// Tabela de preços por esporte de areia: { volei?, beach_tenis?, futevolei? }, cada uma lista de faixas
+  /// { from, weekday, weekend, mensalista } (centavos/hora). Esporte sem tabela usa o preço por hora da quadra.
+  sandPrices   Json?
   slotMinutes  Int           @default(60)
   /// Reserva pública por link (/a/[slug]/reservar)
   publicBookingEnabled Boolean @default(false)
@@ -270,6 +273,8 @@ model Field {
   active       Boolean        @default(true)
   /// Valor/hora exibido na reserva pelo link (centavos); null = a combinar
   hourlyPriceCents Int?
+  /// Campo de futebol: faixas { from, weekday, weekend, mensalista } (centavos/hora); null = só o valor/hora
+  priceTable   Json?
   /// Texto livre mostrado na reserva pelo link (tamanho, piso etc.)
   description  String?
   /// "futebol" ou "areia" — o cliente escolhe o tipo antes de ver os horários
@@ -363,6 +368,8 @@ model ClassGroup {
   startDate   String
   endDate     String?
   notes       String?
+  /// Valor por hora da turma (centavos); cada aula grava valor × duração. null = a combinar
+  hourlyPriceCents Int?
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

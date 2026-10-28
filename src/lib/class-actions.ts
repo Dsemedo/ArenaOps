@@ -12,6 +12,10 @@ import {
 } from "./validators";
 import { todayISO } from "./time";
 import { classHoursError, venueWeekHours } from "./venue-hours";
+import { parseBRLToCents } from "./money";
+import { classLessonPrice } from "./classes";
+
+const CLASS_PRICE_MAX_CENTS = 1_000_000;
 
 async function assertTurmas(slug: string) {
   const access = await requireVenueAccess(slug, "owner");
@@ -35,6 +39,16 @@ function parseFilledSpots(formData: FormData) {
   const raw = formData.get("filledSpots");
   if (raw === null || raw === "") return 0;
   return raw;
+}
+
+/** Valor por hora digitado ("50", "62,50"); vazio = a combinar. */
+function parseClassPrice(formData: FormData) {
+  const raw = formData.get("price");
+  const cents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  if (cents === undefined || (cents !== null && cents > CLASS_PRICE_MAX_CENTS)) {
+    return { ok: false as const, error: "Valor por hora inválido — use, por exemplo, 50 ou 62,50" };
+  }
+  return { ok: true as const, cents };
 }
 
 function validateFilledSpots(capacity: number | null | undefined, filledSpots: number) {
@@ -71,6 +85,8 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
   }
   const filledError = validateFilledSpots(data.capacity, data.filledSpots);
   if (filledError) return { ok: false as const, error: filledError };
+  const price = parseClassPrice(formData);
+  if (!price.ok) return price;
 
   const venue = await prisma.venue.findUnique({
     where: { id: gate.access.venueId },
@@ -101,6 +117,7 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
       startDate: today,
       endDate: null,
       notes: data.notes?.trim() || null,
+      hourlyPriceCents: price.cents,
       active: true,
     },
   });
@@ -138,6 +155,8 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   }
   const filledError = validateFilledSpots(data.capacity, data.filledSpots);
   if (filledError) return { ok: false as const, error: filledError };
+  const price = parseClassPrice(formData);
+  if (!price.ok) return price;
 
   const group = await prisma.classGroup.findUnique({ where: { id: data.classId } });
   if (!group || !group.active || group.venueId !== gate.access.venueId) {
@@ -179,6 +198,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       startMinute: data.startMinute,
       endMinute: data.endMinute,
       notes: data.notes?.trim() || null,
+      hourlyPriceCents: price.cents,
     },
   });
 
@@ -192,6 +212,12 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       data: { status: "cancelled" },
     });
     await ensureClassBookingsForDate(venue.id, today);
+  } else if (price.cents !== group.hourlyPriceCents) {
+    // Só o valor mudou: as aulas futuras já criadas passam a valer o novo; as passadas ficam como foram.
+    await prisma.booking.updateMany({
+      where: { classId: group.id, date: { gte: today }, status: "confirmed" },
+      data: { priceCents: classLessonPrice(price.cents, data.startMinute, data.endMinute) },
+    });
   }
 
   revalidatePath(`/a/${slug}/admin`);

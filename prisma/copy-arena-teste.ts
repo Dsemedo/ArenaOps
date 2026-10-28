@@ -96,10 +96,16 @@ async function main() {
       async (tx) => {
         await tx.venue.deleteMany({ where: { OR: [{ slug: SLUG }, { id: data.venue.id }] } });
         await tx.venue.create({
-          data: { ...data.venue, weekHours: data.venue.weekHours ?? Prisma.DbNull },
+          data: {
+            ...data.venue,
+            weekHours: data.venue.weekHours ?? Prisma.DbNull,
+            sandPrices: data.venue.sandPrices ?? Prisma.DbNull,
+          },
         });
         await tx.venueLogo.createMany({ data: data.logos });
-        await tx.field.createMany({ data: data.fields });
+        await tx.field.createMany({
+          data: data.fields.map((f) => ({ ...f, priceTable: f.priceTable ?? Prisma.DbNull })),
+        });
         await tx.fieldPhoto.createMany({ data: data.fieldPhotos });
         await tx.venueModule.createMany({ data: data.modules });
         await tx.classGroup.createMany({ data: data.classGroups });

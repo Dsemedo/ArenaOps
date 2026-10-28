@@ -5,6 +5,7 @@ import { ensureClassBookingsForDate } from "./classes";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
 import { closedRangesFor } from "./closures";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
+import { parsePriceTable, type PriceTable } from "./pricing";
 import {
   NOTICE_PREVIOUS_DAY,
   noticeForStart,
@@ -32,6 +33,8 @@ export type PublicFieldSlots = {
   fieldId: string;
   fieldName: string;
   hourlyPriceCents: number | null;
+  /** Futebol: tabela do campo (areia usa a tabela do esporte, da arena) */
+  priceTable: PriceTable | null;
   starts: PublicStart[];
 };
 
@@ -125,6 +128,7 @@ type VenueForAvailability = {
     name: string;
     active: boolean;
     hourlyPriceCents: number | null;
+    priceTable: unknown;
     category: string;
   }[];
 };
@@ -179,6 +183,7 @@ export async function getPublicAvailability(
       fieldId: field.id,
       fieldName: field.name,
       hourlyPriceCents: field.hourlyPriceCents,
+      priceTable: parsePriceTable(field.priceTable),
       starts: grid.map((startMinute) => ({
         startMinute,
         freeMinutes: freeMinutesFrom(startMinute, closeMinute, maxDuration, taken),

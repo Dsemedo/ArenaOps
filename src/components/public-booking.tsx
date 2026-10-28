@@ -30,7 +30,14 @@ import {
   type BallOffer,
   type SandSport,
 } from "@/lib/ball-rental";
-import { formatBRL, priceForDuration } from "@/lib/money";
+import { formatBRL } from "@/lib/money";
+import {
+  SIMPLE_PRICING,
+  bookingPrice,
+  usesPriceTable,
+  type PriceTable,
+  type VenuePricing,
+} from "@/lib/pricing";
 import { shiftNoticeSummary, type ShiftNotice } from "@/lib/notice-shifts";
 import {
   loadSavedBookings,
@@ -50,9 +57,42 @@ type SelectedSlot = {
   category: FieldCategory;
   startMinute: number;
   endMinute: number;
-  priceCents: number | null;
+  hourlyPriceCents: number | null;
+  priceTable: PriceTable | null;
   balls: BallOffers;
 };
+
+type SlotPricing = { category: FieldCategory; hourlyPriceCents: number | null; priceTable: PriceTable | null };
+
+/** Valor do horário; quadra de areia depende do esporte (sem esporte, null). */
+function slotPrice(
+  field: SlotPricing,
+  pricing: VenuePricing,
+  date: string,
+  startMinute: number,
+  endMinute: number,
+  sport: string | null,
+): number | null {
+  return bookingPrice(field, pricing, { date, startMinute, endMinute, sandSport: sport });
+}
+
+/** Menor e maior valor entre os horários (e, na areia com tabela, entre os esportes); null = tudo a combinar. */
+function priceRange(
+  field: SlotPricing,
+  pricing: VenuePricing,
+  date: string,
+  starts: number[],
+  duration: number,
+): { min: number; max: number } | null {
+  const sports: (string | null)[] =
+    field.category === "areia" && usesPriceTable(pricing, field.category) ? [...SAND_SPORTS] : [null];
+  const values = starts.flatMap((s) =>
+    sports.map((sport) => slotPrice(field, pricing, date, s, s + duration, sport)),
+  );
+  const known = values.filter((v): v is number => v !== null);
+  if (known.length === 0) return null;
+  return { min: Math.min(...known), max: Math.max(...known) };
+}
 
 function rentalText(field: { category: FieldCategory; balls: BallOffers }): string | null {
   if (field.category === "evento") return null;
@@ -498,6 +538,7 @@ export function PublicBookingBoard({
   selectedDateLabel,
   fields,
   closedDay = false,
+  pricing = SIMPLE_PRICING,
 }: {
   slug: string;
   venue: { name: string; address: string | null; phone: string | null; logoUrl: string | null };
@@ -511,6 +552,8 @@ export function PublicBookingBoard({
   fields: PublicFieldView[];
   /** A arena não abre no dia escolhido */
   closedDay?: boolean;
+  /** Tabela de preços dos esportes de areia */
+  pricing?: VenuePricing;
 }) {
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
@@ -571,11 +614,11 @@ export function PublicBookingBoard({
   const hours = Math.min(eventHours, maxEventHours);
   const activeDuration = isEvent ? hours * 60 : duration;
 
-  const fieldsForDuration = visibleFields.map((field) => ({
-    ...field,
-    priceCents: priceForDuration(field.hourlyPriceCents, activeDuration),
-    freeStarts: field.starts.filter((s) => s.freeMinutes >= activeDuration),
-  }));
+  const fieldsForDuration = visibleFields.map((field) => {
+    const freeStarts = field.starts.filter((s) => s.freeMinutes >= activeDuration);
+    const starts = (freeStarts.length > 0 ? freeStarts : field.starts).map((s) => s.startMinute);
+    return { ...field, freeStarts, price: priceRange(field, pricing, selectedDate, starts, activeDuration) };
+  });
   const totalFree = fieldsForDuration.reduce((n, f) => n + f.freeStarts.length, 0);
 
   function goToDate(date: string) {
@@ -738,9 +781,9 @@ export function PublicBookingBoard({
                   <div>
                     <h3 className="font-display text-base font-bold text-ink">{field.fieldName}</h3>
                     <p className="text-xs font-semibold tabular-nums text-turf">
-                      {field.priceCents !== null
-                        ? `${formatBRL(field.priceCents)} por ${formatDuration(activeDuration)}`
-                        : "Valor a combinar com a arena"}
+                      {field.price === null
+                        ? "Valor a combinar com a arena"
+                        : `${field.price.min === field.price.max ? "" : "A partir de "}${formatBRL(field.price.min)} por ${formatDuration(activeDuration)}`}
                     </p>
                   </div>
                   <span className="text-xs text-muted">
@@ -772,7 +815,8 @@ export function PublicBookingBoard({
                                 fieldName: field.fieldName,
                                 startMinute: start.startMinute,
                                 endMinute,
-                                priceCents: field.priceCents,
+                                hourlyPriceCents: field.hourlyPriceCents,
+                                priceTable: field.priceTable,
                                 category: field.category,
                                 balls: field.balls,
                               })
@@ -798,6 +842,7 @@ export function PublicBookingBoard({
           slug={slug}
           date={selectedDate}
           slot={selected}
+          pricing={pricing}
           venue={venue}
           acceptsPix={acceptsPix}
           onBooked={(booking, pix, token) => setSaved(saveBooking(slug, today, booking, pix, token))}
@@ -819,6 +864,7 @@ function BookingSheet({
   slug,
   date,
   slot,
+  pricing,
   venue,
   acceptsPix,
   onBooked,
@@ -827,6 +873,7 @@ function BookingSheet({
   slug: string;
   date: string;
   slot: SelectedSlot;
+  pricing: VenuePricing;
   venue: { name: string; phone: string | null };
   acceptsPix: boolean;
   onBooked: (booking: Confirmed, pix: ConfirmedPix, token: string) => void;
@@ -851,7 +898,13 @@ function BookingSheet({
         ? slot.balls.futebol
         : null;
   const ballCents = wantsBall && ball ? ball.cents : 0;
-  const totalCents = slot.priceCents === null ? null : slot.priceCents + ballCents;
+  const slotCents = slotPrice(slot, pricing, date, slot.startMinute, slot.endMinute, sport);
+  const totalCents = slotCents === null ? null : slotCents + ballCents;
+  // Na areia o valor depende do esporte: antes de escolher, mostra a faixa de valores.
+  const priceSpan =
+    slot.category === "areia" && !sport
+      ? priceRange(slot, pricing, date, [slot.startMinute], slot.endMinute - slot.startMinute)
+      : null;
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -952,7 +1005,19 @@ function BookingSheet({
           <p className="text-sm text-muted">{formatDateLabel(date)}</p>
           <p className="font-sans text-sm font-semibold tabular-nums text-turf">{range}</p>
           <p className="mt-1.5 text-sm text-ink">
-            {totalCents !== null ? (
+            {priceSpan ? (
+              priceSpan.min === priceSpan.max ? (
+                <>
+                  Valor: <span className="font-bold tabular-nums">{formatBRL(priceSpan.min)}</span> (
+                  {formatDuration(slot.endMinute - slot.startMinute)})
+                </>
+              ) : (
+                <>
+                  Valor: de <span className="font-bold tabular-nums">{formatBRL(priceSpan.min)}</span> a{" "}
+                  <span className="font-bold tabular-nums">{formatBRL(priceSpan.max)}</span>, conforme o esporte.
+                </>
+              )
+            ) : totalCents !== null ? (
               <>
                 Valor: <span className="font-bold tabular-nums">{formatBRL(totalCents)}</span>{" "}
                 ({formatDuration(slot.endMinute - slot.startMinute)}
