@@ -23,6 +23,12 @@ export function loginThrottleKeys(email: string, ip: string | null): LoginThrott
   };
 }
 
+/** Pedidos de "esqueci a senha": mesma janela e limites do login, com contagem separada. */
+export function passwordResetThrottleKeys(email: string, ip: string | null): LoginThrottleKeys {
+  const keys = loginThrottleKeys(email, ip);
+  return { email: `reset-${keys.email}`, ip: keys.ip ? `reset-${keys.ip}` : null };
+}
+
 /**
  * Registra a tentativa antes de conferir a senha e só então conta: assim requisições
  * simultâneas não passam todas pela checagem antes de alguma ser gravada.
@@ -53,6 +59,18 @@ export async function registerLoginAttempt(keys: LoginThrottleKeys) {
   });
 
   return { ids, throttled };
+}
+
+/** Conta uma ação por chave na mesma janela do login (ex.: reservas pelo link por IP). */
+export async function registerThrottledAction(key: string, max: number) {
+  const since = new Date(Date.now() - WINDOW_MS);
+  const { id } = await prisma.loginAttempt.create({ data: { key }, select: { id: true } });
+  const count = await prisma.loginAttempt.count({ where: { key, createdAt: { gte: since } } });
+  if (count > max) {
+    await prisma.loginAttempt.delete({ where: { id } });
+    return { throttled: true };
+  }
+  return { throttled: false };
 }
 
 /** Login certo: zera as falhas daquele e-mail e descarta a própria tentativa do IP. */
