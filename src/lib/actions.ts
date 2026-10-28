@@ -815,6 +815,8 @@ export async function updatePublicRulesAction(slug: string, formData: FormData) 
     publicMinNoticeMorningMinutes: formData.get("publicMinNoticeMorningMinutes"),
     publicMinNoticeAfternoonMinutes: formData.get("publicMinNoticeAfternoonMinutes"),
     publicMinNoticeEveningMinutes: formData.get("publicMinNoticeEveningMinutes"),
+    publicStartStepMinutes: formData.get("publicStartStepMinutes"),
+    publicHalfHourDurations: formData.get("publicHalfHourDurations"),
   });
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };

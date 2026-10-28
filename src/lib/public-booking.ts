@@ -12,14 +12,18 @@ import {
   normalizeMinNotice,
   venueShiftNotice,
 } from "./notice-shifts";
+import {
+  DEFAULT_SLOT_RULES,
+  PUBLIC_MAX_DURATION_MINUTES,
+  PUBLIC_MIN_DURATION_MINUTES,
+  publicDurationOptions,
+  publicSlotRules,
+  type PublicSlotRules,
+} from "./public-slot-rules";
 
 export const PUBLIC_BOOKING_DAYS_AHEAD = 14;
-export const PUBLIC_DURATION_OPTIONS = [60, 90, 120] as const;
-export const PUBLIC_MIN_DURATION_MINUTES = PUBLIC_DURATION_OPTIONS[0];
-export const PUBLIC_MAX_DURATION_MINUTES = PUBLIC_DURATION_OPTIONS[PUBLIC_DURATION_OPTIONS.length - 1];
 /** Espaço de evento: horas cheias, de 1h até o fechamento. */
 export const PUBLIC_EVENT_STEP_MINUTES = 60;
-export const PUBLIC_START_STEP_MINUTES = 30;
 /** Reservas futuras pelo link por telefone, por arena. */
 export const PUBLIC_MAX_UPCOMING_PER_PHONE = 2;
 /** Teto de reservas pelo link por arena numa janela curta (contém spam em massa). */
@@ -43,11 +47,15 @@ export type PublicFieldSlots = {
   starts: PublicStart[];
 };
 
-export function isPublicDuration(value: number, category: FieldCategory): boolean {
+export function isPublicDuration(
+  value: number,
+  category: FieldCategory,
+  rules: PublicSlotRules = DEFAULT_SLOT_RULES,
+): boolean {
   if (hasFlexibleDuration(category)) {
     return value >= PUBLIC_EVENT_STEP_MINUTES && value % PUBLIC_EVENT_STEP_MINUTES === 0;
   }
-  return (PUBLIC_DURATION_OPTIONS as readonly number[]).includes(value);
+  return publicDurationOptions(rules).includes(value);
 }
 
 export function publicBookingLastDate(today: string): string {
@@ -59,15 +67,15 @@ export function isPublicBookingDate(date: string, today: string): boolean {
   return date >= today && date <= publicBookingLastDate(today);
 }
 
-/** Inícios possíveis: de 30 em 30 min a partir da abertura, cabendo ao menos a menor duração. */
-export function buildStartGrid(openHour: number, closeHour: number): number[] {
+/** Inícios possíveis: de 30 em 30 (ou de hora em hora) a partir da abertura, cabendo ao menos a menor duração. */
+export function buildStartGrid(
+  openHour: number,
+  closeHour: number,
+  rules: PublicSlotRules = DEFAULT_SLOT_RULES,
+): number[] {
   const close = closeHour * 60;
   const grid: number[] = [];
-  for (
-    let start = openHour * 60;
-    start + PUBLIC_MIN_DURATION_MINUTES <= close;
-    start += PUBLIC_START_STEP_MINUTES
-  ) {
+  for (let start = openHour * 60; start + PUBLIC_MIN_DURATION_MINUTES <= close; start += rules.startStepMinutes) {
     grid.push(start);
   }
   return grid;
@@ -79,10 +87,11 @@ export function isValidPublicRange(
   startMinute: number,
   durationMinutes: number,
   category: FieldCategory,
+  rules: PublicSlotRules = DEFAULT_SLOT_RULES,
 ): boolean {
-  if (!isPublicDuration(durationMinutes, category)) return false;
+  if (!isPublicDuration(durationMinutes, category, rules)) return false;
   if (startMinute < openHour * 60) return false;
-  if ((startMinute - openHour * 60) % PUBLIC_START_STEP_MINUTES !== 0) return false;
+  if ((startMinute - openHour * 60) % rules.startStepMinutes !== 0) return false;
   return startMinute + durationMinutes <= closeHour * 60;
 }
 
@@ -128,6 +137,8 @@ type VenueForAvailability = {
   publicMinNoticeMorningMinutes: number;
   publicMinNoticeAfternoonMinutes: number;
   publicMinNoticeEveningMinutes: number;
+  publicStartStepMinutes: number;
+  publicHalfHourDurations: boolean;
   fields: {
     id: string;
     name: string;
@@ -171,7 +182,7 @@ export async function getPublicAvailability(
 
   const notice = venueShiftNotice(venue);
   // Dia em que a arena não abre: os espaços aparecem sem nenhum horário.
-  const grid = (day ? buildStartGrid(day.open, day.close) : []).filter((start) =>
+  const grid = (day ? buildStartGrid(day.open, day.close, publicSlotRules(venue)) : []).filter((start) =>
     isSlotBookableNow(date, start, now, noticeForStart(notice, start)),
   );
   const closeMinute = (day?.close ?? 0) * 60;

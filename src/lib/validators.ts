@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
 import { isISODate } from "./time";
 import { isMinNoticeOption } from "./notice-shifts";
+import { isPublicStartStep } from "./public-slot-rules";
 
 export const slugSchema = z
   .string()
@@ -169,6 +170,10 @@ export const venuePublicRulesSchema = z.object({
   publicMinNoticeMorningMinutes: minNoticeSchema,
   publicMinNoticeAfternoonMinutes: minNoticeSchema,
   publicMinNoticeEveningMinutes: minNoticeSchema,
+  publicStartStepMinutes: z.coerce.number().int().refine(isPublicStartStep, "Horário de início inválido"),
+  publicHalfHourDurations: z
+    .enum(["true", "false"], { errorMap: () => ({ message: "Duração inválida" }) })
+    .transform((v) => v === "true"),
 });
 
 export const venuePixSchema = z.object({

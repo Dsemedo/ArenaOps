@@ -18,6 +18,7 @@ import { isVenueModuleEnabled } from "./venue-modules";
 import { buildPixCode, isPixKeyType } from "./pix";
 import { resolveCourtExtras } from "./ball-rental";
 import { fieldCategoryOf } from "./field-category";
+import { publicSlotRules } from "./public-slot-rules";
 import {
   PUBLIC_MAX_ATTEMPTS_PER_IP,
   PUBLIC_MAX_UPCOMING_PER_PHONE,
@@ -115,7 +116,7 @@ export async function createPublicBookingAction(
   const category = fieldCategoryOf(field.category);
   const day = hoursOnDate(venueWeekHours(venue), data.date);
   if (!day) return { ok: false, error: "A arena não abre neste dia" };
-  if (!isValidPublicRange(day.open, day.close, data.startMinute, data.durationMinutes, category)) {
+  if (!isValidPublicRange(day.open, day.close, data.startMinute, data.durationMinutes, category, publicSlotRules(venue))) {
     return { ok: false, error: "Horário inválido" };
   }
   const slot = {

@@ -49,6 +49,7 @@ import {
   shiftNoticeSummary,
   type NoticeShift,
 } from "@/lib/notice-shifts";
+import { publicSlotRulesSummary } from "@/lib/public-slot-rules";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES } from "@/lib/field-photo";
 import { centsToInput, formatBRL } from "@/lib/money";
 import {
@@ -313,7 +314,7 @@ export function AdminConfigPanel({
           />
           <SettingsRow
             title="Regras"
-            summary={`Antecedência mínima: ${shiftNoticeSummary(venue.publicMinNotice)}`}
+            summary={`Antecedência mínima: ${shiftNoticeSummary(venue.publicMinNotice)} · ${publicSlotRulesSummary(venue.publicSlotRules)}`}
             onClick={() => open("regras")}
           />
           <SettingsRow
@@ -1510,6 +1511,28 @@ function RulesScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
               ))}
             </Select>
           ))}
+        </div>
+        <div className="space-y-3">
+          <div>
+            <p className="text-sm font-semibold text-ink">Horário quebrado</p>
+            <p className="text-xs text-muted">Só no link. No painel, vocês continuam marcando qualquer horário.</p>
+          </div>
+          <Select
+            label="Horário de início"
+            name="publicStartStepMinutes"
+            defaultValue={String(venue.publicSlotRules.startStepMinutes)}
+          >
+            <option value="30">De 30 em 30 min (17h, 17h30, 18h…)</option>
+            <option value="60">Só hora cheia (17h, 18h, 19h…)</option>
+          </Select>
+          <Select
+            label="Duração"
+            name="publicHalfHourDurations"
+            defaultValue={String(venue.publicSlotRules.halfHourDurations)}
+          >
+            <option value="true">1h, 1h30 ou 2h</option>
+            <option value="false">1h ou 2h</option>
+          </Select>
         </div>
       </ScreenForm>
     </>
