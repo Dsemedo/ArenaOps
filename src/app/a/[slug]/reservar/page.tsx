@@ -7,10 +7,10 @@ import { isVenueModuleEnabled } from "@/lib/venue-modules";
 import {
   getPublicAvailability,
   isPublicBookingDate,
-  PUBLIC_DURATION_OPTIONS,
   publicBookingLastDate,
 } from "@/lib/public-booking";
 import { venueShiftNotice } from "@/lib/notice-shifts";
+import { publicDurationOptions, publicSlotRules } from "@/lib/public-slot-rules";
 import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
@@ -122,7 +122,7 @@ export default async function PublicBookingPage({
           logoUrl: venue.logo ? venueLogoUrl(slug, venue.logo.updatedAt) : null,
         }}
         acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
-        durationOptions={[...PUBLIC_DURATION_OPTIONS]}
+        durationOptions={publicDurationOptions(publicSlotRules(venue))}
         minNotice={venueShiftNotice(venue)}
         today={now.date}
         lastDate={publicBookingLastDate(now.date)}

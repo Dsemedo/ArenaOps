@@ -46,6 +46,7 @@ import { whatsappHref } from "@/lib/whatsapp";
 import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
 import type { ShiftNotice } from "@/lib/notice-shifts";
+import type { PublicSlotRules } from "@/lib/public-slot-rules";
 import { closedRangesFor, closureAppliesTo, closureRange, type ClosureRule } from "@/lib/closures";
 import type { ComandaSummary } from "@/lib/comandas";
 import type { CustomerFlag } from "@/lib/customers";
@@ -113,6 +114,8 @@ export type VenueDTO = {
   /** Como a arena cobra: preço por hora ou, com "Preços detalhados", as tabelas */
   pricing: VenuePricing;
   publicMinNotice: ShiftNotice;
+  /** Horário quebrado na reserva pelo link (início em hora e meia, duração de 1h30) */
+  publicSlotRules: PublicSlotRules;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
   logoUrl: string | null;

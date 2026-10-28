@@ -103,6 +103,10 @@ model Venue {
   publicMinNoticeMorningMinutes   Int @default(30)
   publicMinNoticeAfternoonMinutes Int @default(30)
   publicMinNoticeEveningMinutes   Int @default(30)
+  /// Reserva pelo link: início de 30 em 30 min (hora e meia) ou de 60 em 60 (só hora cheia)
+  publicStartStepMinutes Int     @default(30)
+  /// Reserva pelo link: oferece 1h30 além de 1h e 2h
+  publicHalfHourDurations Boolean @default(true)
   /// Pix mostrado ao cliente depois de reservar pelo link (cpf | cnpj | phone | email | random)
   pixKeyType      String?
   pixKey          String?

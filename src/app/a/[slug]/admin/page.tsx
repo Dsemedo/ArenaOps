@@ -24,6 +24,7 @@ import { isFeatureEnabled } from "@/lib/features";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
 import { venueShiftNotice } from "@/lib/notice-shifts";
+import { publicSlotRules } from "@/lib/public-slot-rules";
 import { COMANDA_INCLUDE, toComandaDTO } from "@/lib/comanda-data";
 import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas";
 import { customerFlagsFor } from "@/lib/customer-flags";
@@ -216,6 +217,7 @@ export default async function AdminPage({
     weekHours: venueWeekHours(venue),
     pricing: venuePricing(modules.precos, venue.sandPrices),
     publicMinNotice: venueShiftNotice(venue),
+    publicSlotRules: publicSlotRules(venue),
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
