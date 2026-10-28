@@ -34,7 +34,15 @@ import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
 import { processVenueLogo, suggestColorFromLogo } from "./venue-logo-server";
 import { normalizeBrandColor } from "./brand-color";
 import { DEFAULT_FIELD_CATEGORY, fieldCategoryOf, normalizeFieldCategory } from "./field-category";
-import { BALL_RENTAL_MAX_CENTS, resolveCourtExtras } from "./ball-rental";
+import { BALL_RENTAL_MAX_CENTS, SAND_SPORTS, SAND_SPORT_LABEL, resolveCourtExtras } from "./ball-rental";
+import { Prisma } from "@prisma/client";
+import {
+  isEmptyTable,
+  parseSandPrices,
+  priceTableFromForm,
+  type PriceTable,
+  type SandPrices,
+} from "./pricing";
 import { FIELD_DESCRIPTION_MAX, FIELD_PHOTO_MAX_UPLOAD_BYTES, fieldPhotoUrl } from "./field-photo";
 import { processFieldPhoto } from "./field-photo-server";
 import {
@@ -911,13 +919,38 @@ export async function updateBrandColorAction(slug: string, color: unknown) {
  * Campo ausente no envio mantém o valor atual; vazio = a combinar / não oferece bola.
  */
 export async function updatePricesAction(slug: string, formData: FormData) {
-  await assertVenue(slug, "owner");
+  const access = await assertVenue(slug, "owner");
 
   const venue = await prisma.venue.findUnique({
     where: { slug },
-    select: { id: true, fields: { select: { id: true, name: true } } },
+    select: { id: true, sandPrices: true, fields: { select: { id: true, name: true, category: true } } },
   });
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+  const { isVenueModuleEnabled } = await import("./venue-modules");
+  // Tabelas só valem com o módulo "Preços detalhados"; sem ele, o que vier é ignorado.
+  const detailed = await isVenueModuleEnabled(access.venueId, "precos");
+
+  // Tabela do campo de futebol (`table_field_<id>`): não mexe no preço por hora, que volta a valer sem o módulo.
+  const fieldTables: { id: string; table: PriceTable | null }[] = [];
+  for (const field of detailed ? venue.fields.filter((f) => f.category === "futebol") : []) {
+    const raw = formData.get(`table_field_${field.id}`);
+    if (raw === null) continue;
+    const parsed = priceTableFromForm(raw);
+    if (!parsed.ok) return { ok: false as const, error: `${field.name}: ${parsed.error}` };
+    fieldTables.push({ id: field.id, table: isEmptyTable(parsed.table) ? null : parsed.table });
+  }
+
+  // Tabela de cada esporte de areia (`table_sport_<esporte>`); sem nenhum valor = sem tabela.
+  let sandPrices: SandPrices | undefined;
+  for (const sport of detailed ? SAND_SPORTS : []) {
+    const raw = formData.get(`table_sport_${sport}`);
+    if (raw === null) continue;
+    sandPrices ??= parseSandPrices(venue.sandPrices);
+    const parsed = priceTableFromForm(raw);
+    if (!parsed.ok) return { ok: false as const, error: `${SAND_SPORT_LABEL[sport]}: ${parsed.error}` };
+    if (isEmptyTable(parsed.table)) delete sandPrices[sport];
+    else sandPrices[sport] = parsed.table;
+  }
 
   const readCents = (name: string, max?: number): { value: number | null | undefined } | null => {
     const raw = formData.get(name);
@@ -956,6 +989,20 @@ export async function updatePricesAction(slug: string, formData: FormData) {
     ...fieldPrices.map((p) =>
       prisma.field.update({ where: { id: p.id }, data: { hourlyPriceCents: p.cents } }),
     ),
+    ...fieldTables.map((t) =>
+      prisma.field.update({
+        where: { id: t.id },
+        data: { priceTable: t.table ?? Prisma.DbNull },
+      }),
+    ),
+    ...(sandPrices
+      ? [
+          prisma.venue.update({
+            where: { id: venue.id },
+            data: { sandPrices: Object.keys(sandPrices).length > 0 ? sandPrices : Prisma.DbNull },
+          }),
+        ]
+      : []),
     ...(touchesBall
       ? [
           prisma.venue.update({

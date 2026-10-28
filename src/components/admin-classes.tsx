@@ -15,6 +15,7 @@ import {
   timeToMinute,
   weekdayName,
 } from "@/lib/time";
+import { centsToInput, formatBRL, parseBRLToCents, priceForDuration } from "@/lib/money";
 import { Button, Input, Select } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { Sheet } from "./admin-panels";
@@ -42,6 +43,8 @@ export type ClassGroupDTO = {
   startMinute: number;
   endMinute: number;
   notes: string | null;
+  /** Valor por hora (centavos); null = a combinar */
+  hourlyPriceCents: number | null;
   students: ClassStudentDTO[];
 };
 
@@ -75,9 +78,16 @@ function ClassFormFields({
     start: string;
     end: string;
     notes: string;
+    price: string;
   }>;
 }) {
   const selectedDays = new Set(initial?.weekdays ?? [new Date().getDay()]);
+  const [startStr, setStartStr] = useState(initial?.start ?? times[0]);
+  const [endStr, setEndStr] = useState(initial?.end ?? times[0]);
+  const [priceStr, setPriceStr] = useState(initial?.price ?? "");
+  const hourly = parseBRLToCents(priceStr);
+  const lesson =
+    typeof hourly === "number" ? priceForDuration(hourly, timeToMinute(endStr) - timeToMinute(startStr)) : null;
   return (
     <>
       <Input label="Nome da turma" name="name" required defaultValue={initial?.name} autoFocus />
@@ -118,14 +128,20 @@ function ClassFormFields({
         </div>
       </fieldset>
       <div className="grid grid-cols-2 gap-2">
-        <Select label="Início" name="startTime" defaultValue={initial?.start} required>
+        <Select
+          label="Início"
+          name="startTime"
+          value={startStr}
+          onChange={(e) => setStartStr(e.target.value)}
+          required
+        >
           {times.map((t) => (
             <option key={t} value={t}>
               {t}
             </option>
           ))}
         </Select>
-        <Select label="Fim" name="endTime" defaultValue={initial?.end} required>
+        <Select label="Fim" name="endTime" value={endStr} onChange={(e) => setEndStr(e.target.value)} required>
           {times.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -133,6 +149,19 @@ function ClassFormFields({
           ))}
         </Select>
       </div>
+      <Input
+        label="Valor por hora (R$)"
+        name="price"
+        inputMode="decimal"
+        placeholder="A combinar"
+        value={priceStr}
+        onChange={(e) => setPriceStr(e.target.value)}
+        hint={
+          lesson !== null && timeToMinute(endStr) > timeToMinute(startStr)
+            ? `Cada aula de ${minuteToTime(timeToMinute(startStr))}–${minuteToTime(timeToMinute(endStr))}: ${formatBRL(lesson)}`
+            : "Vazio: as aulas ficam “a combinar”."
+        }
+      />
       <Input label="Professor (opcional)" name="coachName" defaultValue={initial?.coachName} />
       <PhoneInput label="Telefone do professor" name="coachPhone" defaultValue={initial?.coachPhone} />
       <div className="grid grid-cols-2 gap-2">
@@ -328,7 +357,12 @@ export function AdminClassesPanel({
               </div>
               <p className="mt-1 text-sm text-muted">
                 {modalityLabel(c.modality)} · {weekdaysLabel(c.weekdays)} ·{" "}
-                {minuteToTime(c.startMinute)}–{minuteToTime(c.endMinute)} · {c.fieldName}
+                {minuteToTime(c.startMinute)}–{minuteToTime(c.endMinute)} · {c.fieldName} ·{" "}
+                {c.hourlyPriceCents !== null ? (
+                  <span className="font-semibold text-ink">{formatBRL(c.hourlyPriceCents)}/h</span>
+                ) : (
+                  "valor a combinar"
+                )}
               </p>
               {(c.coachName || c.coachPhone) && (
                 <p className="mt-0.5 text-xs text-muted">
@@ -421,6 +455,7 @@ export function AdminClassesPanel({
                 start: minuteToTime(editing.startMinute),
                 end: minuteToTime(editing.endMinute),
                 notes: editing.notes ?? undefined,
+                price: centsToInput(editing.hourlyPriceCents),
               }}
             />
             <Button type="submit" disabled={pending} className="w-full">

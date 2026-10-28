@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { createBookingAtomic } from "./bookings";
 import { rangesOverlap, weekdayOf } from "./time";
+import { priceForDuration } from "./money";
 
 export type BlockedClass = {
   classId: string;
@@ -11,6 +12,11 @@ export type BlockedClass = {
   endMinute: number;
   blockedByName: string;
 };
+
+/** Valor de cada aula: valor por hora da turma × duração; null = a combinar. */
+export function classLessonPrice(hourlyPriceCents: number | null, startMinute: number, endMinute: number) {
+  return priceForDuration(hourlyPriceCents, endMinute - startMinute);
+}
 
 function classRunsOn(
   c: { weekdays: number[]; startDate: string; endDate: string | null; active: boolean },
@@ -53,6 +59,7 @@ export async function ensureClassBookingsForDate(venueId: string, dateISO: strin
         customerPhone: c.coachPhone?.trim() || "",
         notes: c.notes,
         paymentMethod: "unpaid",
+        priceCents: classLessonPrice(c.hourlyPriceCents, c.startMinute, c.endMinute),
         recurrence: "class",
         classId: c.id,
       });

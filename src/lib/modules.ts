@@ -10,6 +10,7 @@ export const VENUE_MODULES = [
   "eventos",
   "comandas",
   "clientes",
+  "precos",
 ] as const;
 
 export type VenueModuleId = (typeof VENUE_MODULES)[number];
@@ -57,6 +58,13 @@ export const VENUE_MODULE_DEFS: VenueModuleDef[] = [
     id: "clientes",
     label: "Clientes",
     description: "Aba com a lista de clientes das reservas e o histórico de cada um (só o dono).",
+    defaultEnabled: false,
+  },
+  {
+    id: "precos",
+    label: "Preços detalhados",
+    description:
+      "Tabela de preços por campo de futebol e por esporte de areia: semana, fim de semana/feriado, mensalista e faixas de horário. Substitui o preço por hora desses espaços.",
     defaultEnabled: false,
   },
 ];

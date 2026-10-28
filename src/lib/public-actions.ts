@@ -11,7 +11,8 @@ import { formatPhoneBR } from "./phone";
 import { formatNotice, nowInArenaTimeZone } from "./time";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
 import { isFeatureEnabled } from "./features";
-import { priceForDuration } from "./money";
+import { bookingPrice, parsePriceTable, venuePricing } from "./pricing";
+import { isVenueModuleEnabled } from "./venue-modules";
 import { buildPixCode, isPixKeyType } from "./pix";
 import { resolveCourtExtras } from "./ball-rental";
 import { fieldCategoryOf } from "./field-category";
@@ -137,7 +138,12 @@ export async function createPublicBookingAction(
   );
   if (!extras.ok) return { ok: false, error: extras.error };
   const { sandSport, ballRentalCents } = extras;
-  const fieldPriceCents = priceForDuration(field.hourlyPriceCents, slot.endMinute - slot.startMinute);
+  // O valor sai da tabela no servidor (esporte, dia e horário de início), nunca do navegador.
+  const fieldPriceCents = bookingPrice(
+    { category: field.category, hourlyPriceCents: field.hourlyPriceCents, priceTable: parsePriceTable(field.priceTable) },
+    venuePricing(await isVenueModuleEnabled(venue.id, "precos"), venue.sandPrices),
+    { date: data.date, startMinute: slot.startMinute, endMinute: slot.endMinute, sandSport },
+  );
   // Sem valor do campo, o total fica a combinar; a bola segue registrada à parte.
   const priceCents = fieldPriceCents === null ? null : fieldPriceCents + (ballRentalCents ?? 0);
   const pix =
