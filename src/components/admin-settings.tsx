@@ -31,10 +31,11 @@ import {
   updatePublicRulesAction,
   updateVenueHoursAction,
   updateVenueInfoAction,
-  updateVenuePixAction,
+  updateVenuePublicChargeAction,
   uploadFieldPhotoAction,
   uploadVenueLogoAction,
 } from "@/lib/actions";
+import { publicChargeModeLabel, type PublicChargeMode } from "@/lib/public-charge";
 import { formatCompactDateLabel, formatNotice, formatShortDate } from "@/lib/time";
 import { LOGO_MAX_UPLOAD_BYTES } from "@/lib/venue-logo";
 import { WEEK_ORDER, weekHoursSummary } from "@/lib/venue-hours";
@@ -235,7 +236,12 @@ export function AdminConfigPanel({
 
   const activeFields = fields.filter((f) => f.active);
   const unpriced = activeFields.filter((f) => !hasPrice(f, venue)).length;
-  const hasPix = Boolean(venue.pix?.key);
+  const chargeReady =
+    venue.publicChargeMode === "pix_static"
+      ? Boolean(venue.pix?.key)
+      : venue.publicChargeMode === "mercadopago"
+        ? venue.mpConfigured
+        : false;
 
   return (
     <div className="space-y-6 animate-fade-up" style={{ animationDelay: "60ms" }}>
@@ -258,8 +264,8 @@ export function AdminConfigPanel({
             ? [
                 {
                   id: "pix",
-                  label: "Pix para o cliente pagar",
-                  done: hasPix,
+                  label: "Como o cliente paga no link",
+                  done: chargeReady,
                   onClick: () => open("pix"),
                 },
                 {
@@ -281,7 +287,11 @@ export function AdminConfigPanel({
           warning={
             unpriced > 0
               ? `${plural(unpriced, "espaço sem valor", "espaços sem valor")}: o cliente vê “a combinar”${
-                  hasPix ? " e o Pix vai sem valor" : ""
+                  venue.publicChargeMode === "pix_static"
+                    ? " e o Pix vai sem valor"
+                    : venue.publicChargeMode === "mercadopago"
+                      ? " e o Mercado Pago não funciona sem valor"
+                      : ""
                 }`
               : undefined
           }
@@ -318,9 +328,17 @@ export function AdminConfigPanel({
             onClick={() => open("regras")}
           />
           <SettingsRow
-            title="Pagamento (Pix)"
-            summary={pixSummary(venue)}
-            warning={linkEnabled && !hasPix ? "Sem Pix: o cliente não vê como pagar" : undefined}
+            title="Pagamento no link"
+            summary={chargeSummary(venue)}
+            warning={
+              linkEnabled && venue.publicChargeMode === "none"
+                ? "Sem cobrança online: o cliente paga direto na arena"
+                : linkEnabled && venue.publicChargeMode === "pix_static" && !venue.pix?.key
+                  ? "Pix estático ligado, mas sem chave cadastrada"
+                  : linkEnabled && venue.publicChargeMode === "mercadopago" && !venue.mpConfigured
+                    ? "Mercado Pago ligado, mas sem Access Token"
+                    : undefined
+            }
             onClick={() => open("pix")}
           />
           <SettingsRow title="Aparência" summary={appearanceSummary(venue, true)} onClick={() => open("aparencia")} />
@@ -333,7 +351,7 @@ export function AdminConfigPanel({
           summary={[venue.name, venue.phone].filter(Boolean).join(" · ")}
           warning={
             !venue.phone
-              ? hasPix
+              ? venue.publicChargeMode === "pix_static"
                 ? "Sem telefone: o cliente não consegue mandar o comprovante"
                 : "Sem telefone cadastrado"
               : undefined
@@ -622,10 +640,18 @@ function pricesSummary(fields: FieldDTO[], venue: VenueDTO, linkAvailable: boole
   return parts.join(" · ");
 }
 
-function pixSummary(venue: VenueDTO) {
-  const pix = venue.pix;
-  if (!pix?.key || !pix.keyType) return "Não cadastrado";
-  return `${pixKeyTypeLabel(pix.keyType)} · ${formatPixKey(pix.keyType, pix.key)}`;
+function chargeSummary(venue: VenueDTO) {
+  if (venue.publicChargeMode === "mercadopago") {
+    return venue.mpConfigured
+      ? `Mercado Pago · token ${venue.mpTokenHint || "salvo"}`
+      : "Mercado Pago · falta Access Token";
+  }
+  if (venue.publicChargeMode === "pix_static") {
+    const pix = venue.pix;
+    if (!pix?.key || !pix.keyType) return "Pix estático · falta chave";
+    return `Pix estático · ${pixKeyTypeLabel(pix.keyType)} · ${formatPixKey(pix.keyType, pix.key)}`;
+  }
+  return "Sem cobrança online";
 }
 
 function appearanceSummary(venue: VenueDTO, withColor: boolean) {
@@ -1549,49 +1575,132 @@ const PIX_KEY_PLACEHOLDER: Record<PixKeyType, string> = {
 
 function PixScreen({ onBack, dirty, onDirty, slug, venue }: ScreenProps) {
   const pix = venue.pix;
+  const [mode, setMode] = useState<PublicChargeMode>(venue.publicChargeMode);
   const [keyType, setKeyType] = useState<string>(pix?.keyType ?? "");
 
   return (
     <>
       <ScreenHeader
-        title="Pagamento (Pix)"
-        description="Deixe em branco para não mostrar Pix."
+        title="Pagamento no link"
+        description="Escolha um modo: Pix estático ou Mercado Pago. Os dois não ficam ativos juntos."
         onBack={onBack}
       />
-      <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updateVenuePixAction(slug, fd)}>
-        <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
-          <Select label="Tipo da chave" name="pixKeyType" value={keyType} onChange={(e) => setKeyType(e.target.value)}>
-            <option value="">Selecione</option>
-            {PIX_KEY_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
-          <Input
-            label="Chave Pix"
-            name="pixKey"
-            defaultValue={pix?.key && pix.keyType ? formatPixKey(pix.keyType, pix.key) : ""}
-            placeholder={isPixKeyType(keyType) ? PIX_KEY_PLACEHOLDER[keyType] : "Escolha o tipo ao lado"}
-            maxLength={100}
-            autoComplete="off"
-          />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
-          <Input
-            label="Nome do titular"
-            name="pixReceiverName"
-            defaultValue={pix?.receiverName ?? ""}
-            maxLength={PIX_RECEIVER_NAME_MAX}
-            hint={`Como está no banco (até ${PIX_RECEIVER_NAME_MAX} letras).`}
-          />
-          <Input label="Cidade" name="pixCity" defaultValue={pix?.city ?? ""} maxLength={PIX_CITY_MAX} />
-        </div>
-        {!venue.phone && (
-          <p className="rounded-lg bg-sand px-3 py-2 text-xs text-ink">
-            Preencha o <strong>Telefone</strong> em Dados da arena para o cliente conseguir mandar o comprovante
-            pelo WhatsApp.
-          </p>
+      <ScreenForm dirty={dirty} onDirty={onDirty} onSave={(fd) => updateVenuePublicChargeAction(slug, fd)}>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold text-ink">Como o cliente paga</legend>
+          {(
+            [
+              ["none", "Sem cobrança online", "Cliente paga direto na arena; você confirma na mão."],
+              ["pix_static", "Pix estático", "Mostra QR/copia e cola da sua chave. Confirmação manual."],
+              [
+                "mercadopago",
+                "Mercado Pago",
+                "Cliente paga com Pix ou cartão na página do MP. Confirma sozinho quando aprovado.",
+              ],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label
+              key={value}
+              className={`flex cursor-pointer gap-3 rounded-xl border px-3 py-2.5 ${
+                mode === value ? "border-turf/40 bg-lime-soft/50" : "border-line bg-white/80"
+              }`}
+            >
+              <input
+                type="radio"
+                name="publicChargeMode"
+                value={value}
+                checked={mode === value}
+                onChange={() => {
+                  setMode(value);
+                  onDirty(true);
+                }}
+                className="mt-1"
+              />
+              <span>
+                <span className="block text-sm font-semibold text-ink">{label}</span>
+                <span className="block text-xs text-muted">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        {mode === "pix_static" && (
+          <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
+            <p className="text-sm font-semibold text-ink">Chave Pix da arena</p>
+            <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+              <Select
+                label="Tipo da chave"
+                name="pixKeyType"
+                value={keyType}
+                onChange={(e) => setKeyType(e.target.value)}
+              >
+                <option value="">Selecione</option>
+                {PIX_KEY_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                label="Chave Pix"
+                name="pixKey"
+                defaultValue={pix?.key && pix.keyType ? formatPixKey(pix.keyType, pix.key) : ""}
+                placeholder={isPixKeyType(keyType) ? PIX_KEY_PLACEHOLDER[keyType] : "Escolha o tipo ao lado"}
+                maxLength={100}
+                autoComplete="off"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+              <Input
+                label="Nome do titular"
+                name="pixReceiverName"
+                defaultValue={pix?.receiverName ?? ""}
+                maxLength={PIX_RECEIVER_NAME_MAX}
+                hint={`Como está no banco (até ${PIX_RECEIVER_NAME_MAX} letras).`}
+              />
+              <Input label="Cidade" name="pixCity" defaultValue={pix?.city ?? ""} maxLength={PIX_CITY_MAX} />
+            </div>
+            {!venue.phone && (
+              <p className="rounded-lg bg-sand px-3 py-2 text-xs text-ink">
+                Preencha o <strong>Telefone</strong> em Dados da arena para o cliente mandar o comprovante no
+                WhatsApp.
+              </p>
+            )}
+          </div>
+        )}
+
+        {mode === "mercadopago" && (
+          <div className="space-y-3 rounded-xl border border-line bg-white/80 p-3">
+            <p className="text-sm font-semibold text-ink">Conta Mercado Pago da arena</p>
+            <p className="text-xs text-muted">
+              No painel de desenvolvedores do Mercado Pago, copie o <strong>Access Token</strong> da conta que
+              vai receber o dinheiro. O token fica criptografado no ArenaOps e nunca aparece de novo completo.
+            </p>
+            {venue.mpConfigured && (
+              <p className="rounded-lg bg-sand px-3 py-2 text-xs text-ink">
+                Token salvo: <span className="font-mono">{venue.mpTokenHint || "••••"}</span>. Cole um novo abaixo
+                só se quiser trocar.
+              </p>
+            )}
+            <Input
+              label={venue.mpConfigured ? "Novo Access Token (opcional)" : "Access Token"}
+              name="mpAccessToken"
+              type="password"
+              autoComplete="off"
+              placeholder="APP_USR-… ou TEST-…"
+              maxLength={256}
+            />
+            {venue.mpConfigured && (
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" name="clearMpToken" value="1" onChange={() => onDirty(true)} />
+                Remover token salvo (desliga o Mercado Pago)
+              </label>
+            )}
+            <p className="text-xs text-muted">
+              Modo atual desta tela: <strong>{publicChargeModeLabel(mode)}</strong>. Com Mercado Pago ligado, o
+              Pix estático deixa de aparecer para o cliente.
+            </p>
+          </div>
         )}
       </ScreenForm>
     </>

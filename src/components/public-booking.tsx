@@ -13,6 +13,7 @@ import { whatsappHref } from "@/lib/whatsapp";
 import {
   createPublicBookingAction,
   getPublicBookingStatusesAction,
+  recreatePublicCheckoutAction,
   type PublicBookingResult,
   type PublicBookingStatus,
 } from "@/lib/public-actions";
@@ -125,15 +126,27 @@ function bookingSummary(b: Confirmed): string {
   return `${b.fieldName}${sport ? ` (${sport})` : ""}, ${formatDateLabel(b.date)}, ${range}${price}${ball}`;
 }
 
-const STATUS_STYLE: Record<PublicBookingStatus["status"], { label: string; className: string }> = {
-  pending: { label: "Aguardando confirmação da arena", className: "bg-amber-100 text-amber-900" },
-  confirmed: { label: "Confirmada pela arena", className: "bg-turf text-on-turf" },
-  cancelled: { label: "Cancelada pela arena", className: "bg-danger/10 text-danger" },
-  missing: { label: "Não encontrada — fale com a arena", className: "bg-line text-muted" },
-};
+function statusStyle(info: PublicBookingStatus): { label: string; className: string } {
+  if (info.status === "confirmed") {
+    return { label: "Confirmada", className: "bg-turf text-on-turf" };
+  }
+  if (info.status === "cancelled") {
+    return { label: "Cancelada pela arena", className: "bg-danger/10 text-danger" };
+  }
+  if (info.status === "missing") {
+    return { label: "Não encontrada — fale com a arena", className: "bg-line text-muted" };
+  }
+  if (info.paymentStatus === "awaiting_payment") {
+    return { label: "Aguardando pagamento", className: "bg-amber-100 text-amber-900" };
+  }
+  if (info.paymentStatus === "failed") {
+    return { label: "Pagamento não concluído", className: "bg-danger/10 text-danger" };
+  }
+  return { label: "Aguardando confirmação da arena", className: "bg-amber-100 text-amber-900" };
+}
 
-function BookingStatusPill({ status }: { status: PublicBookingStatus["status"] }) {
-  const style = STATUS_STYLE[status];
+function BookingStatusPill({ info }: { info: PublicBookingStatus }) {
+  const style = statusStyle(info);
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${style.className}`}
@@ -147,11 +160,13 @@ function SavedBookingsList({
   bookings,
   statuses,
   venuePhone,
+  slug,
   onShowPix,
 }: {
   bookings: SavedBooking[];
   statuses: Record<string, PublicBookingStatus>;
   venuePhone: string | null;
+  slug: string;
   onShowPix: (booking: SavedBooking) => void;
 }) {
   return (
@@ -178,6 +193,13 @@ function SavedBookingsList({
             ? whatsappHref(venuePhone, `Olá! Sobre minha reserva pelo link: ${bookingSummary(b)}.`)
             : null;
           const showPix = !!b.pix && !inactive;
+          const needsMpPay =
+            !inactive &&
+            b.awaitsMp &&
+            b.token &&
+            info &&
+            info.status === "pending" &&
+            (info.paymentStatus === "awaiting_payment" || info.paymentStatus === "failed");
           return (
             <li
               key={b.savedAt}
@@ -185,7 +207,7 @@ function SavedBookingsList({
             >
               {info && (
                 <div className="mb-2">
-                  <BookingStatusPill status={info.status} />
+                  <BookingStatusPill info={info} />
                 </div>
               )}
               <div className={inactive ? "opacity-60" : ""}>
@@ -205,8 +227,9 @@ function SavedBookingsList({
                   <p className="text-sm text-ink">Com aluguel de bola</p>
                 )}
               </div>
-              {(showPix || waHref) && (
+              {(showPix || waHref || needsMpPay) && (
                 <div className="mt-2.5 flex flex-wrap gap-2">
+                  {needsMpPay && b.token && <ResumeMpPayButton slug={slug} statusToken={b.token} />}
                   {showPix && (
                     <button
                       type="button"
@@ -234,6 +257,34 @@ function SavedBookingsList({
         })}
       </ul>
     </section>
+  );
+}
+
+function ResumeMpPayButton({ slug, statusToken }: { slug: string; statusToken: string }) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="w-full space-y-1 sm:w-auto">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setError(null);
+          startTransition(async () => {
+            const result = await recreatePublicCheckoutAction(slug, statusToken);
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            window.location.assign(result.checkoutUrl);
+          });
+        }}
+        className="rounded-xl bg-turf px-3 py-2 text-sm font-bold text-on-turf transition hover:brightness-110 disabled:opacity-60"
+      >
+        {pending ? "Abrindo…" : "Pagar no Mercado Pago"}
+      </button>
+      {error && <p className="text-xs text-danger">{error}</p>}
+    </div>
   );
 }
 
@@ -529,7 +580,7 @@ function FieldPhoto({ url, fieldName }: { url: string; fieldName: string }) {
 export function PublicBookingBoard({
   slug,
   venue,
-  acceptsPix,
+  chargeMode = "none",
   durationOptions,
   minNotice,
   today,
@@ -542,7 +593,8 @@ export function PublicBookingBoard({
 }: {
   slug: string;
   venue: { name: string; address: string | null; phone: string | null; logoUrl: string | null };
-  acceptsPix: boolean;
+  /** none | pix_static | mercadopago */
+  chargeMode?: "none" | "pix_static" | "mercadopago";
   durationOptions: number[];
   minNotice: ShiftNotice;
   today: string;
@@ -555,6 +607,8 @@ export function PublicBookingBoard({
   /** Tabela de preços dos esportes de areia */
   pricing?: VenuePricing;
 }) {
+  const acceptsPix = chargeMode === "pix_static";
+  const acceptsMp = chargeMode === "mercadopago";
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
@@ -668,6 +722,7 @@ export function PublicBookingBoard({
             bookings={saved}
             statuses={statuses}
             venuePhone={venue.phone}
+            slug={slug}
             onShowPix={setPixFor}
           />
         )}
@@ -845,7 +900,10 @@ export function PublicBookingBoard({
           pricing={pricing}
           venue={venue}
           acceptsPix={acceptsPix}
-          onBooked={(booking, pix, token) => setSaved(saveBooking(slug, today, booking, pix, token))}
+          acceptsMp={acceptsMp}
+          onBooked={(booking, pix, token, awaitsMp) =>
+            setSaved(saveBooking(slug, today, booking, pix, token, awaitsMp))
+          }
           onClose={(changed) => {
             setSelected(null);
             if (changed) router.refresh();
@@ -867,6 +925,7 @@ function BookingSheet({
   pricing,
   venue,
   acceptsPix,
+  acceptsMp,
   onBooked,
   onClose,
 }: {
@@ -876,7 +935,8 @@ function BookingSheet({
   pricing: VenuePricing;
   venue: { name: string; phone: string | null };
   acceptsPix: boolean;
-  onBooked: (booking: Confirmed, pix: ConfirmedPix, token: string) => void;
+  acceptsMp: boolean;
+  onBooked: (booking: Confirmed, pix: ConfirmedPix, token: string, awaitsMp: boolean) => void;
   onClose: (changed: boolean) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -884,6 +944,7 @@ function BookingSheet({
   const [slotTaken, setSlotTaken] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [pix, setPix] = useState<ConfirmedPix>(null);
+  const [redirectingMp, setRedirectingMp] = useState(false);
   const [sport, setSport] = useState<SandSport | null>(null);
   const [wantsBall, setWantsBall] = useState(false);
   const range = `${minuteToTime(slot.startMinute)}–${minuteToTime(slot.endMinute)}`;
@@ -913,14 +974,27 @@ function BookingSheet({
     startTransition(async () => {
       const result = await createPublicBookingAction(slug, fd);
       if (result.ok) {
+        onBooked(result.booking, result.pix, result.statusToken, result.chargeMode === "mercadopago");
+        if (result.checkoutUrl) {
+          setRedirectingMp(true);
+          window.location.assign(result.checkoutUrl);
+          return;
+        }
         setConfirmed(result.booking);
         setPix(result.pix);
-        onBooked(result.booking, result.pix, result.statusToken);
         return;
       }
       setError(result.error);
       setSlotTaken(!!result.slotTaken);
     });
+  }
+
+  if (redirectingMp) {
+    return (
+      <Sheet title="Abrindo o pagamento" onClose={() => onClose(true)}>
+        <p className="text-sm text-ink">Redirecionando para o Mercado Pago…</p>
+      </Sheet>
+    );
   }
 
   if (confirmed) {
@@ -1118,6 +1192,12 @@ function BookingSheet({
             mostramos o Pix da arena para você pagar e mandar o comprovante.
           </p>
         )}
+        {acceptsMp && !slotTaken && (
+          <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
+            Em seguida você será direcionado ao <strong>Mercado Pago</strong> para pagar com Pix ou
+            cartão. O horário fica confirmado automaticamente após o pagamento.
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">
@@ -1131,7 +1211,11 @@ function BookingSheet({
           </Button>
         ) : (
           <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Reservando…" : acceptsPix ? "Continuar para o pagamento" : "Confirmar reserva"}
+            {pending
+              ? "Reservando…"
+              : acceptsPix || acceptsMp
+                ? "Continuar para o pagamento"
+                : "Confirmar reserva"}
           </Button>
         )}
       </form>

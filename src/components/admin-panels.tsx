@@ -83,6 +83,8 @@ export type BookingDTO = {
   customerPhone: string;
   notes: string | null;
   paymentMethod: string;
+  /** not_required | awaiting_payment | paid | failed */
+  paymentStatus: string;
   status: string;
   recurrence: string;
   seriesId: string | null;
@@ -131,6 +133,11 @@ export type VenueDTO = {
     receiverName: string | null;
     city: string | null;
   } | null;
+  /** none | pix_static | mercadopago */
+  publicChargeMode: "none" | "pix_static" | "mercadopago";
+  /** Só dono: se há token MP salvo (nunca o token em si). */
+  mpConfigured: boolean;
+  mpTokenHint: string | null;
 };
 
 export type PendingPublicDTO = {
@@ -142,6 +149,7 @@ export type PendingPublicDTO = {
   responsibleName: string;
   customerPhone: string;
   paymentMethod: string;
+  paymentStatus: string;
   priceCents: number | null;
   ballRentalCents: number | null;
   sandSport: string | null;
@@ -275,6 +283,14 @@ function PendingPublicList({
               {b.paymentMethod === "pix" && (
                 <p className="mt-1.5 text-xs text-amber-900">Confira o Pix no app do banco antes de confirmar.</p>
               )}
+              {b.paymentMethod === "mercadopago" && b.paymentStatus === "awaiting_payment" && (
+                <p className="mt-1.5 text-xs text-amber-900">
+                  Aguardando pagamento no Mercado Pago — confirma sozinho quando cair.
+                </p>
+              )}
+              {b.paymentMethod === "mercadopago" && b.paymentStatus === "failed" && (
+                <p className="mt-1.5 text-xs text-danger">Pagamento no Mercado Pago não concluído.</p>
+              )}
               <div className="mt-2 flex gap-2">
                 <WhatsAppLink
                   phone={b.customerPhone}
@@ -291,7 +307,7 @@ function PendingPublicList({
                     Ver no dia
                   </button>
                 )}
-                {canConfirm && (
+                {canConfirm && b.paymentStatus !== "awaiting_payment" && (
                   <button
                     type="button"
                     onClick={() => confirm(b.id)}
@@ -364,7 +380,16 @@ function HistoryFlagTag({ flag }: { flag: CustomerFlag }) {
   );
 }
 
-function PaymentTag({ method }: { method: string }) {
+function PaymentTag({ method, paymentStatus }: { method: string; paymentStatus?: string }) {
+  if (paymentStatus === "awaiting_payment") {
+    return <Badge tone="default">Aguardando pagamento</Badge>;
+  }
+  if (paymentStatus === "paid") {
+    return <Badge tone="lime">Pago · {paymentMethodLabel(method)}</Badge>;
+  }
+  if (paymentStatus === "failed") {
+    return <Badge tone="default">Pagamento falhou</Badge>;
+  }
   if (!method || method === "unpaid") {
     return <Badge tone="muted">A combinar</Badge>;
   }
@@ -1484,7 +1509,7 @@ function BookingDetailSheet({
             {booking.ballRentalCents !== null && <BallRentalTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             {booking.notRealized && <NotRealizedTag />}
-            <PaymentTag method={booking.paymentMethod} />
+            <PaymentTag method={booking.paymentMethod} paymentStatus={booking.paymentStatus} />
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
             {minuteToTime(booking.startMinute)} – {minuteToTime(booking.endMinute)}
