@@ -85,12 +85,22 @@ export async function POST(req: NextRequest) {
     }
 
     const applied = await applyMpPaymentToBooking(bookingId, payment.data);
-    if (applied.ok && applied.changed) {
-      revalidatePath(`/a/${slug}/admin`);
-      revalidatePath(`/a/${slug}/reservar`);
+    if (!applied.ok) {
+      console.error("MP webhook: falha ao aplicar pagamento", applied.error);
+      return NextResponse.json({ ok: false }, { status: 200 });
     }
 
-    return NextResponse.json({ ok: true, bookingId });
+    // revalidatePath pode falhar fora do contexto HTTP do Next; o pagamento já foi gravado.
+    if (applied.changed) {
+      try {
+        revalidatePath(`/a/${slug}/admin`);
+        revalidatePath(`/a/${slug}/reservar`);
+      } catch (err) {
+        console.error("MP webhook: revalidatePath falhou (pagamento já aplicado)", err);
+      }
+    }
+
+    return NextResponse.json({ ok: true, bookingId, changed: applied.changed });
   } catch (err) {
     console.error("Mercado Pago webhook error:", err);
     return NextResponse.json({ ok: false }, { status: 200 });
