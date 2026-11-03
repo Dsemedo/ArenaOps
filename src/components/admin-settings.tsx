@@ -1225,15 +1225,16 @@ function PriceTableEditor({
 }
 
 function PricesScreen({ onBack, dirty, onDirty, slug, venue, fields }: ScreenProps & { fields: FieldDTO[] }) {
-  const sorted = [...fields].sort((a, b) => Number(b.active) - Number(a.active) || a.sortOrder - b.sortOrder);
+  // Inativos ficam de fora; o preço deles continua guardado (o que não vem no formulário não é alterado).
+  const sorted = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const showBall = venue.publicBookingAvailable;
-  const hasFutebol = fields.some((f) => f.category === "futebol");
-  const hasAreia = fields.some((f) => f.category === "areia");
+  const hasFutebol = sorted.some((f) => f.category === "futebol");
+  const hasAreia = sorted.some((f) => f.category === "areia");
   // Com "Preços detalhados", futebol e areia usam as tabelas e o preço por hora fica só para espaço de evento.
   const detailed = venue.pricing.detailed;
   const futebol = detailed ? sorted.filter((f) => f.category === "futebol") : [];
   const hourlyFields = detailed ? sorted.filter((f) => f.category === "evento") : sorted;
-  const label = (f: FieldDTO) => `${f.name}${f.active ? "" : " (inativo)"}`;
+  const label = (f: FieldDTO) => f.name;
 
   return (
     <>
