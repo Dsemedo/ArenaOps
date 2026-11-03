@@ -19,6 +19,13 @@ import { buildPixCode, isPixKeyType } from "./pix";
 import { resolveCourtExtras } from "./ball-rental";
 import { fieldCategoryOf } from "./field-category";
 import { publicSlotRules } from "./public-slot-rules";
+import { publicChargeModeOf, type PublicChargeMode } from "./public-charge";
+import { decryptSecret } from "./secret-crypto";
+import {
+  bookingCheckoutDescription,
+  bookingCheckoutTitle,
+  createCheckoutPreference,
+} from "./mercadopago";
 import {
   PUBLIC_MAX_ATTEMPTS_PER_IP,
   PUBLIC_MAX_UPCOMING_PER_PHONE,
@@ -48,7 +55,11 @@ export type PublicBookingResult =
         ballRentalCents: number | null;
         sandSport: string | null;
       };
+      /** Só no modo Pix estático. */
       pix: { keyType: string; key: string; receiverName: string; code: string } | null;
+      /** Só no modo Mercado Pago — redirecionar o cliente. */
+      checkoutUrl: string | null;
+      chargeMode: PublicChargeMode;
       /** Código secreto para o aparelho do cliente consultar o status depois. */
       statusToken: string;
     }
@@ -56,6 +67,7 @@ export type PublicBookingResult =
 
 export type PublicBookingStatus = {
   status: "pending" | "confirmed" | "cancelled" | "missing";
+  paymentStatus?: string;
   fieldName?: string;
   date?: string;
   startMinute?: number;
@@ -150,20 +162,35 @@ export async function createPublicBookingAction(
   );
   // Sem valor do campo, o total fica a combinar; a bola segue registrada à parte.
   const priceCents = fieldPriceCents === null ? null : fieldPriceCents + (ballRentalCents ?? 0);
-  const pix =
-    venue.pixKey && venue.pixKeyType && isPixKeyType(venue.pixKeyType)
-      ? {
-          keyType: venue.pixKeyType,
-          key: venue.pixKey,
+  const chargeMode = publicChargeModeOf(venue.publicChargeMode);
+
+  if (chargeMode === "mercadopago") {
+    if (!venue.mpAccessTokenEnc) {
+      return { ok: false, error: "Esta arena ainda não terminou de configurar o pagamento online." };
+    }
+    if (priceCents === null || priceCents <= 0) {
+      return {
+        ok: false,
+        error: "Esta arena ainda não definiu o valor deste horário. Fale com a arena para reservar.",
+      };
+    }
+  }
+
+  const usePixStatic =
+    chargeMode === "pix_static" && venue.pixKey && venue.pixKeyType && isPixKeyType(venue.pixKeyType);
+  const pix = usePixStatic
+    ? {
+        keyType: venue.pixKeyType!,
+        key: venue.pixKey!,
+        receiverName: venue.pixReceiverName || venue.name,
+        code: buildPixCode({
+          key: venue.pixKey!,
           receiverName: venue.pixReceiverName || venue.name,
-          code: buildPixCode({
-            key: venue.pixKey,
-            receiverName: venue.pixReceiverName || venue.name,
-            city: venue.pixCity || "",
-            amountCents: priceCents,
-          }),
-        }
-      : null;
+          city: venue.pixCity || "",
+          amountCents: priceCents,
+        }),
+      }
+    : null;
 
   const ip = clientIp(await headers());
   if (ip && (await registerThrottledAction(`booking-ip:${ip}`, PUBLIC_MAX_ATTEMPTS_PER_IP)).throttled) {
@@ -216,9 +243,13 @@ export async function createPublicBookingAction(
   await ensureClassBookingsForDate(venue.id, data.date);
 
   const statusToken = randomBytes(32).toString("base64url");
+  const paymentMethod =
+    chargeMode === "mercadopago" ? "mercadopago" : pix ? "pix" : "unpaid";
+  const paymentStatus = chargeMode === "mercadopago" ? "awaiting_payment" : "not_required";
 
+  let bookingId: string;
   try {
-    await createBookingAtomic({
+    const created = await createBookingAtomic({
       fieldId: field.id,
       date: data.date,
       startMinute: slot.startMinute,
@@ -226,7 +257,8 @@ export async function createPublicBookingAction(
       responsibleName: data.responsibleName,
       customerPhone: phone,
       notes: data.notes || null,
-      paymentMethod: pix ? "pix" : "unpaid",
+      paymentMethod,
+      paymentStatus,
       recurrence: "none",
       source: "public",
       priceCents,
@@ -234,6 +266,7 @@ export async function createPublicBookingAction(
       sandSport,
       publicTokenHash: hashStatusToken(statusToken),
     });
+    bookingId = created.id;
   } catch (err) {
     if (err instanceof Error && err.message === "CONFLICT") {
       return {
@@ -253,6 +286,56 @@ export async function createPublicBookingAction(
     return { ok: false, error: "Não foi possível concluir a reserva. Tente novamente." };
   }
 
+  let checkoutUrl: string | null = null;
+  if (chargeMode === "mercadopago") {
+    let accessToken: string;
+    try {
+      accessToken = decryptSecret(venue.mpAccessTokenEnc!);
+    } catch {
+      await prisma.booking.update({
+        where: { id: bookingId },
+        data: { status: "cancelled", cancelledBy: "arena" },
+      });
+      return { ok: false, error: "Pagamento online indisponível no momento. Fale com a arena." };
+    }
+
+    const pref = await createCheckoutPreference({
+      accessToken,
+      bookingId,
+      slug,
+      statusToken,
+      title: bookingCheckoutTitle({
+        venueName: venue.name,
+        fieldName: field.name,
+        date: data.date,
+        startMinute: slot.startMinute,
+        endMinute: slot.endMinute,
+      }),
+      description: bookingCheckoutDescription(venue.name),
+      priceCents: priceCents!,
+      payerName: data.responsibleName,
+      payerPhone: phone,
+    });
+
+    if (!pref.ok) {
+      await prisma.booking.update({
+        where: { id: bookingId },
+        data: { status: "cancelled", cancelledBy: "arena" },
+      });
+      console.error("MP preference failed:", pref.error);
+      return {
+        ok: false,
+        error: "Não foi possível abrir o pagamento. Tente novamente ou fale com a arena.",
+      };
+    }
+
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { mpPreferenceId: pref.data.id },
+    });
+    checkoutUrl = pref.data.checkoutUrl;
+  }
+
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
 
@@ -268,6 +351,8 @@ export async function createPublicBookingAction(
       sandSport,
     },
     pix,
+    checkoutUrl,
+    chargeMode,
     statusToken,
   };
 }
@@ -301,6 +386,7 @@ export async function getPublicBookingStatusesAction(
       endMinute: true,
       status: true,
       ownerConfirmedAt: true,
+      paymentStatus: true,
       field: { select: { name: true } },
     },
   });
@@ -313,6 +399,7 @@ export async function getPublicBookingStatusesAction(
     result[token] = {
       status:
         row.status === "cancelled" ? "cancelled" : row.ownerConfirmedAt ? "confirmed" : "pending",
+      paymentStatus: row.paymentStatus,
       fieldName: row.field.name,
       date: row.date,
       startMinute: row.startMinute,
@@ -320,4 +407,106 @@ export async function getPublicBookingStatusesAction(
     };
   }
   return result;
+}
+
+/**
+ * Gera um novo link de Checkout Pro para reserva ainda aguardando pagamento
+ * (cliente voltou sem pagar ou o link expirou no MP).
+ */
+export async function recreatePublicCheckoutAction(
+  slug: string,
+  statusToken: unknown,
+): Promise<{ ok: true; checkoutUrl: string } | { ok: false; error: string }> {
+  if (typeof slug !== "string" || !/^[a-z0-9-]{1,64}$/.test(slug)) {
+    return { ok: false, error: UNAVAILABLE };
+  }
+  if (typeof statusToken !== "string" || !STATUS_TOKEN_RE.test(statusToken)) {
+    return { ok: false, error: "Reserva não encontrada." };
+  }
+
+  const booking = await prisma.booking.findFirst({
+    where: {
+      publicTokenHash: hashStatusToken(statusToken),
+      source: "public",
+      field: { venue: { slug } },
+    },
+    select: {
+      id: true,
+      status: true,
+      paymentStatus: true,
+      paymentMethod: true,
+      priceCents: true,
+      date: true,
+      startMinute: true,
+      endMinute: true,
+      responsibleName: true,
+      customerPhone: true,
+      field: {
+        select: {
+          name: true,
+          venue: {
+            select: {
+              name: true,
+              publicChargeMode: true,
+              mpAccessTokenEnc: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!booking || booking.status === "cancelled") {
+    return { ok: false, error: "Reserva não encontrada." };
+  }
+  if (booking.paymentStatus === "paid") {
+    return { ok: false, error: "Esta reserva já está paga." };
+  }
+  if (
+    publicChargeModeOf(booking.field.venue.publicChargeMode) !== "mercadopago" ||
+    !booking.field.venue.mpAccessTokenEnc
+  ) {
+    return { ok: false, error: "Pagamento online indisponível." };
+  }
+  if (booking.priceCents === null || booking.priceCents <= 0) {
+    return { ok: false, error: "Valor da reserva indisponível." };
+  }
+
+  let accessToken: string;
+  try {
+    accessToken = decryptSecret(booking.field.venue.mpAccessTokenEnc);
+  } catch {
+    return { ok: false, error: "Pagamento online indisponível." };
+  }
+
+  const pref = await createCheckoutPreference({
+    accessToken,
+    bookingId: booking.id,
+    slug,
+    statusToken,
+    title: bookingCheckoutTitle({
+      venueName: booking.field.venue.name,
+      fieldName: booking.field.name,
+      date: booking.date,
+      startMinute: booking.startMinute,
+      endMinute: booking.endMinute,
+    }),
+    description: bookingCheckoutDescription(booking.field.venue.name),
+    priceCents: booking.priceCents,
+    payerName: booking.responsibleName,
+    payerPhone: booking.customerPhone,
+    idempotencySuffix: String(Date.now()),
+  });
+  if (!pref.ok) return { ok: false, error: pref.error };
+
+  await prisma.booking.update({
+    where: { id: booking.id },
+    data: {
+      mpPreferenceId: pref.data.id,
+      paymentStatus: "awaiting_payment",
+      paymentMethod: "mercadopago",
+    },
+  });
+
+  return { ok: true, checkoutUrl: pref.data.checkoutUrl };
 }

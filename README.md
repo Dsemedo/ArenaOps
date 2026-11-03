@@ -38,3 +38,5 @@ App: **https://www.arenaops.com.br** (o antigo `arenaops-projects.vercel.app` re
 Variáveis: `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `SESSION_SECRET`, `APP_URL` (ex.: `https://www.arenaops.com.br`), `NEXT_PUBLIC_FOUNDER_WHATSAPP`.  
 Opcional (só “esqueci a senha”): `RESEND_API_KEY`, `EMAIL_FROM`.  
 Não defina `COOKIE_INSECURE` em produção (HTTPS).
+
+Pagamento no link (opcional por arena): Pix estático **ou** Mercado Pago (Checkout Pro — Pix e cartão na conta da arena). Em Ajustes › Pagamento no link. O Access Token do MP fica criptografado; o webhook é `POST /api/webhooks/mercadopago`.

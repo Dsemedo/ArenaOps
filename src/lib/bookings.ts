@@ -38,6 +38,8 @@ export type CreateBookingInput = BookingFields & {
   publicTokenHash?: string | null;
   /** Usuário do painel que marcou (vem da sessão, nunca do formulário) */
   createdById?: string | null;
+  paymentStatus?: string;
+  mpPreferenceId?: string | null;
 };
 
 export type UpdateBookingInput = BookingFields & {
@@ -114,6 +116,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       customerPhone: input.customerPhone,
       notes: input.notes || null,
       paymentMethod: input.paymentMethod || "unpaid",
+      paymentStatus: input.paymentStatus || "not_required",
       recurrence: input.recurrence || "none",
       seriesId: input.seriesId || null,
       classId: input.classId || null,
@@ -125,6 +128,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       sandSport: input.sandSport ?? null,
       publicTokenHash: input.publicTokenHash ?? null,
       createdById: input.createdById ?? null,
+      mpPreferenceId: input.mpPreferenceId ?? null,
     },
   });
 }

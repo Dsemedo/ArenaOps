@@ -4,6 +4,8 @@ type Ok = Extract<PublicBookingResult, { ok: true }>;
 
 export type SavedBooking = Ok["booking"] & {
   pix: Ok["pix"];
+  /** Reserva criada no modo Mercado Pago (aguardando ou já paga). */
+  awaitsMp?: boolean;
   savedAt: number;
   /** Ausente nas reservas salvas antes de existir a consulta de status. */
   token?: string;
@@ -59,6 +61,7 @@ function parseBooking(value: unknown): SavedBooking | null {
     ballRentalCents,
     sandSport,
     pix,
+    awaitsMp: b.awaitsMp === true,
     savedAt: b.savedAt,
     ...(b.token ? { token: b.token as string } : {}),
   };
@@ -95,8 +98,12 @@ export function saveBooking(
   booking: Ok["booking"],
   pix: Ok["pix"],
   token: string,
+  awaitsMp = false,
 ) {
-  const next = [...loadSavedBookings(slug, today), { ...booking, pix, token, savedAt: Date.now() }]
+  const next = [
+    ...loadSavedBookings(slug, today),
+    { ...booking, pix, awaitsMp, token, savedAt: Date.now() },
+  ]
     .sort((a, b) => a.savedAt - b.savedAt)
     .slice(-MAX_SAVED)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startMinute - b.startMinute);

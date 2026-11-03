@@ -187,6 +187,15 @@ export const venuePixSchema = z.object({
   pixCity: z.string().trim().max(PIX_CITY_MAX, `Cidade: até ${PIX_CITY_MAX} caracteres`).optional(),
 });
 
+export const venuePublicChargeSchema = z.object({
+  publicChargeMode: z.enum(["none", "pix_static", "mercadopago"], {
+    errorMap: () => ({ message: "Modo de pagamento inválido" }),
+  }),
+  /** Vazio = manter o token já salvo (quando modo = mercadopago). */
+  mpAccessToken: z.string().trim().max(256, "Access Token muito longo").optional(),
+  clearMpToken: z.preprocess((v) => v === "on" || v === "true" || v === "1", z.boolean()).optional(),
+});
+
 export const publicBookingSchema = z.object({
   fieldId: z.string().min(1).max(64),
   date: z.string().refine(isISODate, "Data inválida"),

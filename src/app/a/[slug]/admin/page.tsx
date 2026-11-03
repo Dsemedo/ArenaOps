@@ -30,6 +30,7 @@ import { linesTotal, saleCategoryOf, type ComandaSummary } from "@/lib/comandas"
 import { customerFlagsFor } from "@/lib/customer-flags";
 import { venueWeekHours } from "@/lib/venue-hours";
 import { parsePriceTable, venuePricing } from "@/lib/pricing";
+import { publicChargeModeOf } from "@/lib/public-charge";
 
 export default async function AdminPage({
   params,
@@ -133,6 +134,7 @@ export default async function AdminPage({
               responsibleName: true,
               customerPhone: true,
               paymentMethod: true,
+              paymentStatus: true,
               priceCents: true,
               ballRentalCents: true,
               sandSport: true,
@@ -227,7 +229,7 @@ export default async function AdminPage({
       voleiCents: venue.ballVoleiCents,
       futevoleiCents: venue.ballFutevoleiCents,
     },
-    // Só o dono edita o Pix; gerente não recebe esses dados.
+    // Só o dono edita cobrança do link; gerente não recebe esses dados.
     pix:
       access.role === "owner"
         ? {
@@ -237,6 +239,9 @@ export default async function AdminPage({
             city: venue.pixCity,
           }
         : null,
+    publicChargeMode: publicChargeModeOf(venue.publicChargeMode),
+    mpConfigured: access.role === "owner" ? Boolean(venue.mpAccessTokenEnc) : false,
+    mpTokenHint: access.role === "owner" ? venue.mpTokenHint : null,
   };
 
   const fieldsDTO = venue.fields.map((f) => ({
@@ -262,6 +267,7 @@ export default async function AdminPage({
     customerPhone: b.customerPhone,
     notes: b.notes,
     paymentMethod: b.paymentMethod,
+    paymentStatus: b.paymentStatus,
     status: b.status,
     recurrence: b.recurrence,
     seriesId: b.seriesId,
@@ -323,6 +329,7 @@ export default async function AdminPage({
       responsibleName: b.responsibleName,
       customerPhone: b.customerPhone,
       paymentMethod: b.paymentMethod,
+      paymentStatus: b.paymentStatus,
       priceCents: b.priceCents,
       ballRentalCents: b.ballRentalCents,
       sandSport: b.sandSport,

@@ -14,7 +14,7 @@ O ArenaOps é um SaaS para arenas esportivas (futebol society e quadras de areia
 - **Mensalistas:** clientes com horário fixo semanal, que aparecem sozinhos na agenda toda semana.
 - **Turmas:** aulas recorrentes (futevôlei, beach tênis etc.) que reservam o campo em um ou mais dias da semana.
 - **Reserva pelo link:** página pública (`/a/<slug>/reservar`) onde o cliente final escolhe um horário livre e reserva sem precisar de conta. O dono confirma depois.
-- **Pix:** depois de reservar pelo link, o cliente recebe um QR Code Pix estático com o valor, gerado a partir da chave cadastrada pela arena.
+- **Pagamento no link (opcional, exclusivo):** Pix estático **ou** Mercado Pago (Checkout Pro com Pix e cartão na conta da arena). Nunca os dois ao mesmo tempo.
 - **Desempenho:** painel do dono com faturamento previsto e realizado, ocupação, mapa de calor por horário, receita por origem e clientes que sumiram.
 
 O sistema é **multi-tenant**: várias arenas convivem no mesmo banco, cada uma identificada por um `slug` na URL. Não existe cadastro self-service de arena; o **admin do sistema** cria arenas e usuários em `/sistema`.
@@ -273,13 +273,21 @@ Proteções contra abuso:
 - No máximo 15 reservas pelo link por arena a cada 10 minutos.
 - Essas contagens não são atômicas e o telefone é digitado pelo cliente; ver seção 14.
 
-### 7.5 Pix
+### 7.5 Pagamento no link (Pix estático XOR Mercado Pago)
 
-`src/lib/pix.ts`:
+`Venue.publicChargeMode`: `none` | `pix_static` | `mercadopago`.
 
-- O dono cadastra tipo de chave (CPF, CNPJ, celular, e-mail ou aleatória), chave, nome do titular e cidade. CPF e CNPJ têm dígito verificador validado.
-- Depois da reserva pelo link, o sistema gera um **BR Code estático** (padrão EMV do Banco Central) com o valor da reserva e mostra QR Code e "copia e cola".
-- Não há integração com banco ou PSP: o sistema não sabe se o Pix foi pago. O dono confere e confirma manualmente.
+**Pix estático** (`src/lib/pix.ts`):
+
+- O dono cadastra tipo de chave, chave, titular e cidade.
+- Depois da reserva, o sistema gera BR Code estático (EMV) com o valor. Não há confirmação automática.
+
+**Mercado Pago** (`src/lib/mercadopago.ts`, `src/lib/mp-payment.ts`, `POST /api/webhooks/mercadopago`):
+
+- O dono cola o Access Token da **conta da arena** (criptografado com `SESSION_SECRET`). O dinheiro vai para a arena; o ArenaOps não recebe split.
+- Após reservar, o cliente é redirecionado ao Checkout Pro (Pix + cartão). A reserva já ocupa o horário (`status=confirmed`, `paymentStatus=awaiting_payment`, `ownerConfirmedAt=null`).
+- Webhook e página de retorno consultam a API do MP. Em `approved`: `paymentStatus=paid` e `ownerConfirmedAt` preenchido (confirma sozinho).
+- `notification_url` inclui `?venue=<slug>` para achar o token certo no multi-tenant.
 
 ### 7.6 Desempenho
 
