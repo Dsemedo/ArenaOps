@@ -20,15 +20,25 @@ export async function applyMpPaymentToBooking(
       mpPaymentId: true,
       ownerConfirmedAt: true,
       paymentMethod: true,
+      priceCents: true,
     },
   });
   if (!booking) return { ok: false, error: "Reserva não encontrada" };
   if (booking.status === "cancelled") return { ok: true, changed: false };
 
+  // Qualquer pagamento da conta da arena pode ser apontado na URL de retorno: só vale o desta reserva.
+  if (payment.external_reference !== bookingId) {
+    return { ok: false, error: "Pagamento não corresponde a esta reserva" };
+  }
+
   const paymentId = String(payment.id);
   const status = payment.status;
 
   if (status === "approved") {
+    const paidCents = Math.round((payment.transaction_amount ?? 0) * 100);
+    if (booking.priceCents === null || paidCents < booking.priceCents) {
+      return { ok: false, error: "Valor pago menor que o da reserva" };
+    }
     if (booking.paymentStatus === "paid" && booking.mpPaymentId === paymentId && booking.ownerConfirmedAt) {
       return { ok: true, changed: false };
     }
@@ -131,11 +141,6 @@ export async function syncBookingPaymentFromMp(
       select: { paymentStatus: true },
     });
     return { ok: true, paymentStatus: booking?.paymentStatus ?? "awaiting_payment" };
-  }
-
-  // Garante que o pagamento é desta reserva (evita aplicar payment de outro external_reference).
-  if (payment.external_reference && payment.external_reference !== bookingId) {
-    return { ok: false, error: "Pagamento não corresponde a esta reserva" };
   }
 
   const applied = await applyMpPaymentToBooking(bookingId, payment);

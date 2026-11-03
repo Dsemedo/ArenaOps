@@ -174,10 +174,28 @@ async function main() {
     assert("rejected = failed", row.paymentStatus === "failed");
     assert("rejected não confirma", row.ownerConfirmedAt === null);
 
+    const noRef = await applyMpPaymentToBooking(booking.id, {
+      id: 2001,
+      status: "approved",
+      external_reference: null,
+      transaction_amount: 150,
+    });
+    assert("approved sem external_reference recusa", noRef.ok === false);
+    const cheap = await applyMpPaymentToBooking(booking.id, {
+      id: 2002,
+      status: "approved",
+      external_reference: booking.id,
+      transaction_amount: 1,
+    });
+    assert("approved com valor menor recusa", cheap.ok === false);
+    row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    assert("tentativas recusadas não pagam", row.paymentStatus === "failed" && row.ownerConfirmedAt === null);
+
     const approved = await applyMpPaymentToBooking(booking.id, {
       id: 1003,
       status: "approved",
       external_reference: booking.id,
+      transaction_amount: 150,
     });
     assert("approved ok", approved.ok === true);
     assert("approved changed", approved.ok && approved.changed === true);
@@ -191,6 +209,7 @@ async function main() {
       id: 1003,
       status: "approved",
       external_reference: booking.id,
+      transaction_amount: 150,
     });
     assert("idempotente", again.ok === true && again.changed === false);
 
@@ -244,6 +263,7 @@ async function main() {
             id: 999888,
             status: "approved",
             external_reference: booking.id,
+            transaction_amount: 200,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );

@@ -109,6 +109,8 @@ export async function createCheckoutPreference(
   }
 
   const base = appBaseUrl();
+  // O MP recusa auto_return com back_url http (localhost) e não alcança webhook fora da internet.
+  const publicHttps = base.startsWith("https://");
   const returnBase = `${base}/a/${encodeURIComponent(input.slug)}/reservar/pagamento`;
   const qs = `booking=${encodeURIComponent(input.bookingId)}&token=${encodeURIComponent(input.statusToken)}`;
 
@@ -130,13 +132,15 @@ export async function createCheckoutPreference(
     },
     external_reference: input.bookingId,
     // slug na query: no multi-tenant sabemos qual Access Token usar para validar o pagamento.
-    notification_url: `${base}/api/webhooks/mercadopago?venue=${encodeURIComponent(input.slug)}`,
+    ...(publicHttps && {
+      notification_url: `${base}/api/webhooks/mercadopago?venue=${encodeURIComponent(input.slug)}`,
+    }),
     back_urls: {
       success: `${returnBase}?status=success&${qs}`,
       failure: `${returnBase}?status=failure&${qs}`,
       pending: `${returnBase}?status=pending&${qs}`,
     },
-    auto_return: "approved",
+    ...(publicHttps && { auto_return: "approved" }),
     statement_descriptor: "ARENAOPS",
     metadata: {
       booking_id: input.bookingId,
