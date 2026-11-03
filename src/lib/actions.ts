@@ -13,8 +13,11 @@ import {
   venueHoursSchema,
   venueInfoSchema,
   venuePixSchema,
+  venuePublicChargeSchema,
   venuePublicRulesSchema,
 } from "./validators";
+import { encryptSecret, secretHint } from "./secret-crypto";
+import { validateMpAccessToken } from "./mercadopago";
 import {
   createBookingAtomic,
   createWeeklySeriesWithFirstBookingAtomic,
@@ -839,7 +842,145 @@ export async function updateVenuePixAction(slug: string, formData: FormData) {
   const pix = parseVenuePix(formData);
   if (!pix.ok) return { ok: false as const, error: pix.error };
 
-  await prisma.venue.update({ where: { slug }, data: pix.data });
+  // Salvar Pix estático liga esse modo e desliga Mercado Pago na cobrança do link.
+  await prisma.venue.update({
+    where: { slug },
+    data: {
+      ...pix.data,
+      publicChargeMode: pix.data.pixKey ? "pix_static" : "none",
+    },
+  });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+/**
+ * Modo de cobrança no link: none | pix_static | mercadopago (exclusivos).
+ * No Mercado Pago, o Access Token da arena é validado e guardado criptografado.
+ */
+export async function updateVenuePublicChargeAction(slug: string, formData: FormData) {
+  await assertVenue(slug, "owner");
+  const unavailable = publicBookingUnavailable(slug);
+  if (unavailable) return unavailable;
+
+  const parsed = venuePublicChargeSchema.safeParse({
+    publicChargeMode: formData.get("publicChargeMode"),
+    mpAccessToken: formData.get("mpAccessToken") || undefined,
+    clearMpToken: formData.get("clearMpToken") || undefined,
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+
+  const { publicChargeMode, mpAccessToken, clearMpToken } = parsed.data;
+  const current = await prisma.venue.findUnique({
+    where: { slug },
+    select: {
+      pixKey: true,
+      pixKeyType: true,
+      mpAccessTokenEnc: true,
+    },
+  });
+  if (!current) return { ok: false as const, error: "Arena não encontrada" };
+
+  if (publicChargeMode === "pix_static") {
+    if (!current.pixKey || !isPixKeyType(current.pixKeyType)) {
+      // Permite salvar Pix + modo no mesmo submit (campos pix_* no form).
+      const pix = parseVenuePix(formData);
+      if (!pix.ok) return { ok: false as const, error: pix.error };
+      if (!pix.data.pixKey) {
+        return { ok: false as const, error: "Cadastre a chave Pix para usar Pix estático." };
+      }
+      await prisma.venue.update({
+        where: { slug },
+        data: { ...pix.data, publicChargeMode: "pix_static" },
+      });
+    } else {
+      const pix = parseVenuePix(formData);
+      if (!pix.ok) return { ok: false as const, error: pix.error };
+      await prisma.venue.update({
+        where: { slug },
+        data: {
+          ...(pix.data.pixKey ? pix.data : {}),
+          publicChargeMode: "pix_static",
+        },
+      });
+    }
+    revalidatePath(`/a/${slug}/admin`);
+    revalidatePath(`/a/${slug}/reservar`);
+    return { ok: true as const };
+  }
+
+  if (publicChargeMode === "mercadopago") {
+    if (clearMpToken && !(mpAccessToken?.trim())) {
+      await prisma.venue.update({
+        where: { slug },
+        data: {
+          publicChargeMode: "none",
+          mpAccessTokenEnc: null,
+          mpTokenHint: null,
+        },
+      });
+      revalidatePath(`/a/${slug}/admin`);
+      revalidatePath(`/a/${slug}/reservar`);
+      return { ok: true as const };
+    }
+
+    let enc = current.mpAccessTokenEnc;
+    let hint: string | null | undefined = undefined;
+    const token = mpAccessToken?.trim() || "";
+    if (token) {
+      if (token.length < 20) {
+        return { ok: false as const, error: "Access Token do Mercado Pago inválido." };
+      }
+      const check = await validateMpAccessToken(token);
+      if (!check.ok) return { ok: false as const, error: check.error };
+      enc = encryptSecret(token);
+      hint = secretHint(token);
+    }
+
+    if (!enc) {
+      return {
+        ok: false as const,
+        error: "Cole o Access Token de produção (ou teste) da conta Mercado Pago da arena.",
+      };
+    }
+
+    await prisma.venue.update({
+      where: { slug },
+      data: {
+        publicChargeMode: "mercadopago",
+        mpAccessTokenEnc: enc,
+        ...(hint !== undefined ? { mpTokenHint: hint } : {}),
+      },
+    });
+    revalidatePath(`/a/${slug}/admin`);
+    revalidatePath(`/a/${slug}/reservar`);
+    return { ok: true as const };
+  }
+
+  // none
+  await prisma.venue.update({
+    where: { slug },
+    data: { publicChargeMode: "none" },
+  });
+  revalidatePath(`/a/${slug}/admin`);
+  revalidatePath(`/a/${slug}/reservar`);
+  return { ok: true as const };
+}
+
+/** Só remove o token guardado e volta a cobrança do link para “sem cobrança online”. */
+export async function clearVenueMpTokenAction(slug: string) {
+  await assertVenue(slug, "owner");
+  await prisma.venue.update({
+    where: { slug },
+    data: {
+      mpAccessTokenEnc: null,
+      mpTokenHint: null,
+      publicChargeMode: "none",
+    },
+  });
   revalidatePath(`/a/${slug}/admin`);
   revalidatePath(`/a/${slug}/reservar`);
   return { ok: true as const };

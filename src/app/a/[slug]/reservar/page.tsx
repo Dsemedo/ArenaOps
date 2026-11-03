@@ -14,6 +14,7 @@ import { publicDurationOptions, publicSlotRules } from "@/lib/public-slot-rules"
 import { PublicBookingBoard } from "@/components/public-booking";
 import { isFeatureEnabled } from "@/lib/features";
 import { isPixKeyType } from "@/lib/pix";
+import { publicChargeModeOf } from "@/lib/public-charge";
 import { venueLogoUrl } from "@/lib/venue-logo";
 import { fieldPhotoUrl } from "@/lib/field-photo";
 import { brandThemeCss, normalizeBrandColor } from "@/lib/brand-color";
@@ -109,6 +110,14 @@ export default async function PublicBookingPage({
   });
 
   const brandColor = normalizeBrandColor(venue.brandColor);
+  const chargeMode = publicChargeModeOf(venue.publicChargeMode);
+  // Pix estático e MP são exclusivos; só libera Pix se o modo for pix_static e a chave existir.
+  const effectiveChargeMode =
+    chargeMode === "pix_static" && !(venue.pixKey && isPixKeyType(venue.pixKeyType))
+      ? "none"
+      : chargeMode === "mercadopago" && !venue.mpAccessTokenEnc
+        ? "none"
+        : chargeMode;
 
   return (
     <>
@@ -121,7 +130,7 @@ export default async function PublicBookingPage({
           phone: venue.phone,
           logoUrl: venue.logo ? venueLogoUrl(slug, venue.logo.updatedAt) : null,
         }}
-        acceptsPix={!!venue.pixKey && isPixKeyType(venue.pixKeyType)}
+        chargeMode={effectiveChargeMode}
         durationOptions={publicDurationOptions(publicSlotRules(venue))}
         minNotice={venueShiftNotice(venue)}
         today={now.date}

@@ -1,6 +1,7 @@
 export const PAYMENT_METHODS = [
   { value: "unpaid", label: "A combinar" },
   { value: "pix", label: "Pix" },
+  { value: "mercadopago", label: "Mercado Pago" },
   { value: "cash", label: "Dinheiro" },
   { value: "card", label: "Cartão" },
   { value: "transfer", label: "Transferência" },

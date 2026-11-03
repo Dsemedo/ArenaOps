@@ -107,11 +107,17 @@ model Venue {
   publicStartStepMinutes Int     @default(30)
   /// Reserva pelo link: oferece 1h30 além de 1h e 2h
   publicHalfHourDurations Boolean @default(true)
+  /// Cobrança no link público: none | pix_static | mercadopago (exclusivos)
+  publicChargeMode String @default("none")
   /// Pix mostrado ao cliente depois de reservar pelo link (cpf | cnpj | phone | email | random)
   pixKeyType      String?
   pixKey          String?
   pixReceiverName String?
   pixCity         String?
+  /// Access Token do Mercado Pago da arena, criptografado (AES-GCM); nunca expor ao cliente
+  mpAccessTokenEnc String?
+  /// Últimos caracteres do token, só para o dono conferir no painel
+  mpTokenHint      String?
   /// Cor da página de reserva (#rrggbb); null = cores padrão
   brandColor      String?
   /// Aluguel de bola (centavos, por reserva); null = não oferece essa bola
@@ -311,6 +317,8 @@ model Booking {
   customerPhone   String
   notes           String?
   paymentMethod   String  @default("unpaid")
+  /// not_required | awaiting_payment | paid | failed
+  paymentStatus   String  @default("not_required")
   status          String  @default("confirmed")
   recurrence      String  @default("none")
   seriesId        String?
@@ -332,6 +340,12 @@ model Booking {
   createdById     String?
   /// SHA-256 do código que o cliente guarda no aparelho para consultar o status
   publicTokenHash String?  @unique
+  /// Preferência Checkout Pro do Mercado Pago
+  mpPreferenceId  String?
+  /// Pagamento aprovado no Mercado Pago (id do payment)
+  mpPaymentId     String?
+  /// Quando o pagamento online foi confirmado
+  paidAt          DateTime?
   /// Turma que originou esta marcação (recurrence = "class")
   classId         String?
   /// Evento que ocupa este espaço (recurrence = "event"); customerName guarda o nome do evento
@@ -350,6 +364,8 @@ model Booking {
   @@index([classId])
   @@index([eventId])
   @@index([source, createdAt])
+  @@index([mpPreferenceId])
+  @@index([mpPaymentId])
 }
 
 /// Turma de aula (futevôlei, beach tênis, etc.) com um ou mais dias na semana.
