@@ -1,14 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
-import { Badge, Input } from "./ui";
+import { Badge, Button, Input } from "./ui";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { getCustomerAction, listCustomersAction } from "@/lib/customer-actions";
+import {
+  deleteCustomerAction,
+  getCustomerAction,
+  listCustomersAction,
+  updateCustomerAction,
+} from "@/lib/customer-actions";
 import {
   CUSTOMER_HISTORY_PAGE,
+  CUSTOMER_NAME_MAX,
+  DELETE_CONFIRM_WORD,
   customerKeyOf,
   matchesCustomerSearch,
+  normalizePhone,
   type CustomerBookingRow,
   type CustomerClassRow,
   type CustomerDetail,
@@ -20,6 +28,7 @@ import { formatBRL } from "@/lib/money";
 import { paymentMethodLabel } from "@/lib/payment";
 import { formatCompactDateLabel, formatShortDate, minuteToTime, weekdayName } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
+import { formatPhoneBR } from "@/lib/phone";
 
 const FAILED = "Não foi possível falar com o servidor. Verifique a conexão e tente de novo.";
 const LIST_PAGE = 50;
@@ -206,7 +215,162 @@ function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today
   );
 }
 
-function CustomerProfile({ slug, item, onBack }: { slug: string; item: CustomerListItem; onBack: () => void }) {
+function EditCustomerForm({
+  slug,
+  customerKey,
+  name,
+  phone,
+  onSaved,
+  onCancel,
+}: {
+  slug: string;
+  customerKey: string;
+  name: string;
+  phone: string;
+  onSaved: (key: string, name: string, phone: string) => void;
+  onCancel: () => void;
+}) {
+  const [newName, setNewName] = useState(name);
+  const [newPhone, setNewPhone] = useState(() => formatPhoneBR(normalizePhone(phone) ?? phone));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const save = () => {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await updateCustomerAction(slug, customerKey, newName, newPhone);
+        if (result.ok) onSaved(result.key, newName.trim().replace(/\s+/g, " "), newPhone);
+        else setError(result.error);
+      } catch {
+        setError(FAILED);
+      }
+    });
+  };
+
+  return (
+    <Section title="Editar cliente">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="Nome"
+          value={newName}
+          maxLength={CUSTOMER_NAME_MAX}
+          onChange={(e) => setNewName(e.target.value)}
+          autoComplete="off"
+        />
+        <Input
+          label="Telefone (WhatsApp)"
+          value={newPhone}
+          inputMode="tel"
+          onChange={(e) => setNewPhone(formatPhoneBR(e.target.value))}
+          autoComplete="off"
+        />
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Vale para todas as reservas, o mensalista, a matrícula e as comandas desta pessoa.
+      </p>
+      {error && (
+        <p className="mt-2 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button onClick={save} disabled={pending}>
+          {pending ? "Salvando…" : "Salvar"}
+        </Button>
+        <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          Cancelar
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
+function DeleteCustomerPanel({
+  slug,
+  customerKey,
+  name,
+  historyCount,
+  onDeleted,
+  onCancel,
+}: {
+  slug: string;
+  customerKey: string;
+  name: string;
+  historyCount: number;
+  onDeleted: () => void;
+  onCancel: () => void;
+}) {
+  const [word, setWord] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const confirmed = word.trim().toUpperCase() === DELETE_CONFIRM_WORD;
+
+  const remove = () => {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await deleteCustomerAction(slug, customerKey, word);
+        if (result.ok) onDeleted();
+        else setError(result.error);
+      } catch {
+        setError(FAILED);
+      }
+    });
+  };
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-danger/40 bg-danger/5 p-4 sm:p-5">
+      <h3 className="font-display text-lg font-bold text-danger">Excluir {name}?</h3>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
+        <li>Some da lista de clientes.</li>
+        <li>
+          O nome, o telefone e as observações são apagados{" "}
+          {historyCount === 0
+            ? "dos registros desta pessoa."
+            : historyCount === 1
+              ? 'da reserva do histórico. Ela continua no faturamento como "Cliente excluído".'
+              : `das ${historyCount} reservas do histórico. Elas continuam no faturamento como "Cliente excluído".`}
+        </li>
+        <li className="font-semibold">Não dá para desfazer.</li>
+      </ul>
+      <Input
+        label={`Digite ${DELETE_CONFIRM_WORD} para confirmar`}
+        value={word}
+        onChange={(e) => setWord(e.target.value)}
+        autoComplete="off"
+      />
+      {error && (
+        <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="danger" onClick={remove} disabled={!confirmed || pending}>
+          {pending ? "Excluindo…" : "Excluir cliente"}
+        </Button>
+        <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          Cancelar
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function CustomerProfile({
+  slug,
+  item,
+  onBack,
+  onEdited,
+  onDeleted,
+}: {
+  slug: string;
+  item: CustomerListItem;
+  onBack: () => void;
+  onEdited: (item: CustomerListItem) => void;
+  onDeleted: () => void;
+}) {
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [historyShown, setHistoryShown] = useState(CUSTOMER_HISTORY_PAGE);
@@ -270,7 +434,39 @@ function CustomerProfile({ slug, item, onBack }: { slug: string; item: CustomerL
             )}
           </div>
         )}
+        {c && mode === "view" && (
+          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+            <Button variant="secondary" onClick={() => setMode("edit")}>
+              Editar
+            </Button>
+            <Button variant="ghost" className="text-danger hover:text-danger" onClick={() => setMode("delete")}>
+              Excluir
+            </Button>
+          </div>
+        )}
       </section>
+
+      {c && mode === "edit" && (
+        <EditCustomerForm
+          slug={slug}
+          customerKey={c.key}
+          name={name}
+          phone={phone}
+          onCancel={() => setMode("view")}
+          onSaved={(key, newName, newPhone) => onEdited({ ...item, key, name: newName, phone: newPhone })}
+        />
+      )}
+
+      {c && mode === "delete" && (
+        <DeleteCustomerPanel
+          slug={slug}
+          customerKey={c.key}
+          name={name}
+          historyCount={c.history.length}
+          onCancel={() => setMode("view")}
+          onDeleted={onDeleted}
+        />
+      )}
 
       {error && (
         <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
@@ -365,6 +561,8 @@ export function AdminCustomersPanel({
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(LIST_PAGE);
   const [selected, setSelected] = useState<CustomerListItem | null>(null);
+  /** Muda depois de editar ou excluir: recarrega a lista e a ficha. */
+  const [version, setVersion] = useState(0);
   const listScroll = useRef(0);
 
   useEffect(() => {
@@ -381,7 +579,7 @@ export function AdminCustomersPanel({
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, version]);
 
   // Voltar do navegador / do celular fecha o perfil e volta para a lista.
   useEffect(() => {
@@ -429,7 +627,23 @@ export function AdminCustomersPanel({
   );
 
   if (selected) {
-    return <CustomerProfile key={selected.key} slug={slug} item={selected} onBack={closeProfile} />;
+    return (
+      <CustomerProfile
+        key={`${selected.key}#${version}`}
+        slug={slug}
+        item={selected}
+        onBack={closeProfile}
+        onEdited={(item) => {
+          setSelected(item);
+          setVersion((v) => v + 1);
+        }}
+        onDeleted={() => {
+          setCustomers((list) => list?.filter((c) => c.key !== selected.key) ?? null);
+          setVersion((v) => v + 1);
+          closeProfile();
+        }}
+      />
+    );
   }
 
   return (

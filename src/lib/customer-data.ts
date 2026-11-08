@@ -7,8 +7,10 @@ import { linesTotal } from "./comandas";
 import {
   CUSTOMER_RECORD_PREFIX,
   CUSTOMER_UPCOMING,
+  DELETED_CUSTOMER_NAME,
   customerKeyOf,
   customerRecordKey,
+  isDeletedCustomer,
   normalizePhone,
   type CustomerBookingRow,
   type CustomerClassRow,
@@ -139,7 +141,7 @@ export async function listCustomers(venueId: string, now: ArenaNow): Promise<Cus
   };
 
   for (const b of bookings) {
-    if (cancelledBySeriesEnd(b, seriesById)) continue;
+    if (cancelledBySeriesEnd(b, seriesById) || isDeletedCustomer(b.responsibleName, b.customerPhone)) continue;
     const entry = entryFor(keyOf(b), b.customerPhone, b.responsibleName, b.date);
     if (b.status !== "confirmed") continue;
     if (!hasEnded(b.date, b.endMinute, now)) {
@@ -150,7 +152,7 @@ export async function listCustomers(venueId: string, now: ArenaNow): Promise<Cus
     if (!b.notRealizedAt) entry.realized++;
   }
   for (const s of series) {
-    if (!seriesCurrent(s, now.date)) continue;
+    if (!seriesCurrent(s, now.date) || isDeletedCustomer(s.responsibleName, s.customerPhone)) continue;
     entryFor(keyOf(s), s.customerPhone, s.responsibleName, "").mensalista = true;
   }
   for (const s of students) {
@@ -184,6 +186,7 @@ export async function getCustomerDetail(
   const fieldName = (id: string) => fieldById.get(id)?.name ?? "Espaço";
   const allSeriesById = new Map(allSeries.map((s) => [s.id, s]));
 
+  if (key === customerKeyOf("", DELETED_CUSTOMER_NAME)) return null;
   const customer = await customerOfKey(venueId, key);
   if (key.startsWith(CUSTOMER_RECORD_PREFIX) && !customer) return null;
   const profileKey = customer ? customerRecordKey(customer.id) : key;
@@ -348,7 +351,7 @@ export async function getCustomerDetail(
  * Cadastro da chave: "c|id" é o próprio cliente; telefone + nome (aviso da Agenda, link antigo)
  * cai no cadastro do telefone quando ele existe e não é genérico.
  */
-async function customerOfKey(venueId: string, key: string) {
+export async function customerOfKey(venueId: string, key: string) {
   const select = { id: true, name: true, phone: true } as const;
   if (key.startsWith(CUSTOMER_RECORD_PREFIX)) {
     return prisma.customer.findFirst({
