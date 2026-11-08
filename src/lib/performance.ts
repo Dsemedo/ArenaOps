@@ -15,7 +15,7 @@ import { priceForDuration } from "./money";
 import { addDaysISO, arenaDayStart, hasEnded, rangesOverlap, weekdayOf, type ArenaNow } from "./time";
 import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 import { isVenueModuleEnabled } from "./venue-modules";
-import { customerKeyOf } from "./customers";
+import { customerKeyOf, isDeletedCustomer } from "./customers";
 import { hoursOnDate, venueWeekHours, weekHoursOf, type WeekHours } from "./venue-hours";
 
 export type PerformancePeriod = "week" | "month";
@@ -415,7 +415,7 @@ export function lapsedCustomers(
   );
   const customers = new Map<string, LapsedCustomer & { upcoming: boolean }>();
   for (const o of occurrences) {
-    if (!o.counted) continue;
+    if (!o.counted || isDeletedCustomer(o.customerName, o.customerPhone)) continue;
     const key = customerKey(o);
     const entry = customers.get(key) ?? {
       name: o.customerName.trim().replace(/\s+/g, " "),
@@ -607,6 +607,7 @@ export function buildPerformance(input: {
 
   const customers = new Map<string, { name: string; bookings: number; revenueCents: number }>();
   for (const o of counted) {
+    if (isDeletedCustomer(o.customerName, o.customerPhone)) continue;
     const key = customerKey(o);
     const entry = customers.get(key) ?? {
       name: o.customerName.trim().replace(/\s+/g, " "),

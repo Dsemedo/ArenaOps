@@ -36,6 +36,17 @@ export function customerKeyOf(phone: string, name: string): string {
   return `${phone.replace(/\D/g, "")}|${normalizeCustomerName(name)}`;
 }
 
+export const CUSTOMER_NAME_MAX = 80;
+/** Palavra que o dono digita para confirmar a exclusão (conferida também no servidor). */
+export const DELETE_CONFIRM_WORD = "EXCLUIR";
+
+/** Nome gravado no histórico de quem foi excluído (o telefone fica vazio). */
+export const DELETED_CUSTOMER_NAME = "Cliente excluído";
+
+export function isDeletedCustomer(name: string | null | undefined, phone: string | null | undefined): boolean {
+  return name === DELETED_CUSTOMER_NAME && !(phone ?? "").replace(/\D/g, "");
+}
+
 /** Chave de quem tem cadastro (tabela Customer); a chave sem cadastro começa por dígitos ou "|". */
 export const CUSTOMER_RECORD_PREFIX = "c|";
 
@@ -43,11 +54,24 @@ export function customerRecordKey(customerId: string): string {
   return CUSTOMER_RECORD_PREFIX + customerId;
 }
 
+/** Com 1 dígito quase todo telefone bate (todo celular tem 9). */
+const PHONE_SEARCH_MIN_DIGITS = 2;
+
+/** Busca por nome ou por qualquer pedaço do telefone, escrito com ou sem +55, DDD com zero, traços e espaços. */
 export function matchesCustomerSearch(c: { name: string; phone: string }, query: string): boolean {
   const q = query.trim();
   if (!q) return true;
   const digits = q.replace(/\D/g, "");
-  if (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits)) return true;
+  if (digits.length >= PHONE_SEARCH_MIN_DIGITS) {
+    const phone = c.phone.replace(/\D/g, "");
+    const national = normalizePhone(c.phone) ?? phone;
+    // "55" no começo pode ser o código do país ou o DDD 55: tenta com e sem.
+    const variants = [digits, digits.replace(/^0+/, "")];
+    if (digits.startsWith("55")) variants.push(digits.slice(2).replace(/^0+/, ""));
+    if (variants.some((d) => d.length >= PHONE_SEARCH_MIN_DIGITS && (national.includes(d) || phone.includes(d)))) {
+      return true;
+    }
+  }
   return normalizeCustomerName(c.name).includes(normalizeCustomerName(q));
 }
 
