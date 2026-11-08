@@ -89,7 +89,7 @@ SELECT gen_random_uuid()::text,
        src.phone,
        (array_agg(regexp_replace(trim(src.raw_name), '\s+', ' ', 'g') ORDER BY src.seen DESC))[1],
        count(DISTINCT pg_temp.name_key(src.raw_name)) FILTER (WHERE src.from_panel) >= 3
-         OR bool_or(pg_temp.phone_key(v.phone) = src.phone)
+         OR coalesce(bool_or(pg_temp.phone_key(v.phone) = src.phone), false)
 FROM customer_source src
 JOIN "Venue" v ON v.id = src.venue_id
 WHERE src.phone IS NOT NULL AND pg_temp.name_key(src.raw_name) <> ''
