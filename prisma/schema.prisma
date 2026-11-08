@@ -149,6 +149,29 @@ model Venue {
   saleItems    SaleItem[]
   comandas     Comanda[]
   classPayments ClassPayment[]
+  customers    Customer[]
+}
+
+/// Cliente da arena, identificado pelo telefone. Reservas, mensalistas, alunos e comandas
+/// guardam o nome e o telefone digitados na hora; o vínculo aponta para a pessoa.
+model Customer {
+  id        String   @id @default(cuid())
+  venueId   String
+  /// Só dígitos, sem o 55 do país nem zero à esquerda (10 ou 11 dígitos)
+  phone     String
+  /// Nome mais recente com que a pessoa aparece
+  name      String
+  /// Número de preenchimento usado por várias pessoas: nada é vinculado a ele
+  generic   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  bookings  Booking[]
+  series    WeeklySeries[]
+  students  ClassStudent[]
+  comandas  Comanda[]
+
+  @@unique([venueId, phone])
 }
 
 /// Item que a arena vende (bebida, comida…) para lançar nas comandas.
@@ -179,6 +202,8 @@ model Comanda {
   /// Comanda avulsa: quem consumiu (telefone opcional liga ao perfil do cliente)
   customerName  String?
   customerPhone String?
+  /// Cliente da comanda avulsa (null = sem telefone, ou comanda de reserva/evento)
+  customerId    String?
   /// open | closed
   status        String    @default("open")
   /// Forma de pagamento registrada ao fechar
@@ -189,10 +214,12 @@ model Comanda {
   venue         Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
   booking       Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
   event         VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  customer      Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items         ComandaItem[]
 
   @@index([venueId, status])
   @@index([venueId, closedAt])
+  @@index([customerId])
 }
 
 /// Linha da comanda: nome e preço copiados do item no momento do lançamento.
@@ -355,6 +382,8 @@ model Booking {
   paidAt          DateTime?
   /// Quem marcou "Recebi o pagamento" no painel (null = Mercado Pago ou não pago)
   paidById        String?
+  /// Cliente (avulsas e mensalistas; null = telefone inválido ou genérico, turma ou evento)
+  customerId      String?
   /// Turma que originou esta marcação (recurrence = "class")
   classId         String?
   /// Evento que ocupa este espaço (recurrence = "event"); customerName guarda o nome do evento
@@ -365,6 +394,7 @@ model Booking {
   event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
   createdBy       User?       @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   paidBy          User?       @relation("BookingPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+  customer        Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
   comanda         Comanda?
 
   @@unique([seriesId, date])
@@ -376,6 +406,7 @@ model Booking {
   @@index([source, createdAt])
   @@index([mpPreferenceId])
   @@index([mpPaymentId])
+  @@index([customerId])
 }
 
 /// Turma de aula (futevôlei, beach tênis, etc.) com um ou mais dias na semana.
@@ -432,11 +463,15 @@ model ClassStudent {
   /// Matrícula encerrada: some das listas, histórico fica
   active        Boolean  @default(true)
   endedOn       String?
+  /// Cliente (só em turma cobrada pela arena e com telefone válido)
+  customerId    String?
   createdAt DateTime @default(now())
   class     ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+  customer  Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
   payments  ClassPayment[]
 
   @@index([classId])
+  @@index([customerId])
 }
 
 /// Pagamento de mensalidade de um aluno (turma cobrada pela arena).
@@ -488,8 +523,12 @@ model WeeklySeries {
   active          Boolean @default(true)
   /// Usuário que cadastrou; copiado para as marcações da série
   createdById     String?
+  /// Cliente (null = telefone inválido ou genérico)
+  customerId      String?
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   createdBy       User?   @relation("SeriesCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([fieldId, weekday, active])
+  @@index([customerId])
 }

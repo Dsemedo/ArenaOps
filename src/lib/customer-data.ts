@@ -5,12 +5,17 @@ import { seriesRunsOn } from "./performance";
 import { addDaysISO, hasEnded, rangesOverlap, type ArenaNow } from "./time";
 import { linesTotal } from "./comandas";
 import {
+  CUSTOMER_RECORD_PREFIX,
   CUSTOMER_UPCOMING,
   customerKeyOf,
+  customerRecordKey,
+  normalizePhone,
   type CustomerBookingRow,
+  type CustomerClassRow,
   type CustomerDetail,
   type CustomerListItem,
 } from "./customers";
+import { studentStatus } from "./class-billing";
 
 /** Limite de segurança: arenas com histórico muito longo não derrubam a página. */
 const MAX_BOOKINGS = 20_000;
@@ -36,6 +41,7 @@ const BOOKING_SELECT = {
   cancelledBy: true,
   responsibleName: true,
   customerPhone: true,
+  customerId: true,
 } as const;
 
 const SERIES_SELECT = {
@@ -51,7 +57,13 @@ const SERIES_SELECT = {
   active: true,
   responsibleName: true,
   customerPhone: true,
+  customerId: true,
 } as const;
+
+/** Com cadastro, a pessoa é o cliente; sem cadastro, telefone + nome como foram digitados. */
+function keyOf(r: { customerId: string | null; customerPhone: string; responsibleName: string }) {
+  return r.customerId ? customerRecordKey(r.customerId) : customerKeyOf(r.customerPhone, r.responsibleName);
+}
 
 async function loadVenue(venueId: string) {
   const fields = await prisma.field.findMany({
@@ -89,12 +101,19 @@ function cancelledBySeriesEnd(b: BookingData, seriesById: Map<string, SeriesData
 }
 
 export async function listCustomers(venueId: string, now: ArenaNow): Promise<CustomerListItem[]> {
-  const { bookings, series } = await loadVenue(venueId);
+  const [{ bookings, series }, customers, students] = await Promise.all([
+    loadVenue(venueId),
+    prisma.customer.findMany({ where: { venueId, generic: false }, select: { id: true, name: true } }),
+    prisma.classStudent.findMany({
+      where: { customerId: { not: null }, class: { venueId, billing: "venue" } },
+      select: { customerId: true, name: true, phone: true, active: true, createdAt: true },
+    }),
+  ]);
   const seriesById = new Map(series.map((s) => [s.id, s]));
+  const customerName = new Map(customers.map((c) => [customerRecordKey(c.id), c.name]));
   const byKey = new Map<string, CustomerListItem & { nameDate: string }>();
 
-  const entryFor = (phone: string, name: string, date: string) => {
-    const key = customerKeyOf(phone, name);
+  const entryFor = (key: string, phone: string, name: string, date: string) => {
     let entry = byKey.get(key);
     if (!entry) {
       entry = {
@@ -105,6 +124,7 @@ export async function listCustomers(venueId: string, now: ArenaNow): Promise<Cus
         lastDate: null,
         nextDate: null,
         mensalista: false,
+        aluno: false,
         nameDate: "",
       };
       byKey.set(key, entry);
@@ -120,7 +140,7 @@ export async function listCustomers(venueId: string, now: ArenaNow): Promise<Cus
 
   for (const b of bookings) {
     if (cancelledBySeriesEnd(b, seriesById)) continue;
-    const entry = entryFor(b.customerPhone, b.responsibleName, b.date);
+    const entry = entryFor(keyOf(b), b.customerPhone, b.responsibleName, b.date);
     if (b.status !== "confirmed") continue;
     if (!hasEnded(b.date, b.endMinute, now)) {
       if (!entry.nextDate || b.date < entry.nextDate) entry.nextDate = b.date;
@@ -131,7 +151,16 @@ export async function listCustomers(venueId: string, now: ArenaNow): Promise<Cus
   }
   for (const s of series) {
     if (!seriesCurrent(s, now.date)) continue;
-    entryFor(s.customerPhone, s.responsibleName, "").mensalista = true;
+    entryFor(keyOf(s), s.customerPhone, s.responsibleName, "").mensalista = true;
+  }
+  for (const s of students) {
+    const entry = entryFor(customerRecordKey(s.customerId!), s.phone, s.name, "");
+    if (s.active) entry.aluno = true;
+  }
+  // Quem tem cadastro aparece com o nome do cadastro; a reserva pública não renomeia ninguém.
+  for (const [key, name] of customerName) {
+    const entry = byKey.get(key);
+    if (entry) entry.name = name;
   }
 
   return [...byKey.values()]
@@ -155,11 +184,14 @@ export async function getCustomerDetail(
   const fieldName = (id: string) => fieldById.get(id)?.name ?? "Espaço";
   const allSeriesById = new Map(allSeries.map((s) => [s.id, s]));
 
-  const bookings = all.filter(
-    (b) => customerKeyOf(b.customerPhone, b.responsibleName) === key && !cancelledBySeriesEnd(b, allSeriesById),
-  );
-  const series = allSeries.filter((s) => customerKeyOf(s.customerPhone, s.responsibleName) === key);
-  if (bookings.length === 0 && series.length === 0) return null;
+  const customer = await customerOfKey(venueId, key);
+  if (key.startsWith(CUSTOMER_RECORD_PREFIX) && !customer) return null;
+  const profileKey = customer ? customerRecordKey(customer.id) : key;
+
+  const bookings = all.filter((b) => keyOf(b) === profileKey && !cancelledBySeriesEnd(b, allSeriesById));
+  const series = allSeries.filter((s) => keyOf(s) === profileKey);
+  const classes = customer ? await classesOf(venueId, customer.id, now.date) : [];
+  if (bookings.length === 0 && series.length === 0 && classes.length === 0) return null;
 
   const priceOf = (b: BookingData) => {
     const known = b.priceCents ?? (b.seriesId ? allSeriesById.get(b.seriesId)?.priceCents : null) ?? null;
@@ -247,14 +279,20 @@ export async function getCustomerDetail(
     }
   }
 
-  // Comanda avulsa com o mesmo nome e telefone também é consumo da pessoa.
+  // Comanda avulsa do cliente (ou, sem cadastro, com o mesmo nome e telefone) também é consumo da pessoa.
   const avulsas = withComandas
     ? (
         await prisma.comanda.findMany({
-          where: { venueId, status: "closed", bookingId: null, eventId: null, customerName: { not: null } },
+          where: {
+            venueId,
+            status: "closed",
+            bookingId: null,
+            eventId: null,
+            ...(customer ? { customerId: customer.id } : { customerId: null, customerName: { not: null } }),
+          },
           select: { customerName: true, customerPhone: true, items: { select: { unitPriceCents: true, quantity: true } } },
         })
-      ).filter((c) => customerKeyOf(c.customerPhone ?? "", c.customerName ?? "") === key)
+      ).filter((c) => customer || customerKeyOf(c.customerPhone ?? "", c.customerName ?? "") === key)
     : [];
   const avulsaCents = avulsas.reduce((n, c) => n + linesTotal(c.items), 0);
 
@@ -267,11 +305,12 @@ export async function getCustomerDetail(
     .filter((r) => r.status !== "cancelled")
     .reduce<string | null>((min, r) => (!min || r.date < min ? r.date : min), null);
   const latest = bookings[0] ?? null;
-  const name = (latest?.responsibleName ?? series[0].responsibleName).trim().replace(/\s+/g, " ");
-  const phone = latest?.customerPhone ?? series[0].customerPhone;
+  const typedName = latest?.responsibleName ?? series[0]?.responsibleName ?? "";
+  const name = customer?.name ?? typedName.trim().replace(/\s+/g, " ");
+  const phone = latest?.customerPhone ?? series[0]?.customerPhone ?? customer?.phone ?? "";
 
   return {
-    key,
+    key: profileKey,
     name,
     phone,
     mensalistas: current.map((s) => ({
@@ -300,5 +339,70 @@ export async function getCustomerDetail(
       .filter((r) => r.status !== "upcoming")
       .sort((a, b) => b.date.localeCompare(a.date) || b.startMinute - a.startMinute)
       .slice(0, MAX_HISTORY),
+    classes,
+    today: now.date,
   };
+}
+
+/**
+ * Cadastro da chave: "c|id" é o próprio cliente; telefone + nome (aviso da Agenda, link antigo)
+ * cai no cadastro do telefone quando ele existe e não é genérico.
+ */
+async function customerOfKey(venueId: string, key: string) {
+  const select = { id: true, name: true, phone: true } as const;
+  if (key.startsWith(CUSTOMER_RECORD_PREFIX)) {
+    return prisma.customer.findFirst({
+      where: { id: key.slice(CUSTOMER_RECORD_PREFIX.length), venueId, generic: false },
+      select,
+    });
+  }
+  const phone = normalizePhone(key.split("|")[0]);
+  if (!phone) return null;
+  return prisma.customer.findFirst({ where: { venueId, phone, generic: false }, select });
+}
+
+const CLASS_PAYMENTS_SHOWN = 6;
+
+async function classesOf(venueId: string, customerId: string, today: string): Promise<CustomerClassRow[]> {
+  const [venue, students] = await Promise.all([
+    prisma.venue.findUnique({ where: { id: venueId }, select: { classGraceDays: true } }),
+    prisma.classStudent.findMany({
+      where: { customerId, class: { venueId, billing: "venue" } },
+      orderBy: [{ active: "desc" }, { createdAt: "desc" }],
+      select: {
+        active: true,
+        endedOn: true,
+        planMonths: true,
+        priceCents: true,
+        paymentMethod: true,
+        nextDueDate: true,
+        class: { select: { name: true } },
+        payments: {
+          orderBy: { createdAt: "desc" },
+          take: CLASS_PAYMENTS_SHOWN,
+          select: {
+            paidOn: true,
+            amountCents: true,
+            method: true,
+            periodStart: true,
+            periodEnd: true,
+            partial: true,
+            voidedAt: true,
+          },
+        },
+      },
+    }),
+  ]);
+  const graceDays = venue?.classGraceDays ?? 5;
+  return students.map((s) => ({
+    className: s.class.name,
+    active: s.active,
+    endedOn: s.endedOn,
+    planMonths: s.planMonths,
+    priceCents: s.priceCents,
+    paymentMethod: s.paymentMethod,
+    nextDueDate: s.nextDueDate,
+    status: studentStatus(s, today, graceDays),
+    payments: s.payments.map(({ voidedAt, ...p }) => ({ ...p, voided: voidedAt !== null })),
+  }));
 }

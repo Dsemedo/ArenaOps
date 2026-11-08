@@ -18,6 +18,7 @@ import { classHoursError, venueWeekHours } from "./venue-hours";
 import { formatBRL, parseBRLToCents } from "./money";
 import { classLessonPrice } from "./classes";
 import { coveredPeriod, dayOfISO, isClassBilling } from "./class-billing";
+import { linkCustomer } from "./customer-link";
 import type { VenueRole } from "./auth";
 
 const CLASS_PRICE_MAX_CENTS = 1_000_000;
@@ -34,6 +35,18 @@ async function assertTurmas(slug: string, minimum: VenueRole = "owner") {
 function parseBilling(formData: FormData) {
   const raw = formData.get("billing");
   return isClassBilling(raw) ? raw : "coach";
+}
+
+/** Turma passou a ser cobrada pela arena: os alunos com telefone viram clientes. */
+async function linkClassStudents(classId: string, venueId: string) {
+  const students = await prisma.classStudent.findMany({
+    where: { classId, active: true, customerId: null },
+    select: { id: true, name: true, phone: true },
+  });
+  for (const s of students) {
+    const customerId = await linkCustomer(prisma, venueId, s.phone, s.name, { detectGeneric: true });
+    if (customerId) await prisma.classStudent.update({ where: { id: s.id }, data: { customerId } });
+  }
 }
 
 /** Valor do plano ("150", "1.200,50"); obrigatório e maior que zero. */
@@ -251,6 +264,9 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       billing: parseBilling(formData),
     },
   });
+  if (parseBilling(formData) === "venue" && group.billing !== "venue") {
+    await linkClassStudents(group.id, group.venueId);
+  }
 
   if (scheduleChanged) {
     await prisma.booking.updateMany({
@@ -330,6 +346,7 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
         classId: group.id,
         name: e.name,
         phone: e.phone.trim(),
+        customerId: await linkCustomer(prisma, group.venueId, e.phone, e.name, { detectGeneric: true }),
         planMonths: e.planMonths,
         priceCents: e.priceCents,
         paymentMethod: e.paymentMethod,
@@ -370,6 +387,7 @@ export async function updateClassStudentAction(slug: string, formData: FormData)
     data: {
       name: e.name,
       phone: e.phone.trim(),
+      customerId: await linkCustomer(prisma, gate.access.venueId, e.phone, e.name, { detectGeneric: true }),
       planMonths: e.planMonths,
       priceCents: e.priceCents,
       paymentMethod: e.paymentMethod,

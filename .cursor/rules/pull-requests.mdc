@@ -1,0 +1,12 @@
+---
+description: Pull requests do dev para main sempre com título e descrição
+alwaysApply: true
+---
+
+# Pull requests
+
+- Todo PR (`dev` → `main`) leva título e descrição em pt-BR: o que muda, permissões/segurança e banco (migrações e se já foram aplicadas em produção).
+- O `gh` não está logado nesta máquina. Entregue o link de comparação já preenchido, com `title` e `body` codificados na URL, para o PR abrir com tudo pronto:
+  `https://github.com/Dsemedo/ArenaOps/compare/main...dev?expand=1&title=<título>&body=<descrição>`
+- Mostre também o título e a descrição em blocos de código, caso o link fique longo demais.
+- Migrações em `prisma/sql/` são aplicadas em produção antes do merge.

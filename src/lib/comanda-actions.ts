@@ -18,6 +18,7 @@ import {
 } from "./comandas";
 import { COMANDA_INCLUDE, toComandaDTO } from "./comanda-data";
 import { LONG_TX } from "./bookings";
+import { linkCustomer } from "./customer-link";
 
 type Fail = { ok: false; error: string };
 
@@ -218,6 +219,7 @@ export async function openAvulsaComandaAction(slug: string, formData: FormData) 
       venueId,
       customerName: parsed.data.name.replace(/\s+/g, " "),
       customerPhone: parsed.data.phone || null,
+      customerId: await linkCustomer(prisma, venueId, parsed.data.phone, parsed.data.name, { detectGeneric: true }),
     },
     select: { id: true },
   });

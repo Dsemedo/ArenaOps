@@ -1,4 +1,5 @@
 /** Aba Clientes: tipos e regras sem acesso ao banco (usados no servidor e no navegador). */
+import type { StudentStatus } from "./class-billing";
 
 /** Próximas reservas mostradas na ficha. */
 export const CUSTOMER_UPCOMING = 4;
@@ -16,11 +17,30 @@ export function normalizeCustomerName(name: string): string {
 }
 
 /**
- * Cliente = telefone + nome. Só o telefone não basta: há arenas que usam o mesmo
- * número de preenchimento para clientes diferentes.
+ * Telefone que identifica o cliente: só dígitos, sem o 55 do país (12 ou 13 dígitos) e sem
+ * zeros à esquerda. Vale com 10 ou 11 dígitos; senão null. Mesma regra de pg_temp.phone_key
+ * em prisma/sql/20261108_customers.sql.
+ */
+export function normalizePhone(phone: string | null | undefined): string | null {
+  let digits = (phone ?? "").replace(/\D/g, "");
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) digits = digits.slice(2);
+  digits = digits.replace(/^0+/, "");
+  return digits.length === 10 || digits.length === 11 ? digits : null;
+}
+
+/**
+ * Sem cadastro (telefone inválido ou genérico), cliente = telefone + nome. Só o telefone não
+ * basta: há arenas que usam o mesmo número de preenchimento para clientes diferentes.
  */
 export function customerKeyOf(phone: string, name: string): string {
   return `${phone.replace(/\D/g, "")}|${normalizeCustomerName(name)}`;
+}
+
+/** Chave de quem tem cadastro (tabela Customer); a chave sem cadastro começa por dígitos ou "|". */
+export const CUSTOMER_RECORD_PREFIX = "c|";
+
+export function customerRecordKey(customerId: string): string {
+  return CUSTOMER_RECORD_PREFIX + customerId;
 }
 
 export function matchesCustomerSearch(c: { name: string; phone: string }, query: string): boolean {
@@ -45,6 +65,29 @@ export type CustomerListItem = {
   /** Próxima reserva confirmada já criada na Agenda. */
   nextDate: string | null;
   mensalista: boolean;
+  /** Matriculado numa turma cobrada pela arena. */
+  aluno: boolean;
+};
+
+/** Ficha do cliente: matrícula numa turma cobrada pela arena. */
+export type CustomerClassRow = {
+  className: string;
+  active: boolean;
+  endedOn: string | null;
+  planMonths: number | null;
+  priceCents: number | null;
+  paymentMethod: string | null;
+  nextDueDate: string | null;
+  status: StudentStatus;
+  payments: {
+    paidOn: string;
+    amountCents: number;
+    method: string;
+    periodStart: string;
+    periodEnd: string;
+    partial: boolean;
+    voided: boolean;
+  }[];
 };
 
 export type CustomerBookingStatus = "upcoming" | "realized" | "notRealized" | "cancelled";
@@ -86,4 +129,7 @@ export type CustomerDetail = {
   };
   upcoming: CustomerBookingRow[];
   history: CustomerBookingRow[];
+  classes: CustomerClassRow[];
+  /** Hoje no fuso da arena (rótulo "vence em N dias"). */
+  today: string;
 };
