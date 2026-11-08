@@ -457,6 +457,7 @@ export async function setBookingNotRealizedAction(
       date: true,
       endMinute: true,
       status: true,
+      paymentStatus: true,
       field: { select: { venue: { select: { slug: true } } } },
     },
   });
@@ -469,10 +470,85 @@ export async function setBookingNotRealizedAction(
   if (notRealized && !hasEnded(booking.date, booking.endMinute)) {
     return { ok: false as const, error: "Só dá para marcar depois do horário do jogo" };
   }
+  if (notRealized && booking.paymentStatus === "paid") {
+    return { ok: false as const, error: "Esta marcação está paga. O dono precisa desfazer o pagamento antes." };
+  }
 
   await prisma.booking.update({
     where: { id: bookingId },
     data: { notRealizedAt: notRealized ? new Date() : null },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+const RECEIVED_METHODS = ["pix", "cash", "card", "transfer"] as const;
+
+/** Dono ou gerente confirma que recebeu o pagamento desta marcação (e a forma). */
+export async function markBookingPaidAction(slug: string, bookingId: unknown, method: unknown) {
+  const access = await assertVenue(slug, "manager");
+
+  if (typeof bookingId !== "string" || !bookingId || bookingId.length > 64) {
+    return { ok: false as const, error: "Pedido inválido" };
+  }
+  if (!RECEIVED_METHODS.includes(method as (typeof RECEIVED_METHODS)[number])) {
+    return { ok: false as const, error: "Escolha a forma de pagamento" };
+  }
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: { status: true, paymentStatus: true, field: { select: { venueId: true } } },
+  });
+  if (!booking || booking.field.venueId !== access.venueId) {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  if (booking.status !== "confirmed") {
+    return { ok: false as const, error: "Esta marcação foi cancelada" };
+  }
+  if (booking.paymentStatus === "paid") {
+    return { ok: false as const, error: "Esta marcação já está paga" };
+  }
+
+  // Condicional: dois cliques (ou gerente e dono juntos) não gravam duas vezes.
+  await prisma.booking.updateMany({
+    where: { id: bookingId, status: "confirmed", paymentStatus: { not: "paid" } },
+    data: {
+      paymentStatus: "paid",
+      paymentMethod: method as string,
+      paidAt: new Date(),
+      paidById: access.userId,
+      notRealizedAt: null,
+    },
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Só o dono desfaz um "Recebi o pagamento" lançado errado. Pagamento do Mercado Pago não se desfaz aqui. */
+export async function unmarkBookingPaidAction(slug: string, bookingId: unknown) {
+  const access = await assertVenue(slug, "owner");
+
+  if (typeof bookingId !== "string" || !bookingId || bookingId.length > 64) {
+    return { ok: false as const, error: "Pedido inválido" };
+  }
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: { paymentStatus: true, mpPaymentId: true, field: { select: { venueId: true } } },
+  });
+  if (!booking || booking.field.venueId !== access.venueId) {
+    return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  if (booking.paymentStatus !== "paid") {
+    return { ok: false as const, error: "Esta marcação não está paga" };
+  }
+  if (booking.mpPaymentId) {
+    return { ok: false as const, error: "Pago pelo Mercado Pago: estorno é feito no Mercado Pago" };
+  }
+
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: { paymentStatus: "not_required", paidAt: null, paidById: null },
   });
 
   revalidatePath(`/a/${slug}/admin`);

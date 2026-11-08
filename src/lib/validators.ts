@@ -3,6 +3,7 @@ import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
 import { isISODate } from "./time";
 import { isMinNoticeOption } from "./notice-shifts";
 import { isPublicStartStep } from "./public-slot-rules";
+import { CLASS_GRACE_DAYS_MAX, isPlanMonths, isStudentPaymentMethod } from "./class-billing";
 
 export const slugSchema = z
   .string()
@@ -127,6 +128,30 @@ export const classStudentSchema = z.object({
   name: z.string().max(120).optional().default(""),
   phone: z.string().max(40).optional().default(""),
 });
+
+const isoDateSchema = (message: string) => z.string().refine(isISODate, message);
+
+/** Matrícula de turma cobrada pela arena (o valor chega já em centavos). */
+export const classEnrollmentSchema = z.object({
+  name: z.string().trim().min(2, "Nome do aluno obrigatório").max(120),
+  phone: z.string().max(40).optional().default(""),
+  planMonths: z.coerce.number().int().refine(isPlanMonths, "Escolha o plano"),
+  paymentMethod: z.string().refine(isStudentPaymentMethod, "Escolha a forma de pagamento"),
+  nextDueDate: isoDateSchema("Data de vencimento inválida"),
+});
+
+export const classPaymentSchema = z.object({
+  studentId: z.string().min(1).max(64),
+  paidOn: isoDateSchema("Data do pagamento inválida"),
+  paymentMethod: z.string().refine(isStudentPaymentMethod, "Escolha a forma de pagamento"),
+  confirmPartial: z.enum(["true", "false"]).optional(),
+});
+
+export const classGraceDaysSchema = z.coerce
+  .number({ invalid_type_error: "Tolerância inválida" })
+  .int("Tolerância inválida")
+  .min(0, "Tolerância inválida")
+  .max(CLASS_GRACE_DAYS_MAX, `Tolerância: até ${CLASS_GRACE_DAYS_MAX} dias`);
 
 export const venueSettingsSchema = z.object({
   name: z
