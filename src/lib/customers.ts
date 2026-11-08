@@ -16,6 +16,18 @@ export function normalizeCustomerName(name: string): string {
 }
 
 /**
+ * Telefone que identifica o cliente: só dígitos, sem o 55 do país (12 ou 13 dígitos) e sem
+ * zeros à esquerda. Vale com 10 ou 11 dígitos; senão null. Mesma regra de pg_temp.phone_key
+ * em prisma/sql/20261108_customers.sql.
+ */
+export function normalizePhone(phone: string | null | undefined): string | null {
+  let digits = (phone ?? "").replace(/\D/g, "");
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) digits = digits.slice(2);
+  digits = digits.replace(/^0+/, "");
+  return digits.length === 10 || digits.length === 11 ? digits : null;
+}
+
+/**
  * Cliente = telefone + nome. Só o telefone não basta: há arenas que usam o mesmo
  * número de preenchimento para clientes diferentes.
  */
