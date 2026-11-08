@@ -55,29 +55,31 @@ CREATE OR REPLACE FUNCTION pg_temp.phone_key(raw TEXT) RETURNS TEXT LANGUAGE sql
   ) normalized
 $$;
 
--- Nome comparado sem maiúsculas, acentos e espaços extras (como normalizeCustomerName).
+-- Primeiro nome sem maiúsculas e acentos (como firstName em src/lib/customer-link.ts):
+-- "Ana" e "Ana Souza" contam como um nome só.
 CREATE OR REPLACE FUNCTION pg_temp.name_key(raw TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
-  SELECT regexp_replace(
+  SELECT split_part(
     translate(lower(trim(coalesce(raw, ''))), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'),
-    '\s+', ' ', 'g')
+    ' ', 1)
 $$;
 
 -- Uma linha por aparição da pessoa na arena.
--- Genérico: 3 ou mais nomes diferentes com o mesmo telefone, ou o telefone da própria arena.
+-- Genérico: 3 ou mais primeiros nomes diferentes digitados no painel com o mesmo telefone, ou o
+-- telefone da própria arena. A reserva pelo link não conta: lá qualquer um digita qualquer telefone.
 WITH customer_source AS (
 SELECT f."venueId" AS venue_id, pg_temp.phone_key(b."customerPhone") AS phone,
-       b."responsibleName" AS raw_name, b.date AS seen
+       b."responsibleName" AS raw_name, b.date AS seen, b.source = 'panel' AS from_panel
 FROM "Booking" b JOIN "Field" f ON f.id = b."fieldId"
 WHERE b.recurrence IN ('none', 'weekly') AND b."eventId" IS NULL
 UNION ALL
-SELECT f."venueId", pg_temp.phone_key(s."customerPhone"), s."responsibleName", s."startDate"
+SELECT f."venueId", pg_temp.phone_key(s."customerPhone"), s."responsibleName", s."startDate", true
 FROM "WeeklySeries" s JOIN "Field" f ON f.id = s."fieldId"
 UNION ALL
-SELECT g."venueId", pg_temp.phone_key(st.phone), st.name, to_char(st."createdAt", 'YYYY-MM-DD')
+SELECT g."venueId", pg_temp.phone_key(st.phone), st.name, to_char(st."createdAt", 'YYYY-MM-DD'), true
 FROM "ClassStudent" st JOIN "ClassGroup" g ON g.id = st."classId"
 WHERE g.billing = 'venue'
 UNION ALL
-SELECT c."venueId", pg_temp.phone_key(c."customerPhone"), c."customerName", to_char(c."createdAt", 'YYYY-MM-DD')
+SELECT c."venueId", pg_temp.phone_key(c."customerPhone"), c."customerName", to_char(c."createdAt", 'YYYY-MM-DD'), true
 FROM "Comanda" c
 WHERE c."bookingId" IS NULL AND c."eventId" IS NULL
 )
@@ -86,7 +88,7 @@ SELECT gen_random_uuid()::text,
        src.venue_id,
        src.phone,
        (array_agg(regexp_replace(trim(src.raw_name), '\s+', ' ', 'g') ORDER BY src.seen DESC))[1],
-       count(DISTINCT pg_temp.name_key(src.raw_name)) >= 3
+       count(DISTINCT pg_temp.name_key(src.raw_name)) FILTER (WHERE src.from_panel) >= 3
          OR bool_or(pg_temp.phone_key(v.phone) = src.phone)
 FROM customer_source src
 JOIN "Venue" v ON v.id = src.venue_id

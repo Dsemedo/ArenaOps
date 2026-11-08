@@ -23,6 +23,7 @@ import {
   createWeeklySeriesWithFirstBookingAtomic,
   updateBookingAtomic,
 } from "./bookings";
+import { linkCustomer } from "./customer-link";
 import { isFeatureEnabled } from "./features";
 import { parseBRLToCents } from "./money";
 import {
@@ -324,6 +325,9 @@ export async function updateBookingAction(slug: string, formData: FormData) {
           customerName: booking.customerName,
           responsibleName: data.responsibleName,
           customerPhone: data.customerPhone,
+          customerId: await linkCustomer(prisma, venue.id, data.customerPhone, data.responsibleName, {
+            detectGeneric: true,
+          }),
           notes: data.notes || null,
           paymentMethod: data.paymentMethod,
           priceCents: price.cents,
@@ -651,6 +655,9 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
       endMinute: data.endMinute,
       responsibleName: data.responsibleName,
       customerPhone: data.customerPhone,
+      customerId: await linkCustomer(prisma, venue.id, data.customerPhone, data.responsibleName, {
+        detectGeneric: true,
+      }),
       notes: data.notes || null,
       paymentMethod: data.paymentMethod,
       priceCents: price.cents,
@@ -736,6 +743,9 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
         endMinute: data.endMinute,
         responsibleName: data.responsibleName,
         customerPhone: data.customerPhone,
+        customerId: await linkCustomer(prisma, venue.id, data.customerPhone, data.responsibleName, {
+          detectGeneric: true,
+        }),
         notes: data.notes || null,
         paymentMethod: data.paymentMethod,
         priceCents: price.cents,

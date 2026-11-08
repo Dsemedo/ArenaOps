@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { rangesOverlap } from "./time";
 import { isClosed } from "./closures";
+import { bookingHasCustomer, linkCustomer } from "./customer-link";
 
 export type BookingFields = {
   fieldId: string;
@@ -36,6 +37,8 @@ export type CreateBookingInput = BookingFields & {
   ballRentalCents?: number | null;
   sandSport?: string | null;
   publicTokenHash?: string | null;
+  /** Resolvido por createBookingAtomic antes da transação; nunca vem do formulário */
+  customerId?: string | null;
   /** Usuário do painel que marcou (vem da sessão, nunca do formulário) */
   createdById?: string | null;
   paymentStatus?: string;
@@ -129,7 +132,25 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       publicTokenHash: input.publicTokenHash ?? null,
       createdById: input.createdById ?? null,
       mpPreferenceId: input.mpPreferenceId ?? null,
+      customerId: bookingHasCustomer(input) ? (input.customerId ?? null) : null,
     },
+  });
+}
+
+/**
+ * Cliente resolvido antes da transação: o cadastro já é protegido pela chave única e
+ * não precisa da trava do espaço (consultas a mais lá dentro estouram o tempo da transação).
+ */
+async function customerIdFor(input: {
+  fieldId: string;
+  customerPhone: string;
+  responsibleName: string;
+  source?: "panel" | "public";
+}): Promise<string | null> {
+  const field = await prisma.field.findUnique({ where: { id: input.fieldId }, select: { venueId: true } });
+  if (!field) return null;
+  return linkCustomer(prisma, field.venueId, input.customerPhone, input.responsibleName, {
+    detectGeneric: (input.source ?? "panel") === "panel",
   });
 }
 
@@ -155,7 +176,8 @@ export async function createBookingAtomic(input: CreateBookingInput) {
   if (input.endMinute <= input.startMinute) {
     throw new Error("Horário inválido: fim deve ser depois do início");
   }
-  return withCreateRetries(() => prisma.$transaction((tx) => createBookingInTx(tx, input)));
+  const customerId = bookingHasCustomer(input) ? await customerIdFor(input) : null;
+  return withCreateRetries(() => prisma.$transaction((tx) => createBookingInTx(tx, { ...input, customerId })));
 }
 
 /** Série do mensalista e a primeira marcação: ou as duas são gravadas, ou nenhuma. */
@@ -166,10 +188,11 @@ export async function createWeeklySeriesWithFirstBookingAtomic(
   if (booking.endMinute <= booking.startMinute) {
     throw new Error("Horário inválido: fim deve ser depois do início");
   }
+  const customerId = await customerIdFor(series);
   return withCreateRetries(() =>
     prisma.$transaction(async (tx) => {
-      const created = await tx.weeklySeries.create({ data: series });
-      await createBookingInTx(tx, { ...booking, recurrence: "weekly", seriesId: created.id });
+      const created = await tx.weeklySeries.create({ data: { ...series, customerId } });
+      await createBookingInTx(tx, { ...booking, recurrence: "weekly", seriesId: created.id, customerId });
       return created;
     }),
   );
@@ -254,6 +277,12 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
     throw new Error("Horário inválido: fim deve ser depois do início");
   }
 
+  const before = await prisma.booking.findUnique({
+    where: { id: input.bookingId },
+    select: { recurrence: true, eventId: true, classId: true },
+  });
+  const customerId = before && bookingHasCustomer(before) ? await customerIdFor(input) : null;
+
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
@@ -306,6 +335,7 @@ export async function updateBookingAtomic(input: UpdateBookingInput) {
             customerPhone: input.customerPhone,
             notes: input.notes || null,
             paymentMethod: input.paymentMethod || "unpaid",
+            customerId: bookingHasCustomer(current) ? customerId : null,
             ...(input.priceCents !== undefined ? { priceCents: input.priceCents } : {}),
             ...(input.ballRentalCents !== undefined ? { ballRentalCents: input.ballRentalCents } : {}),
             ...(input.sandSport !== undefined ? { sandSport: input.sandSport } : {}),

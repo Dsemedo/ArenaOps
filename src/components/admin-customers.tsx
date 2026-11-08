@@ -10,9 +10,12 @@ import {
   customerKeyOf,
   matchesCustomerSearch,
   type CustomerBookingRow,
+  type CustomerClassRow,
   type CustomerDetail,
   type CustomerListItem,
 } from "@/lib/customers";
+import { planLabel, studentPaymentMethodLabel } from "@/lib/class-billing";
+import { StudentStatusBadge } from "./class-billing";
 import { formatBRL } from "@/lib/money";
 import { paymentMethodLabel } from "@/lib/payment";
 import { formatCompactDateLabel, formatShortDate, minuteToTime, weekdayName } from "@/lib/time";
@@ -164,6 +167,45 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
   );
 }
 
+function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today: string }) {
+  return (
+    <Section title="Turmas">
+      <ul className="space-y-3">
+        {classes.map((k, i) => (
+          <li key={i} className="space-y-2 rounded-xl border border-line bg-white px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-ink">{k.className}</span>
+              {k.active ? (
+                <StudentStatusBadge status={k.status} nextDueDate={k.nextDueDate} today={today} />
+              ) : (
+                <Badge tone="muted">Encerrada{k.endedOn ? ` em ${formatShortDate(k.endedOn)}` : ""}</Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted">
+              {planLabel(k.planMonths)}
+              {k.priceCents !== null && ` · ${formatBRL(k.priceCents)}`}
+              {k.paymentMethod && ` · ${studentPaymentMethodLabel(k.paymentMethod)}`}
+              {k.active && k.nextDueDate && ` · vence ${formatShortDate(k.nextDueDate)}`}
+            </p>
+            {k.payments.length > 0 && (
+              <ul className="space-y-1 border-t border-line pt-2 text-xs tabular-nums">
+                {k.payments.map((p, j) => (
+                  <li key={j} className={p.voided ? "text-muted line-through" : "text-ink"}>
+                    {formatShortDate(p.paidOn)} · {formatBRL(p.amountCents)} · {studentPaymentMethodLabel(p.method)} · cobre{" "}
+                    {formatShortDate(p.periodStart)} a {formatShortDate(p.periodEnd)}
+                    {p.partial && " · parcial"}
+                    {p.voided && " · desfeito"}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 function CustomerProfile({ slug, item, onBack }: { slug: string; item: CustomerListItem; onBack: () => void }) {
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +291,8 @@ function CustomerProfile({ slug, item, onBack }: { slug: string; item: CustomerL
 
       {c && (
         <>
+          {c.classes.length > 0 && <ClassesSection classes={c.classes} today={c.today} />}
+
           <div className={`grid grid-cols-2 gap-3 ${withComandas ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
             <Kpi label="Reservas" value={String(c.stats.realized)} />
             <Kpi label="Total reservado" value={formatBRL(c.stats.reservedCents)} />
@@ -369,6 +413,7 @@ export function AdminCustomersPanel({
       lastDate: null,
       nextDate: null,
       mensalista: false,
+      aluno: false,
     });
     onFocusHandled?.();
   }, [focus, openProfile, onFocusHandled]);
@@ -392,7 +437,8 @@ export function AdminCustomersPanel({
       <div className="space-y-1">
         <h2 className="font-display text-xl font-bold text-ink">Clientes</h2>
         <p className="text-sm text-muted">
-          Quem reservou na arena, pelo nome e telefone usados nas reservas avulsas e de mensalista.
+          Quem reservou na arena (avulsas e mensalistas) e os alunos das turmas cobradas pela arena. O
+          telefone identifica a pessoa.
         </p>
       </div>
 
@@ -445,6 +491,7 @@ export function AdminCustomersPanel({
                       <span className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-sm font-semibold text-ink">{c.name}</span>
                         {c.mensalista && <Badge tone="lime">Mensalista</Badge>}
+                        {c.aluno && <Badge>Aluno</Badge>}
                       </span>
                       <span className="block truncate text-xs tabular-nums text-muted">
                         {c.phone || "Sem telefone"} · {plural(c.realized, "reserva", "reservas")}
