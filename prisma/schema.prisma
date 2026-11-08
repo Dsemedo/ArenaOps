@@ -25,6 +25,7 @@ model User {
   appUsage       AppUsageDay[]
   bookingsCreated Booking[]      @relation("BookingCreatedBy")
   seriesCreated   WeeklySeries[] @relation("SeriesCreatedBy")
+  classPaymentsCreated ClassPayment[] @relation("ClassPaymentCreatedBy")
 }
 
 /// Tentativas de login recentes, para limitar força bruta. `key` = "email:<sha256>" ou "ip:<endereço>".
@@ -131,6 +132,8 @@ model Venue {
   subscriptionStatus String?
   /// Último dia incluso do período atual (yyyy-MM-dd, fuso da arena)
   currentPeriodEnd   String?
+  /// Turmas cobradas pela arena: dias depois do vencimento até o aluno aparecer como bloqueado
+  classGraceDays     Int      @default(5)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]
@@ -142,6 +145,7 @@ model Venue {
   events       VenueEvent[]
   saleItems    SaleItem[]
   comandas     Comanda[]
+  classPayments ClassPayment[]
 }
 
 /// Item que a arena vende (bebida, comida…) para lançar nas comandas.
@@ -390,6 +394,8 @@ model ClassGroup {
   notes       String?
   /// Valor por hora da turma (centavos); cada aula grava valor × duração. null = a combinar
   hourlyPriceCents Int?
+  /// Quem cobra os alunos: coach (professor resolve) | venue (arena controla mensalidades)
+  billing     String   @default("coach")
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -407,10 +413,51 @@ model ClassStudent {
   classId   String
   name      String
   phone     String
+  /// Matrícula (turma cobrada pela arena). Sem plano = só na lista.
+  /// Meses cobertos por pagamento: 1 | 3 | 6 | 12
+  planMonths    Int?
+  priceCents    Int?
+  /// pix | cash | card | card_recurring | transfer
+  paymentMethod String?
+  /// Dia fixo do vencimento (1–31; em meses curtos vale o último dia)
+  dueDay        Int?
+  /// Próximo vencimento (yyyy-MM-dd); avança a cada pagamento completo, o dono pode ajustar
+  nextDueDate   String?
+  /// Matrícula encerrada: some das listas, histórico fica
+  active        Boolean  @default(true)
+  endedOn       String?
   createdAt DateTime @default(now())
   class     ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
+  payments  ClassPayment[]
 
   @@index([classId])
+}
+
+/// Pagamento de mensalidade de um aluno (turma cobrada pela arena).
+model ClassPayment {
+  id          String    @id @default(cuid())
+  venueId     String
+  studentId   String
+  /// Data em que o aluno pagou (yyyy-MM-dd)
+  paidOn      String
+  amountCents Int
+  /// pix | cash | card | card_recurring | transfer
+  method      String
+  /// Período coberto: [periodStart, periodEnd) — periodEnd vira o próximo vencimento
+  periodStart String
+  periodEnd   String
+  /// Valor menor que o do plano: registra, mas não avança o vencimento
+  partial     Boolean   @default(false)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  /// Lançamento desfeito pelo dono (continua no histórico)
+  voidedAt    DateTime?
+  venue       Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  student     ClassStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdBy   User?        @relation("ClassPaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([venueId, paidOn])
 }
 
 model WeeklySeries {

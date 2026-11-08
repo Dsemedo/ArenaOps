@@ -6,23 +6,71 @@ import { requireVenueAccess } from "./auth";
 import { ensureClassBookingsForDate } from "./classes";
 import { isVenueModuleEnabled } from "./venue-modules";
 import {
+  classEnrollmentSchema,
+  classGraceDaysSchema,
+  classPaymentSchema,
   classStudentSchema,
   createClassGroupSchema,
   updateClassGroupSchema,
 } from "./validators";
-import { todayISO } from "./time";
+import { nowInArenaTimeZone, todayISO } from "./time";
 import { classHoursError, venueWeekHours } from "./venue-hours";
-import { parseBRLToCents } from "./money";
+import { formatBRL, parseBRLToCents } from "./money";
 import { classLessonPrice } from "./classes";
+import { coveredPeriod, dayOfISO, isClassBilling } from "./class-billing";
+import type { VenueRole } from "./auth";
 
 const CLASS_PRICE_MAX_CENTS = 1_000_000;
+const STUDENT_PRICE_MAX_CENTS = 5_000_000;
 
-async function assertTurmas(slug: string) {
-  const access = await requireVenueAccess(slug, "owner");
+async function assertTurmas(slug: string, minimum: VenueRole = "owner") {
+  const access = await requireVenueAccess(slug, minimum);
   if (!(await isVenueModuleEnabled(access.venueId, "turmas"))) {
     return { ok: false as const, error: "Módulo Turmas não está liberado para esta arena" };
   }
   return { ok: true as const, access };
+}
+
+function parseBilling(formData: FormData) {
+  const raw = formData.get("billing");
+  return isClassBilling(raw) ? raw : "coach";
+}
+
+/** Valor do plano ("150", "1.200,50"); obrigatório e maior que zero. */
+function parseStudentPrice(formData: FormData, field = "price") {
+  const raw = formData.get(field);
+  const cents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  if (typeof cents !== "number" || cents <= 0 || cents > STUDENT_PRICE_MAX_CENTS) {
+    return { ok: false as const, error: "Valor inválido — use, por exemplo, 150 ou 1.200,50" };
+  }
+  return { ok: true as const, cents };
+}
+
+function parseEnrollment(formData: FormData) {
+  const parsed = classEnrollmentSchema.safeParse({
+    name: formData.get("name"),
+    phone: formData.get("phone") || undefined,
+    planMonths: formData.get("planMonths"),
+    paymentMethod: formData.get("paymentMethod"),
+    nextDueDate: formData.get("nextDueDate"),
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+  const price = parseStudentPrice(formData);
+  if (!price.ok) return price;
+  return { ok: true as const, data: { ...parsed.data, priceCents: price.cents } };
+}
+
+/** Aluno da arena logada, com a turma; null se não existir ou for de outra arena. */
+async function studentOfVenue(studentId: unknown, venueId: string) {
+  if (typeof studentId !== "string" || !studentId || studentId.length > 64) return null;
+  const student = await prisma.classStudent.findUnique({
+    where: { id: studentId },
+    include: { class: { select: { id: true, venueId: true, billing: true, active: true, name: true } } },
+  });
+  if (!student || student.class.venueId !== venueId) return null;
+  return student;
 }
 
 function parseWeekdays(formData: FormData) {
@@ -118,6 +166,7 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
       endDate: null,
       notes: data.notes?.trim() || null,
       hourlyPriceCents: price.cents,
+      billing: parseBilling(formData),
       active: true,
     },
   });
@@ -199,6 +248,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       endMinute: data.endMinute,
       notes: data.notes?.trim() || null,
       hourlyPriceCents: price.cents,
+      billing: parseBilling(formData),
     },
   });
 
@@ -271,11 +321,60 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
     return { ok: false as const, error: "Turma não encontrada" };
   }
 
-  await prisma.classStudent.create({
+  if (group.billing === "venue") {
+    const enrollment = parseEnrollment(formData);
+    if (!enrollment.ok) return enrollment;
+    const e = enrollment.data;
+    await prisma.classStudent.create({
+      data: {
+        classId: group.id,
+        name: e.name,
+        phone: e.phone.trim(),
+        planMonths: e.planMonths,
+        priceCents: e.priceCents,
+        paymentMethod: e.paymentMethod,
+        dueDay: dayOfISO(e.nextDueDate),
+        nextDueDate: e.nextDueDate,
+      },
+    });
+  } else {
+    await prisma.classStudent.create({
+      data: {
+        classId: group.id,
+        name: parsed.data.name.trim(),
+        phone: parsed.data.phone.trim(),
+      },
+    });
+  }
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Dono altera a matrícula: plano, valor, forma e o próximo vencimento (ajuste manual). */
+export async function updateClassStudentAction(slug: string, formData: FormData) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+
+  const student = await studentOfVenue(formData.get("studentId"), gate.access.venueId);
+  if (!student || !student.active) return { ok: false as const, error: "Aluno não encontrado" };
+  if (student.class.billing !== "venue") {
+    return { ok: false as const, error: "Esta turma é do professor: não tem mensalidade" };
+  }
+
+  const enrollment = parseEnrollment(formData);
+  if (!enrollment.ok) return enrollment;
+  const e = enrollment.data;
+  await prisma.classStudent.update({
+    where: { id: student.id },
     data: {
-      classId: group.id,
-      name: parsed.data.name.trim(),
-      phone: parsed.data.phone.trim(),
+      name: e.name,
+      phone: e.phone.trim(),
+      planMonths: e.planMonths,
+      priceCents: e.priceCents,
+      paymentMethod: e.paymentMethod,
+      dueDay: dayOfISO(e.nextDueDate),
+      nextDueDate: e.nextDueDate,
     },
   });
 
@@ -283,23 +382,155 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
   return { ok: true as const };
 }
 
+/** Sem pagamentos: apaga. Com pagamentos: encerra a matrícula e mantém o histórico. */
 export async function removeClassStudentAction(slug: string, studentId: string) {
   const gate = await assertTurmas(slug);
   if (!gate.ok) return gate;
 
-  if (typeof studentId !== "string" || !studentId) {
-    return { ok: false as const, error: "Aluno não encontrado" };
-  }
+  const student = await studentOfVenue(studentId, gate.access.venueId);
+  if (!student) return { ok: false as const, error: "Aluno não encontrado" };
 
-  const student = await prisma.classStudent.findUnique({
-    where: { id: studentId },
-    include: { class: { select: { venueId: true } } },
+  const payments = await prisma.classPayment.count({ where: { studentId: student.id } });
+  if (payments === 0) {
+    await prisma.classStudent.delete({ where: { id: student.id } });
+  } else {
+    await prisma.classStudent.update({
+      where: { id: student.id },
+      data: { active: false, endedOn: nowInArenaTimeZone().date },
+    });
+  }
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/**
+ * Gerente ou dono registra que o aluno pagou. Pagamento completo cobre o período a partir do
+ * vencimento atual (dia fixo) e avança o vencimento; valor menor fica como parcial e não avança.
+ */
+export async function registerClassPaymentAction(slug: string, formData: FormData) {
+  const gate = await assertTurmas(slug, "manager");
+  if (!gate.ok) return gate;
+
+  const parsed = classPaymentSchema.safeParse({
+    studentId: formData.get("studentId"),
+    paidOn: formData.get("paidOn"),
+    paymentMethod: formData.get("paymentMethod"),
+    confirmPartial: formData.get("confirmPartial") || undefined,
   });
-  if (!student || student.class.venueId !== gate.access.venueId) {
-    return { ok: false as const, error: "Aluno não encontrado" };
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+  const amount = parseStudentPrice(formData, "amount");
+  if (!amount.ok) return { ok: false as const, error: "Valor pago inválido — use, por exemplo, 150 ou 1.200,50" };
+
+  const today = nowInArenaTimeZone().date;
+  if (parsed.data.paidOn > today) {
+    return { ok: false as const, error: "A data do pagamento não pode ser no futuro" };
   }
 
-  await prisma.classStudent.delete({ where: { id: studentId } });
+  const student = await studentOfVenue(parsed.data.studentId, gate.access.venueId);
+  if (!student || !student.active || !student.class.active) {
+    return { ok: false as const, error: "Aluno não encontrado" };
+  }
+  if (student.class.billing !== "venue") {
+    return { ok: false as const, error: "Esta turma é do professor: não tem mensalidade" };
+  }
+  if (!student.planMonths || !student.priceCents || !student.nextDueDate) {
+    return { ok: false as const, error: "Aluno sem plano: o dono precisa completar a matrícula" };
+  }
+
+  const partial = amount.cents < student.priceCents;
+  if (partial && parsed.data.confirmPartial !== "true") {
+    return {
+      ok: false as const,
+      needsConfirm: true as const,
+      error: `Valor menor que o do plano (${formatBRL(student.priceCents)}). Se confirmar, fica como pagamento parcial e o vencimento não avança.`,
+    };
+  }
+
+  const currentDue = student.nextDueDate;
+  const period = coveredPeriod(currentDue, student.planMonths, student.dueDay ?? dayOfISO(currentDue));
+
+  const result = await prisma.$transaction(async (tx) => {
+    if (!partial) {
+      // Trava otimista: dois cliques (ou gerente e dono juntos) não avançam o vencimento duas vezes.
+      const moved = await tx.classStudent.updateMany({
+        where: { id: student.id, active: true, nextDueDate: currentDue },
+        data: { nextDueDate: period.periodEnd },
+      });
+      if (moved.count === 0) return false;
+    }
+    await tx.classPayment.create({
+      data: {
+        venueId: gate.access.venueId,
+        studentId: student.id,
+        paidOn: parsed.data.paidOn,
+        amountCents: amount.cents,
+        method: parsed.data.paymentMethod,
+        periodStart: period.periodStart,
+        periodEnd: partial ? period.periodStart : period.periodEnd,
+        partial,
+        createdById: gate.access.userId,
+      },
+    });
+    return true;
+  });
+  if (!result) {
+    return { ok: false as const, error: "Este pagamento já foi registrado. Atualize a página." };
+  }
+
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const, nextDueDate: partial ? currentDue : period.periodEnd, partial };
+}
+
+/** Só o dono desfaz o último lançamento do aluno (fica no histórico como desfeito). */
+export async function voidClassPaymentAction(slug: string, paymentId: string) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+
+  if (typeof paymentId !== "string" || !paymentId || paymentId.length > 64) {
+    return { ok: false as const, error: "Pagamento não encontrado" };
+  }
+  const payment = await prisma.classPayment.findUnique({ where: { id: paymentId } });
+  if (!payment || payment.venueId !== gate.access.venueId || payment.voidedAt) {
+    return { ok: false as const, error: "Pagamento não encontrado" };
+  }
+  const latest = await prisma.classPayment.findFirst({
+    where: { studentId: payment.studentId, voidedAt: null },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  if (latest?.id !== payment.id) {
+    return { ok: false as const, error: "Só dá para desfazer o último pagamento do aluno" };
+  }
+
+  const dueRestored = await prisma.$transaction(async (tx) => {
+    await tx.classPayment.update({ where: { id: payment.id }, data: { voidedAt: new Date() } });
+    if (payment.partial) return true;
+    // Se o vencimento foi ajustado à mão depois, não mexe nele.
+    const back = await tx.classStudent.updateMany({
+      where: { id: payment.studentId, nextDueDate: payment.periodEnd },
+      data: { nextDueDate: payment.periodStart },
+    });
+    return back.count > 0;
+  });
+
+  revalidatePath(`/a/${slug}/admin`);
+  return {
+    ok: true as const,
+    notice: dueRestored ? undefined : "Pagamento desfeito. O vencimento foi ajustado à mão e não mudou.",
+  };
+}
+
+export async function updateClassGraceDaysAction(slug: string, formData: FormData) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+
+  const parsed = classGraceDaysSchema.safeParse(formData.get("classGraceDays"));
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Tolerância inválida" };
+  }
+  await prisma.venue.update({ where: { id: gate.access.venueId }, data: { classGraceDays: parsed.data } });
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
 }

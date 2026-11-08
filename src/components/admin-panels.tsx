@@ -11,6 +11,8 @@ import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { WhatsAppIcon } from "./whatsapp-icon";
+import { ClassBillingStudents } from "./class-billing";
+import type { ClassGroupDTO } from "./admin-classes";
 import {
   minuteToTime,
   timeToMinute,
@@ -97,6 +99,8 @@ export type BookingDTO = {
   fieldName?: string;
   /** Marcação de um evento (customerName = nome do evento) */
   eventId?: string | null;
+  /** Aula de uma turma */
+  classId?: string | null;
   /** Módulo Clientes: o que aconteceu na última reserva anterior da pessoa */
   historyFlag?: CustomerFlag | null;
   /** Usuário do painel que marcou (null = pelo link, turma, evento ou reserva antiga) */
@@ -118,6 +122,8 @@ export type VenueDTO = {
   publicMinNotice: ShiftNotice;
   /** Horário quebrado na reserva pelo link (início em hora e meia, duração de 1h30) */
   publicSlotRules: PublicSlotRules;
+  /** Turmas cobradas pela arena: dias de tolerância depois do vencimento */
+  classGraceDays: number;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
   logoUrl: string | null;
@@ -485,7 +491,13 @@ export function AdminSchedule({
   canConfirmBookings = false,
   canManageBookings = false,
   canEditMensalistas = false,
+  classGroups,
+  today,
 }: {
+  /** Módulo Turmas: aulas de turma cobrada pela arena mostram os alunos e as mensalidades */
+  classGroups?: ClassGroupDTO[];
+  /** Data de hoje no fuso da arena */
+  today?: string;
   fields: FieldDTO[];
   bookings: BookingDTO[];
   venue: VenueDTO;
@@ -808,6 +820,9 @@ export function AdminSchedule({
           comanda={selected && comandaSummaries ? comandaSummaries[comandaKey(selected)] : undefined}
           onOpenComanda={onOpenComanda}
           onOpenCustomer={onOpenCustomer}
+          classGroup={selected.classId ? classGroups?.find((c) => c.id === selected.classId) : undefined}
+          today={today}
+          canRegisterClassPayments={canCreateBookings}
           onClose={() => setSelected(null)}
         />
       )}
@@ -1306,6 +1321,9 @@ function BookingDetailSheet({
   comanda,
   onOpenComanda,
   onOpenCustomer,
+  classGroup,
+  today,
+  canRegisterClassPayments = false,
   onClose,
 }: {
   booking: BookingDTO;
@@ -1320,6 +1338,10 @@ function BookingDetailSheet({
   comanda?: ComandaSummary;
   onOpenComanda?: (bookingId: string) => void;
   onOpenCustomer?: (b: BookingDTO) => void;
+  /** Turma desta aula (se for de turma) */
+  classGroup?: ClassGroupDTO;
+  today?: string;
+  canRegisterClassPayments?: boolean;
   onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -1597,6 +1619,23 @@ function BookingDetailSheet({
 
         {error && (
           <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+        )}
+
+        {classGroup?.billing === "venue" && today && (
+          <div className="space-y-2 rounded-xl border border-line bg-white/80 p-3">
+            <p className="text-sm font-semibold text-ink">Alunos da turma</p>
+            <ClassBillingStudents
+              slug={slug}
+              classId={classGroup.id}
+              className={classGroup.name}
+              venueName={venue.name}
+              students={classGroup.students}
+              today={today}
+              graceDays={venue.classGraceDays}
+              canRegister={canRegisterClassPayments}
+              canEdit={false}
+            />
+          </div>
         )}
 
         <WhatsAppLink

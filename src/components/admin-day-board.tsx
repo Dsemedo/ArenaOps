@@ -311,6 +311,8 @@ export function AdminDayBoard({
           canConfirmBookings={canConfirmBookings}
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
+          classGroups={modules.turmas ? classGroups : undefined}
+          today={today}
         />
       )}
       {comandasOn && comandaBookingId && (
@@ -341,6 +343,7 @@ export function AdminDayBoard({
           slug={slug}
           fields={fields}
           venue={venue}
+          today={today}
           canEdit={canEditClasses}
         />
       )}

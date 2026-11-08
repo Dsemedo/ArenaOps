@@ -16,18 +16,23 @@ import {
   weekdayName,
 } from "@/lib/time";
 import { centsToInput, formatBRL, parseBRLToCents, priceForDuration } from "@/lib/money";
+import { CLASS_BILLING_OPTIONS, CLASS_GRACE_DAYS_MAX, type ClassBilling } from "@/lib/class-billing";
+import { updateClassGraceDaysAction } from "@/lib/class-actions";
 import { Button, Input, Select } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { Sheet } from "./admin-panels";
 import type { FieldDTO, VenueDTO } from "./admin-panels";
+import {
+  ClassBillingStudents,
+  StudentStatusBadge,
+  billingSummary,
+  withStatus,
+  type BillingStudentDTO,
+} from "./class-billing";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-export type ClassStudentDTO = {
-  id: string;
-  name: string;
-  phone: string;
-};
+export type ClassStudentDTO = BillingStudentDTO;
 
 export type ClassGroupDTO = {
   id: string;
@@ -45,6 +50,8 @@ export type ClassGroupDTO = {
   notes: string | null;
   /** Valor por hora (centavos); null = a combinar */
   hourlyPriceCents: number | null;
+  /** coach = professor cuida dos alunos; venue = arena controla mensalidades */
+  billing: ClassBilling;
   students: ClassStudentDTO[];
 };
 
@@ -79,9 +86,11 @@ function ClassFormFields({
     end: string;
     notes: string;
     price: string;
+    billing: ClassBilling;
   }>;
 }) {
   const selectedDays = new Set(initial?.weekdays ?? [new Date().getDay()]);
+  const [billing, setBilling] = useState<ClassBilling>(initial?.billing ?? "coach");
   const [startStr, setStartStr] = useState(initial?.start ?? times[0]);
   const [endStr, setEndStr] = useState(initial?.end ?? times[0]);
   const [priceStr, setPriceStr] = useState(initial?.price ?? "");
@@ -164,6 +173,19 @@ function ClassFormFields({
       />
       <Input label="Professor (opcional)" name="coachName" defaultValue={initial?.coachName} />
       <PhoneInput label="Telefone do professor" name="coachPhone" defaultValue={initial?.coachPhone} />
+      <Select
+        label="Quem cobra os alunos"
+        name="billing"
+        value={billing}
+        onChange={(e) => setBilling(e.target.value === "venue" ? "venue" : "coach")}
+        hint={CLASS_BILLING_OPTIONS.find((o) => o.value === billing)?.hint}
+      >
+        {CLASS_BILLING_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
       <div className="grid grid-cols-2 gap-2">
         <Input
           label="Capacidade"
@@ -173,17 +195,113 @@ function ClassFormFields({
           max={200}
           defaultValue={initial?.capacity}
         />
-        <Input
-          label="Vagas preenchidas"
-          name="filledSpots"
-          type="number"
-          min={0}
-          max={200}
-          defaultValue={initial?.filledSpots ?? "0"}
-        />
+        {billing === "coach" ? (
+          <Input
+            label="Vagas preenchidas"
+            name="filledSpots"
+            type="number"
+            min={0}
+            max={200}
+            defaultValue={initial?.filledSpots ?? "0"}
+          />
+        ) : (
+          <>
+            <input type="hidden" name="filledSpots" value={initial?.filledSpots ?? "0"} />
+            <p className="self-end pb-2 text-xs text-muted">Vagas contadas pelos alunos matriculados.</p>
+          </>
+        )}
       </div>
       <Input label="Observações" name="notes" defaultValue={initial?.notes} />
     </>
+  );
+}
+
+/** Quem das turmas cobradas pela arena precisa de atenção (bloqueado, atrasado, vence em breve). */
+function BillingOverview({
+  slug,
+  classes,
+  today,
+  graceDays,
+  canEdit,
+  onOpenClass,
+}: {
+  slug: string;
+  classes: ClassGroupDTO[];
+  today: string;
+  graceDays: number;
+  canEdit: boolean;
+  onOpenClass: (classId: string) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [graceError, setGraceError] = useState<string | null>(null);
+  const [editingGrace, setEditingGrace] = useState(false);
+  const attention = classes
+    .flatMap((c) => withStatus(c.students, today, graceDays).map((s) => ({ ...s, classId: c.id, className: c.name })))
+    .filter((s) => s.status === "blocked" || s.status === "late" || s.status === "due_soon");
+
+  function saveGrace(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setGraceError(null);
+    startTransition(async () => {
+      const result = await updateClassGraceDaysAction(slug, fd);
+      if (!result.ok) setGraceError(result.error);
+      else setEditingGrace(false);
+    });
+  }
+
+  return (
+    <section className="space-y-2 rounded-2xl border border-line bg-white/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-base font-bold text-ink">Mensalidades</h3>
+        {canEdit && !editingGrace && (
+          <button type="button" className="text-xs font-semibold text-muted underline" onClick={() => setEditingGrace(true)}>
+            Tolerância: {graceDays} {graceDays === 1 ? "dia" : "dias"}
+          </button>
+        )}
+      </div>
+      {canEdit && editingGrace && (
+        <form onSubmit={saveGrace} className="flex items-end gap-2">
+          <Input
+            label="Dias depois do vencimento até bloquear"
+            name="classGraceDays"
+            type="number"
+            min={0}
+            max={CLASS_GRACE_DAYS_MAX}
+            defaultValue={graceDays}
+            className="w-24"
+          />
+          <Button type="submit" disabled={pending}>
+            {pending ? "Salvando…" : "Salvar"}
+          </Button>
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => setEditingGrace(false)}>
+            Cancelar
+          </Button>
+        </form>
+      )}
+      {graceError && <p className="text-sm text-danger">{graceError}</p>}
+      {attention.length === 0 ? (
+        <p className="text-sm text-muted">Todos os alunos estão em dia.</p>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/80">
+          {attention.map((s) => (
+            <li key={s.id}>
+              <button
+                type="button"
+                onClick={() => onOpenClass(s.classId)}
+                className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-lime-soft/40"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">{s.name}</span>
+                  <span className="block text-xs text-muted">{s.className}</span>
+                </span>
+                <StudentStatusBadge status={s.status} nextDueDate={s.nextDueDate} today={today} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -192,12 +310,15 @@ export function AdminClassesPanel({
   slug,
   fields,
   venue,
+  today,
   canEdit = false,
 }: {
   classes: ClassGroupDTO[];
   slug: string;
   fields: FieldDTO[];
   venue: VenueDTO;
+  /** Data de hoje no fuso da arena (situação das mensalidades) */
+  today: string;
   canEdit?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -339,6 +460,20 @@ export function AdminClassesPanel({
         </p>
       )}
 
+      {sorted.some((c) => c.billing === "venue") && (
+        <BillingOverview
+          slug={slug}
+          classes={sorted.filter((c) => c.billing === "venue")}
+          today={today}
+          graceDays={venue.classGraceDays}
+          canEdit={canEdit}
+          onOpenClass={(id) => {
+            setError(null);
+            setStudentsId(id);
+          }}
+        />
+      )}
+
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line bg-white/50 p-6 text-center text-sm text-muted">
           {canEdit
@@ -369,15 +504,48 @@ export function AdminClassesPanel({
                   {[c.coachName, c.coachPhone].filter(Boolean).join(" · ")}
                 </p>
               )}
-              <p className="mt-1 text-xs text-muted">
-                {c.capacity !== null
-                  ? `${c.filledSpots} de ${c.capacity} vagas preenchidas`
-                  : `${c.filledSpots} ${c.filledSpots === 1 ? "vaga preenchida" : "vagas preenchidas"}`}
-                {c.students.length > 0
-                  ? ` · ${c.students.length} ${c.students.length === 1 ? "aluno" : "alunos"} na lista`
-                  : ""}
-                {c.notes?.trim() ? ` · ${c.notes}` : ""}
-              </p>
+              {c.billing === "venue" ? (
+                <p className="mt-1 text-xs text-muted">
+                  Arena cobra os alunos ·{" "}
+                  {c.capacity !== null
+                    ? `${c.students.length} de ${c.capacity} vagas`
+                    : `${c.students.length} ${c.students.length === 1 ? "aluno" : "alunos"}`}
+                  {c.notes?.trim() ? ` · ${c.notes}` : ""}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  {c.capacity !== null
+                    ? `${c.filledSpots} de ${c.capacity} vagas preenchidas`
+                    : `${c.filledSpots} ${c.filledSpots === 1 ? "vaga preenchida" : "vagas preenchidas"}`}
+                  {c.students.length > 0
+                    ? ` · ${c.students.length} ${c.students.length === 1 ? "aluno" : "alunos"} na lista`
+                    : ""}
+                  {c.notes?.trim() ? ` · ${c.notes}` : ""}
+                </p>
+              )}
+              {c.billing === "venue" &&
+                (() => {
+                  const summary = billingSummary(c.students, today, venue.classGraceDays);
+                  return summary.text ? (
+                    <p className={`mt-1 text-xs font-semibold ${summary.urgent ? "text-danger" : "text-amber-800"}`}>
+                      {summary.text}
+                    </p>
+                  ) : null;
+                })()}
+              {!canEdit && c.billing === "venue" && (
+                <div className="mt-3">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setError(null);
+                      setStudentsId(c.id);
+                    }}
+                  >
+                    Alunos…
+                  </Button>
+                </div>
+              )}
               {canEdit && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button
@@ -456,6 +624,7 @@ export function AdminClassesPanel({
                 end: minuteToTime(editing.endMinute),
                 notes: editing.notes ?? undefined,
                 price: centsToInput(editing.hourlyPriceCents),
+                billing: editing.billing,
               }}
             />
             <Button type="submit" disabled={pending} className="w-full">
@@ -465,7 +634,23 @@ export function AdminClassesPanel({
         </Sheet>
       )}
 
-      {canEdit && managing && (
+      {managing && managing.billing === "venue" && (
+        <Sheet onClose={() => !pending && setStudentsId(null)} title={`Alunos · ${managing.name}`}>
+          <ClassBillingStudents
+            slug={slug}
+            classId={managing.id}
+            className={managing.name}
+            venueName={venue.name}
+            students={managing.students}
+            today={today}
+            graceDays={venue.classGraceDays}
+            canRegister={canEdit}
+            canEdit={canEdit}
+          />
+        </Sheet>
+      )}
+
+      {canEdit && managing && managing.billing === "coach" && (
         <Sheet onClose={() => !pending && setStudentsId(null)} title={`Alunos · ${managing.name}`}>
           <div className="space-y-3">
             <p className="text-xs text-muted">

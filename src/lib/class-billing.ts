@@ -1,0 +1,149 @@
+/** Mensalidades de turmas cobradas pela arena. Sem acesso a banco: usado no servidor e na tela. */
+
+export const CLASS_BILLING_OPTIONS = [
+  { value: "coach", label: "Professor", hint: "O professor aluga o horário e cuida dos alunos." },
+  { value: "venue", label: "Arena", hint: "A arena cobra os alunos: plano, vencimento e atrasos." },
+] as const;
+export type ClassBilling = (typeof CLASS_BILLING_OPTIONS)[number]["value"];
+
+export function isClassBilling(value: unknown): value is ClassBilling {
+  return value === "coach" || value === "venue";
+}
+
+export const PLAN_OPTIONS = [
+  { months: 1, label: "Mensal" },
+  { months: 3, label: "Trimestral" },
+  { months: 6, label: "Semestral" },
+  { months: 12, label: "Anual" },
+] as const;
+export type PlanMonths = (typeof PLAN_OPTIONS)[number]["months"];
+
+export function isPlanMonths(value: unknown): value is PlanMonths {
+  return PLAN_OPTIONS.some((p) => p.months === value);
+}
+
+export function planLabel(months: number | null | undefined): string {
+  return PLAN_OPTIONS.find((p) => p.months === months)?.label ?? "Sem plano";
+}
+
+export const STUDENT_PAYMENT_METHODS = [
+  { value: "pix", label: "Pix" },
+  { value: "cash", label: "Dinheiro" },
+  { value: "card", label: "Cartão" },
+  { value: "card_recurring", label: "Cartão recorrente" },
+  { value: "transfer", label: "Transferência" },
+] as const;
+export type StudentPaymentMethod = (typeof STUDENT_PAYMENT_METHODS)[number]["value"];
+
+export function isStudentPaymentMethod(value: unknown): value is StudentPaymentMethod {
+  return STUDENT_PAYMENT_METHODS.some((m) => m.value === value);
+}
+
+export function studentPaymentMethodLabel(value: string | null | undefined): string {
+  return STUDENT_PAYMENT_METHODS.find((m) => m.value === value)?.label ?? "Não informada";
+}
+
+export const CLASS_GRACE_DAYS_MAX = 30;
+/** Aviso amarelo a partir de quantos dias antes do vencimento. */
+export const DUE_SOON_DAYS = 3;
+
+function parts(dateISO: string) {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  return { y, m, d };
+}
+
+function iso(y: number, m: number, d: number) {
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function daysInMonth(y: number, m: number) {
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** Dias de `from` até `to` (negativo se `to` já passou). */
+export function daysBetweenISO(from: string, to: string): number {
+  const a = parts(from);
+  const b = parts(to);
+  return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000);
+}
+
+export function dayOfISO(dateISO: string): number {
+  return parts(dateISO).d;
+}
+
+/**
+ * Soma meses mantendo o dia fixo do vencimento: dia 31 vira o último dia dos meses curtos,
+ * sem "escorregar" (31/01 → 28/02 → 31/03).
+ */
+export function addMonthsOnDueDay(dateISO: string, months: number, dueDay: number): string {
+  const { y, m } = parts(dateISO);
+  const total = y * 12 + (m - 1) + months;
+  const ty = Math.floor(total / 12);
+  const tm = (total % 12) + 1;
+  return iso(ty, tm, Math.min(dueDay, daysInMonth(ty, tm)));
+}
+
+/** Período que um pagamento completo cobre, começando no vencimento atual. */
+export function coveredPeriod(nextDueDate: string, planMonths: number, dueDay: number) {
+  return { periodStart: nextDueDate, periodEnd: addMonthsOnDueDay(nextDueDate, planMonths, dueDay) };
+}
+
+export type StudentStatus = "no_plan" | "ok" | "due_soon" | "late" | "blocked";
+
+export function studentStatus(
+  s: { planMonths: number | null; nextDueDate: string | null },
+  today: string,
+  graceDays: number,
+): StudentStatus {
+  if (!s.planMonths || !s.nextDueDate) return "no_plan";
+  const untilDue = daysBetweenISO(today, s.nextDueDate);
+  if (untilDue > DUE_SOON_DAYS) return "ok";
+  if (untilDue >= 0) return "due_soon";
+  return -untilDue > graceDays ? "blocked" : "late";
+}
+
+/** Ordem para listar: quem precisa de atenção primeiro. */
+export const STATUS_SEVERITY: Record<StudentStatus, number> = {
+  blocked: 0,
+  late: 1,
+  due_soon: 2,
+  ok: 3,
+  no_plan: 4,
+};
+
+function shortDate(dateISO: string) {
+  const { d, m } = parts(dateISO);
+  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
+export function studentStatusLabel(status: StudentStatus, nextDueDate: string | null, today: string): string {
+  if (status === "no_plan" || !nextDueDate) return "Sem plano";
+  const untilDue = daysBetweenISO(today, nextDueDate);
+  switch (status) {
+    case "ok":
+      return `Em dia · vence ${shortDate(nextDueDate)}`;
+    case "due_soon":
+      return untilDue === 0 ? "Vence hoje" : `Vence em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(nextDueDate)})`;
+    case "late":
+      return `Atrasado desde ${shortDate(nextDueDate)}`;
+    case "blocked":
+      return `Bloqueado · não pagou desde ${shortDate(nextDueDate)}`;
+  }
+}
+
+export function billingMessage(input: {
+  studentName: string;
+  className: string;
+  venueName: string;
+  status: StudentStatus;
+  nextDueDate: string | null;
+  amountLabel: string | null;
+}): string {
+  const who = input.studentName.trim() ? `Olá ${input.studentName.trim()}!` : "Olá!";
+  const value = input.amountLabel ? ` (${input.amountLabel})` : "";
+  const due = input.nextDueDate ? shortDate(input.nextDueDate) : "";
+  if (input.status === "late" || input.status === "blocked") {
+    return `${who} Aqui é da ${input.venueName}. A mensalidade da turma ${input.className}${value} venceu em ${due} e ainda não consta como paga. Pode regularizar para continuar as aulas?`;
+  }
+  return `${who} Aqui é da ${input.venueName}. Lembrete: a mensalidade da turma ${input.className}${value} vence em ${due}.`;
+}

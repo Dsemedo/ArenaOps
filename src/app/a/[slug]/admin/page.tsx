@@ -108,7 +108,34 @@ export default async function AdminPage({
         ? prisma.classGroup.findMany({
             where: { venueId: venue.id, active: true },
             include: {
-              students: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, phone: true } },
+              students: {
+                where: { active: true },
+                orderBy: { createdAt: "asc" },
+                select: {
+                  id: true,
+                  name: true,
+                  phone: true,
+                  planMonths: true,
+                  priceCents: true,
+                  paymentMethod: true,
+                  nextDueDate: true,
+                  payments: {
+                    orderBy: { createdAt: "desc" },
+                    take: 12,
+                    select: {
+                      id: true,
+                      paidOn: true,
+                      amountCents: true,
+                      method: true,
+                      periodStart: true,
+                      periodEnd: true,
+                      partial: true,
+                      voidedAt: true,
+                      createdBy: { select: { name: true } },
+                    },
+                  },
+                },
+              },
             },
             orderBy: [{ startMinute: "asc" }, { name: "asc" }],
           })
@@ -220,6 +247,7 @@ export default async function AdminPage({
     pricing: venuePricing(modules.precos, venue.sandPrices),
     publicMinNotice: venueShiftNotice(venue),
     publicSlotRules: publicSlotRules(venue),
+    classGraceDays: venue.classGraceDays,
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
@@ -279,6 +307,7 @@ export default async function AdminPage({
     notRealized: b.notRealizedAt !== null,
     fieldName: fieldNameById.get(b.fieldId),
     eventId: b.eventId,
+    classId: b.classId,
     historyFlag: historyFlags[b.id] ?? null,
     createdByName: b.createdBy?.name ?? null,
   }));
@@ -368,7 +397,27 @@ export default async function AdminPage({
     endMinute: c.endMinute,
     notes: c.notes,
     hourlyPriceCents: c.hourlyPriceCents,
-    students: c.students,
+    billing: c.billing === "venue" ? ("venue" as const) : ("coach" as const),
+    students: c.students.map((s) => ({
+      id: s.id,
+      name: s.name,
+      phone: s.phone,
+      planMonths: s.planMonths,
+      priceCents: s.priceCents,
+      paymentMethod: s.paymentMethod,
+      nextDueDate: s.nextDueDate,
+      payments: s.payments.map((p) => ({
+        id: p.id,
+        paidOn: p.paidOn,
+        amountCents: p.amountCents,
+        method: p.method,
+        periodStart: p.periodStart,
+        periodEnd: p.periodEnd,
+        partial: p.partial,
+        voided: p.voidedAt !== null,
+        createdByName: p.createdBy?.name ?? null,
+      })),
+    })),
   }));
 
   const toClosureDTO = (c: (typeof dayClosureRows)[number]) => ({
