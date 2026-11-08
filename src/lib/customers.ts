@@ -54,18 +54,23 @@ export function customerRecordKey(customerId: string): string {
   return CUSTOMER_RECORD_PREFIX + customerId;
 }
 
+/** Com 1 dígito quase todo telefone bate (todo celular tem 9). */
+const PHONE_SEARCH_MIN_DIGITS = 2;
+
 /** Busca por nome ou por qualquer pedaço do telefone, escrito com ou sem +55, DDD com zero, traços e espaços. */
 export function matchesCustomerSearch(c: { name: string; phone: string }, query: string): boolean {
   const q = query.trim();
   if (!q) return true;
   const digits = q.replace(/\D/g, "");
-  if (digits.length >= 3) {
+  if (digits.length >= PHONE_SEARCH_MIN_DIGITS) {
     const phone = c.phone.replace(/\D/g, "");
     const national = normalizePhone(c.phone) ?? phone;
     // "55" no começo pode ser o código do país ou o DDD 55: tenta com e sem.
     const variants = [digits, digits.replace(/^0+/, "")];
     if (digits.startsWith("55")) variants.push(digits.slice(2).replace(/^0+/, ""));
-    if (variants.some((d) => d.length >= 3 && (national.includes(d) || phone.includes(d)))) return true;
+    if (variants.some((d) => d.length >= PHONE_SEARCH_MIN_DIGITS && (national.includes(d) || phone.includes(d)))) {
+      return true;
+    }
   }
   return normalizeCustomerName(c.name).includes(normalizeCustomerName(q));
 }
