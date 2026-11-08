@@ -318,11 +318,13 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
             {venue.members.map((m) => (
               <li
                 key={m.id}
-                className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink">{m.user.name}</p>
-                  <p className="text-xs text-muted">{m.user.email}</p>
+                <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+                  <p className="truncate text-sm font-medium text-ink">{m.user.name}</p>
+                  <p className="truncate text-xs text-muted" title={m.user.email}>
+                    {m.user.email}
+                  </p>
                 </div>
                 <select
                   className="rounded-lg border border-line bg-white px-2 py-1.5 text-xs font-semibold text-ink"

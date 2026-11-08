@@ -148,6 +148,7 @@ export function AdminDayBoard({
   dayClosures = [],
   upcomingClosures = [],
   today,
+  nowMinute,
   modules,
   canConfigure = false,
   canCreateBookings = false,
@@ -180,6 +181,8 @@ export function AdminDayBoard({
   upcomingClosures?: ClosureDTO[];
   /** Hoje no fuso da arena */
   today: string;
+  /** Minuto do dia agora, no fuso da arena (quem já começou e não pagou fica "a receber") */
+  nowMinute: number;
   modules: Record<VenueModuleId, boolean>;
   canConfigure?: boolean;
   canCreateBookings?: boolean;
@@ -313,6 +316,7 @@ export function AdminDayBoard({
           canEditMensalistas={canEditMensalistas}
           classGroups={modules.turmas ? classGroups : undefined}
           today={today}
+          nowMinute={nowMinute}
         />
       )}
       {comandasOn && comandaBookingId && (

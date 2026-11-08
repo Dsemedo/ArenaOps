@@ -26,6 +26,7 @@ model User {
   bookingsCreated Booking[]      @relation("BookingCreatedBy")
   seriesCreated   WeeklySeries[] @relation("SeriesCreatedBy")
   classPaymentsCreated ClassPayment[] @relation("ClassPaymentCreatedBy")
+  bookingsPaid    Booking[]      @relation("BookingPaidBy")
 }
 
 /// Tentativas de login recentes, para limitar força bruta. `key` = "email:<sha256>" ou "ip:<endereço>".
@@ -134,6 +135,8 @@ model Venue {
   currentPeriodEnd   String?
   /// Turmas cobradas pela arena: dias depois do vencimento até o aluno aparecer como bloqueado
   classGraceDays     Int      @default(5)
+  /// "Recebi o pagamento" na Agenda vale a partir deste dia (yyyy-MM-dd); antes, conta como pago
+  paymentTrackingSince String @default(dbgenerated("to_char((now() AT TIME ZONE 'America/Sao_Paulo'::text), 'YYYY-MM-DD'::text)"))
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]
@@ -350,6 +353,8 @@ model Booking {
   mpPaymentId     String?
   /// Quando o pagamento online foi confirmado
   paidAt          DateTime?
+  /// Quem marcou "Recebi o pagamento" no painel (null = Mercado Pago ou não pago)
+  paidById        String?
   /// Turma que originou esta marcação (recurrence = "class")
   classId         String?
   /// Evento que ocupa este espaço (recurrence = "event"); customerName guarda o nome do evento
@@ -359,6 +364,7 @@ model Booking {
   classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
   event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
   createdBy       User?       @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  paidBy          User?       @relation("BookingPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
   comanda         Comanda?
 
   @@unique([seriesId, date])

@@ -12,6 +12,7 @@ import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { PhoneInput } from "./phone-input";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { ClassBillingStudents } from "./class-billing";
+import { PAY_STATE_LABEL, bookingPayState, type BookingPayState } from "@/lib/booking-payment";
 import type { ClassGroupDTO } from "./admin-classes";
 import {
   minuteToTime,
@@ -29,7 +30,9 @@ import {
   createBookingAction,
   createWeeklySeriesAction,
   endWeeklySeriesAction,
+  markBookingPaidAction,
   setBookingNotRealizedAction,
+  unmarkBookingPaidAction,
   updateBookingAction,
   updateWeeklySeriesAction,
 } from "@/lib/actions";
@@ -105,6 +108,8 @@ export type BookingDTO = {
   historyFlag?: CustomerFlag | null;
   /** Usuário do painel que marcou (null = pelo link, turma, evento ou reserva antiga) */
   createdByName?: string | null;
+  /** Quem marcou "Recebi o pagamento" (null = Mercado Pago ou não pago) */
+  paidByName?: string | null;
 };
 
 export type VenueDTO = {
@@ -124,6 +129,8 @@ export type VenueDTO = {
   publicSlotRules: PublicSlotRules;
   /** Turmas cobradas pela arena: dias de tolerância depois do vencimento */
   classGraceDays: number;
+  /** "Recebi o pagamento" vale a partir deste dia; antes, a marcação conta como paga */
+  paymentTrackingSince: string;
   publicBookingEnabled: boolean;
   publicBookingAvailable: boolean;
   logoUrl: string | null;
@@ -402,11 +409,52 @@ function PaymentTag({ method, paymentStatus }: { method: string; paymentStatus?:
   return <Badge tone="default">{paymentMethodLabel(method)}</Badge>;
 }
 
-/** "R$ 160,00 · Pix · Futevôlei · com bola" */
-function bookingPaymentLine(b: BookingDTO) {
+/** Formas para "Recebi o pagamento" (sem "a combinar" e sem Mercado Pago, que confirma sozinho). */
+const RECEIVED_METHOD_OPTIONS = PAYMENT_METHODS.filter((m) => m.value !== "unpaid" && m.value !== "mercadopago");
+
+const PAY_STATE_STYLE: Record<BookingPayState, { card: string; pill: string; icon: string; text: string }> = {
+  paid: {
+    card: "border-l-[6px] border-l-turf bg-lime-soft/60",
+    pill: "bg-turf text-on-turf",
+    icon: "✓",
+    text: "text-turf",
+  },
+  due: {
+    card: "border-l-[6px] border-l-amber-500 bg-amber-50",
+    pill: "bg-amber-400 text-amber-950",
+    icon: "⏱",
+    text: "text-amber-800",
+  },
+  awaiting_online: {
+    card: "border-l-[6px] border-l-amber-500 bg-amber-50",
+    pill: "bg-amber-400 text-amber-950",
+    icon: "⏱",
+    text: "text-amber-800",
+  },
+  missed: {
+    card: "border-l-[6px] border-l-danger bg-danger/5",
+    pill: "bg-danger text-white",
+    icon: "✕",
+    text: "text-danger",
+  },
+  none: { card: "bg-white", pill: "", icon: "", text: "" },
+};
+
+function payStateLabel(b: BookingDTO, state: BookingPayState): string | null {
+  if (state === "none") return null;
+  if (state === "paid") {
+    return b.paymentMethod && b.paymentMethod !== "unpaid"
+      ? `${PAY_STATE_LABEL.paid} · ${paymentMethodLabel(b.paymentMethod)}`
+      : PAY_STATE_LABEL.paid;
+  }
+  return PAY_STATE_LABEL[state];
+}
+
+/** "R$ 160,00 · Futevôlei · com bola"; sem situação de pagamento, mostra a forma combinada ("Pix"). */
+function bookingPaymentLine(b: BookingDTO, state: BookingPayState) {
   return [
     b.priceCents !== null ? formatBRL(b.priceCents) : null,
-    paymentMethodLabel(b.paymentMethod),
+    state === "none" && b.paymentMethod !== "unpaid" ? paymentMethodLabel(b.paymentMethod) : null,
     sandSportLabel(b.sandSport),
     b.ballRentalCents !== null ? "com bola" : null,
   ]
@@ -493,11 +541,14 @@ export function AdminSchedule({
   canEditMensalistas = false,
   classGroups,
   today,
+  nowMinute = 0,
 }: {
   /** Módulo Turmas: aulas de turma cobrada pela arena mostram os alunos e as mensalidades */
   classGroups?: ClassGroupDTO[];
   /** Data de hoje no fuso da arena */
   today?: string;
+  /** Minuto do dia agora, no fuso da arena */
+  nowMinute?: number;
   fields: FieldDTO[];
   bookings: BookingDTO[];
   venue: VenueDTO;
@@ -534,6 +585,19 @@ export function AdminSchedule({
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const fieldCategories = [...new Set(activeFields.map((f) => f.category))];
   const confirmed = bookings.filter((b) => b.status === "confirmed");
+  const venueBilledClassIds = new Set((classGroups ?? []).filter((c) => c.billing === "venue").map((c) => c.id));
+  const payStateOf = (b: BookingDTO): BookingPayState =>
+    bookingPayState(
+      {
+        date: b.date,
+        startMinute: b.startMinute,
+        paymentStatus: b.paymentStatus,
+        notRealized: b.notRealized,
+        chargedElsewhere: !!b.eventId || (!!b.classId && venueBilledClassIds.has(b.classId)),
+      },
+      { date: today ?? date, minute: nowMinute },
+      venue.paymentTrackingSince,
+    );
   const dayHours = hoursOnDate(venue.weekHours, date);
   const openM = (dayHours?.open ?? venue.openHour) * 60;
   const closeM = (dayHours?.close ?? venue.closeHour) * 60;
@@ -777,6 +841,7 @@ export function AdminSchedule({
                     comandaSummaries={comandaSummaries}
                     venueName={venue.name}
                     canCreate={canCreateBookings}
+                    payStateOf={payStateOf}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -822,6 +887,8 @@ export function AdminSchedule({
           onOpenCustomer={onOpenCustomer}
           classGroup={selected.classId ? classGroups?.find((c) => c.id === selected.classId) : undefined}
           today={today}
+          payState={payStateOf(selected)}
+          chargeable={!selected.eventId && !(selected.classId && venueBilledClassIds.has(selected.classId))}
           canRegisterClassPayments={canCreateBookings}
           onClose={() => setSelected(null)}
         />
@@ -839,6 +906,7 @@ function Timeline({
   comandaSummaries,
   venueName,
   canCreate = false,
+  payStateOf,
   onBookingClick,
   onGapClick,
 }: {
@@ -848,6 +916,7 @@ function Timeline({
   comandaSummaries?: Record<string, ComandaSummary>;
   venueName: string;
   canCreate?: boolean;
+  payStateOf: (b: BookingDTO) => BookingPayState;
   onBookingClick: (b: BookingDTO) => void;
   onGapClick: (g: { startMinute: number; endMinute: number }) => void;
 }) {
@@ -913,12 +982,15 @@ function Timeline({
         }
         const b = item.booking;
         const waMessage = `Olá ${b.responsibleName}! Aqui é da Arena ${venueName} — sobre seu horário ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}.`;
+        const state = payStateOf(b);
+        const payLabel = payStateLabel(b, state);
+        const line = bookingPaymentLine(b, state);
         return (
           <li key={b.id} className="flex gap-1.5">
             <button
               type="button"
               onClick={() => onBookingClick(b)}
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-turf/15 bg-white px-3 py-2.5 text-left transition hover:border-turf/40 sm:items-start sm:py-3 sm:shadow-sm"
+              className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-turf/15 px-3 py-2.5 text-left transition hover:border-turf/40 sm:items-start sm:py-3 sm:shadow-sm ${PAY_STATE_STYLE[state].card}`}
             >
               <span className="shrink-0 font-sans text-sm font-bold tabular-nums text-turf">
                 <span className="sm:hidden">
@@ -939,11 +1011,18 @@ function Timeline({
                   {b.eventId && <EventTag />}
                   {comandaSummaries?.[comandaKey(b)] && <ComandaTag summary={comandaSummaries[comandaKey(b)]} />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
-                  {b.notRealized && <NotRealizedTag />}
                   {b.historyFlag && <HistoryFlagTag flag={b.historyFlag} />}
                 </span>
-                <span className="mt-0.5 block truncate text-xs tabular-nums text-ink">
-                  {bookingPaymentLine(b)}
+                <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs tabular-nums text-ink">
+                  {payLabel && (
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[0.7rem] font-bold ${PAY_STATE_STYLE[state].pill}`}
+                    >
+                      <span aria-hidden>{PAY_STATE_STYLE[state].icon}</span>
+                      {payLabel}
+                    </span>
+                  )}
+                  <span className="min-w-0 truncate">{line}</span>
                 </span>
                 {(b.customerPhone || b.notes?.trim()) && (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
@@ -1323,9 +1402,15 @@ function BookingDetailSheet({
   onOpenCustomer,
   classGroup,
   today,
+  payState = "none",
+  chargeable = true,
   canRegisterClassPayments = false,
   onClose,
 }: {
+  /** Situação de pagamento desta marcação na Agenda */
+  payState?: BookingPayState;
+  /** Falso para evento e aula de turma cobrada pela arena (pagamento é em outro lugar) */
+  chargeable?: boolean;
   booking: BookingDTO;
   slug: string;
   fields: FieldDTO[];
@@ -1385,6 +1470,34 @@ function BookingDetailSheet({
   }
 
   const gameEnded = hasEnded(booking.date, booking.endMinute);
+  const [receiving, setReceiving] = useState(false);
+  const [receivedMethod, setReceivedMethod] = useState<string>(
+    RECEIVED_METHOD_OPTIONS.some((m) => m.value === booking.paymentMethod) ? booking.paymentMethod : "pix",
+  );
+
+  function runMarkPaid() {
+    setError(null);
+    startTransition(async () => {
+      const result = await markBookingPaidAction(slug, booking.id, receivedMethod);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+    });
+  }
+
+  function runUnmarkPaid() {
+    setError(null);
+    startTransition(async () => {
+      const result = await unmarkBookingPaidAction(slug, booking.id);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+    });
+  }
 
   function runNotRealized(value: boolean) {
     setError(null);
@@ -1531,7 +1644,7 @@ function BookingDetailSheet({
             {booking.ballRentalCents !== null && <BallRentalTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             {booking.notRealized && <NotRealizedTag />}
-            <PaymentTag method={booking.paymentMethod} paymentStatus={booking.paymentStatus} />
+            {!chargeable && <PaymentTag method={booking.paymentMethod} paymentStatus={booking.paymentStatus} />}
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
             {minuteToTime(booking.startMinute)} – {minuteToTime(booking.endMinute)}
@@ -1619,6 +1732,74 @@ function BookingDetailSheet({
 
         {error && (
           <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+        )}
+
+        {chargeable && booking.status === "confirmed" && (
+          <div
+            className={`space-y-2 rounded-xl border p-3 ${
+              payState === "paid"
+                ? "border-turf/30 bg-lime-soft/50"
+                : payState === "missed"
+                  ? "border-danger/30 bg-danger/5"
+                  : payState === "none"
+                    ? "border-line bg-white/80"
+                    : "border-amber-300 bg-amber-50"
+            }`}
+          >
+            {payState === "paid" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-turf">
+                  {payStateLabel(booking, "paid")}
+                  {booking.paidByName && (
+                    <span className="font-normal text-muted"> · por {booking.paidByName}</span>
+                  )}
+                </p>
+                {canManageBookings && booking.paidByName && (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-muted underline"
+                    disabled={pending}
+                    onClick={runUnmarkPaid}
+                  >
+                    Desfazer pagamento
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {payState !== "none" && (
+                  <p className={`text-sm font-semibold ${PAY_STATE_STYLE[payState].text}`}>
+                    {PAY_STATE_LABEL[payState]}
+                    {payState === "missed" ? " — desfaça abaixo se a pessoa acertar depois" : ""}
+                  </p>
+                )}
+                {canConfirmBookings && payState !== "missed" &&
+                  (receiving ? (
+                    <div className="flex items-end gap-2">
+                      <Select
+                        label="Recebeu em"
+                        value={receivedMethod}
+                        onChange={(e) => setReceivedMethod(e.target.value)}
+                        className="flex-1"
+                      >
+                        {RECEIVED_METHOD_OPTIONS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <Button type="button" disabled={pending} onClick={runMarkPaid}>
+                        {pending ? "Salvando…" : "Confirmar"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button type="button" variant="primary" className="w-full" disabled={pending} onClick={() => setReceiving(true)}>
+                      Recebi o pagamento
+                    </Button>
+                  ))}
+              </>
+            )}
+          </div>
         )}
 
         {classGroup?.billing === "venue" && today && (

@@ -90,7 +90,7 @@ export default async function AdminPage({
           fieldId: { in: fieldIds },
           status: "confirmed",
         },
-        include: { createdBy: { select: { name: true } } },
+        include: { createdBy: { select: { name: true } }, paidBy: { select: { name: true } } },
         orderBy: { startMinute: "asc" },
       }),
       getBlockedMensalistasForDate(venue.id, date),
@@ -248,6 +248,7 @@ export default async function AdminPage({
     publicMinNotice: venueShiftNotice(venue),
     publicSlotRules: publicSlotRules(venue),
     classGraceDays: venue.classGraceDays,
+    paymentTrackingSince: venue.paymentTrackingSince,
     publicBookingEnabled: venue.publicBookingEnabled,
     publicBookingAvailable: isFeatureEnabled("publicBooking", venue.slug),
     logoUrl: venue.logo ? venueLogoUrl(venue.slug, venue.logo.updatedAt) : null,
@@ -310,6 +311,7 @@ export default async function AdminPage({
     classId: b.classId,
     historyFlag: historyFlags[b.id] ?? null,
     createdByName: b.createdBy?.name ?? null,
+    paidByName: b.paidBy?.name ?? null,
   }));
 
   const saleItemsDTO = saleItemRows.map((i) => ({
@@ -463,6 +465,7 @@ export default async function AdminPage({
       dayClosures={dayClosuresDTO}
       upcomingClosures={upcomingClosuresDTO}
       today={arenaNow.date}
+      nowMinute={arenaNow.minute}
       modules={modules}
       canConfigure={canConfigure}
       canCreateBookings={canCreateBookings}
