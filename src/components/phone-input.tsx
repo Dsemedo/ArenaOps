@@ -2,13 +2,19 @@
 
 import { useState } from "react";
 import { FieldLabel } from "./ui";
-import { BRAZIL_DDI, formatNationalBR, formatPhoneBR, parsePhone } from "@/lib/phone";
+import { BRAZIL_DDI, formatNationalBR, formatPhoneBR, parsePhone, phoneCountry } from "@/lib/phone";
 
 /** Brasil (+55 fixo na frente) por padrão; começando com "+" e outro código, número de outro país. */
 function maskPhone(raw: string): string {
   if (!raw.trim().startsWith("+")) return formatPhoneBR(raw);
   const p = parsePhone(raw);
-  return p.kind === "br" ? formatNationalBR(p.national) : `+${p.digits.slice(0, 15)}`;
+  if (p.kind === "br") return formatNationalBR(p.national);
+  const digits = p.digits.slice(0, 15);
+  const country = phoneCountry(digits);
+  // Espaço depois do código só para leitura; o servidor grava "+" e os dígitos.
+  return country && digits.length > country.code.length
+    ? `+${country.code} ${digits.slice(country.code.length)}`
+    : `+${digits}`;
 }
 
 export function PhoneInput({
@@ -30,17 +36,19 @@ export function PhoneInput({
 }) {
   const [value, setValue] = useState(() => maskPhone(defaultValue || ""));
   const international = value.startsWith("+");
+  const country = international ? phoneCountry(value.replace(/\D/g, "")) : null;
+  const tag = !international ? `Brasil +${BRAZIL_DDI}` : country ? country.name : value.length > 1 ? "Outro país" : null;
 
   return (
     <label className={`block space-y-1.5 ${className}`}>
       <FieldLabel label={label} required={required} />
       <span className="flex w-full items-stretch overflow-hidden rounded-xl border border-line bg-white transition focus-within:border-turf focus-within:ring-2 focus-within:ring-turf/20">
-        {!international && (
+        {tag && (
           <span
-            className="flex items-center border-r border-line bg-sand/60 px-3 text-sm tabular-nums text-muted"
-            title="Brasil. Para outro país, comece com + e o código."
+            className="flex shrink-0 items-center whitespace-nowrap border-r border-line bg-sand/60 px-3 text-xs font-medium tabular-nums text-muted"
+            title={international ? "Número de outro país" : "Brasil. Para outro país, comece com + e o código."}
           >
-            +{BRAZIL_DDI}
+            {tag}
           </span>
         )}
         <input

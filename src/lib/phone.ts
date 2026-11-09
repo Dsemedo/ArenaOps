@@ -4,6 +4,65 @@ export const BRAZIL_DDI = "55";
 const INTL_MAX_DIGITS = 15;
 const INTL_MIN_DIGITS = 8;
 
+/** Códigos de país mais prováveis numa arena no Brasil (vizinhos, turismo, lusófonos). */
+const COUNTRY_NAMES: Record<string, string> = {
+  "1": "EUA/Canadá",
+  "7": "Rússia",
+  "27": "África do Sul",
+  "31": "Holanda",
+  "32": "Bélgica",
+  "33": "França",
+  "34": "Espanha",
+  "39": "Itália",
+  "41": "Suíça",
+  "43": "Áustria",
+  "44": "Reino Unido",
+  "45": "Dinamarca",
+  "46": "Suécia",
+  "47": "Noruega",
+  "48": "Polônia",
+  "49": "Alemanha",
+  "51": "Peru",
+  "52": "México",
+  "53": "Cuba",
+  "54": "Argentina",
+  "55": "Brasil",
+  "56": "Chile",
+  "57": "Colômbia",
+  "58": "Venezuela",
+  "61": "Austrália",
+  "64": "Nova Zelândia",
+  "81": "Japão",
+  "82": "Coreia do Sul",
+  "86": "China",
+  "90": "Turquia",
+  "91": "Índia",
+  "238": "Cabo Verde",
+  "239": "São Tomé e Príncipe",
+  "244": "Angola",
+  "245": "Guiné-Bissau",
+  "258": "Moçambique",
+  "351": "Portugal",
+  "353": "Irlanda",
+  "591": "Bolívia",
+  "593": "Equador",
+  "595": "Paraguai",
+  "597": "Suriname",
+  "598": "Uruguai",
+  "670": "Timor-Leste",
+  "971": "Emirados Árabes",
+  "972": "Israel",
+};
+
+/** País pelo código no começo dos dígitos (o mais longo que bate); null se não reconhecido. */
+export function phoneCountry(digits: string): { code: string; name: string } | null {
+  for (const size of [3, 2, 1]) {
+    const code = digits.slice(0, size);
+    if (code.length === size && COUNTRY_NAMES[code]) return { code, name: COUNTRY_NAMES[code] };
+  }
+  return null;
+}
+
 export type ParsedPhone =
   /** Brasil: DDD + número, sem o 55 (pode estar incompleto enquanto a pessoa digita). */
   | { kind: "br"; national: string }
