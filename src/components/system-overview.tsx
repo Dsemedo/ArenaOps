@@ -604,6 +604,8 @@ function VenueTable({ rows, today }: { rows: OverviewVenueRow[]; today: string }
                     <span className="md:hidden"> · </span>
                     {row.monthlyCents !== null ? (
                       <span className="tabular-nums">{money(row.monthlyCents)}/mês</span>
+                    ) : row.kind === "trial" ? (
+                      <span>sem cobrança (trial)</span>
                     ) : (
                       <span className="font-semibold text-pendente">valor não definido</span>
                     )}

@@ -87,6 +87,7 @@ const overview = buildSubscriptionOverview(
     { venueId: "em-dia", paidOn: "2026-10-01", amountCents: 15000 },
     { venueId: "anual", paidOn: "2026-05-01", amountCents: 120000 },
     { venueId: "vencida", paidOn: "2025-12-10", amountCents: 18000 },
+    { venueId: "trial", paidOn: "2026-11-05", amountCents: 9900 },
   ],
   today,
 );
@@ -94,11 +95,12 @@ eq("receita recorrente = em dia + anual/12 + carência", overview.mrrCents, 1500
 eq("pagantes incluem carência e sem valor", overview.payingCount, 4);
 eq("pagante sem valor é sinalizado", overview.payingWithoutPrice, 1);
 eq("trial contado à parte", overview.trialCount, 1);
-eq("recebido no mês", overview.receivedThisMonthCents, 15000);
+eq("recebido no mês (pagamento de arena em trial não conta)", overview.receivedThisMonthCents, 15000);
 eq("recebido no mês anterior", overview.receivedLastMonthCents, 15000);
 eq("recebido no ano não conta 2025", overview.receivedThisYearCents, 15000 + 15000 + 120000);
 eq("atraso = carência + vencida", overview.overdue, { count: 2, cents: 38000 });
-eq("renovações em 30 dias: em dia e trial (sem-valor vence em 41 dias)", overview.renewals, { count: 2, cents: 30000 });
+eq("renovações em 30 dias: só em dia (trial não renova; sem-valor vence em 41 dias)", overview.renewals, { count: 1, cents: 15000 });
+eq("gráfico não conta pagamento de arena em trial", overview.months[11].cents, 15000);
 eq("gráfico tem 12 meses terminando no atual", [overview.months.length, overview.months[11].key], [12, "2026-11"]);
 eq("vencida aparece primeiro", overview.rows[0].id, "vencida");
 eq("cancelada aparece por último", overview.rows[overview.rows.length - 1].id, "cancelada");

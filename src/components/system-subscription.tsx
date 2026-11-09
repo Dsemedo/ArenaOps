@@ -144,7 +144,9 @@ export function SystemSubscription({
         <SummaryItem
           label="Plano e valor"
           value={
-            plan
+            kind === "trial" && priceCents === null
+              ? "Trial · sem cobrança"
+              : plan
               ? priceCents !== null
                 ? `${SUBSCRIPTION_PLAN_LABEL[plan]} · ${formatBRL(priceCents)}${
                     plan !== "mensal" && monthly !== null ? ` (${formatBRL(monthly)}/mês)` : ""
@@ -179,7 +181,7 @@ export function SystemSubscription({
           {editing ? "Fechar edição" : "Editar plano, valor e vencimento"}
         </Button>
       </div>
-      {!canRegister && (
+      {!canRegister && kind !== "trial" && (
         <p className="text-sm text-amber-800">
           Defina o plano e o valor em “Editar plano, valor e vencimento” para registrar pagamentos.
         </p>
@@ -454,7 +456,7 @@ function EditSubscriptionForm({
           inputMode="decimal"
           defaultValue={centsToInput(priceCents)}
           placeholder="Ex.: 150"
-          hint="Valor de cada cobrança do plano. Anual de R$ 1.200 → 1200."
+          hint="Valor de cada cobrança do plano. Anual de R$ 1.200 → 1200. No trial pode ficar em branco: arena em trial não conta no faturamento."
         />
         <Select label="Status" name="subscriptionStatus" defaultValue={subscription.subscriptionStatus ?? "trial"}>
           {SUBSCRIPTION_STATUSES.map((s) => (

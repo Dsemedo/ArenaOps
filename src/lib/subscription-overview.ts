@@ -117,20 +117,20 @@ export function buildSubscriptionOverview(
 
   const paying = rows.filter((r) => r.kind === "active" || r.kind === "grace");
   const overdueRows = rows.filter((r) => r.kind === "grace" || r.kind === "expired");
+  // Trial não cobra: fim do trial é conversão, não renovação.
   const renewalRows = rows.filter(
-    (r) =>
-      (r.kind === "active" || r.kind === "trial") &&
-      r.daysToEnd !== null &&
-      r.daysToEnd >= 0 &&
-      r.daysToEnd <= RENEWAL_WINDOW_DAYS,
+    (r) => r.kind === "active" && r.daysToEnd !== null && r.daysToEnd >= 0 && r.daysToEnd <= RENEWAL_WINDOW_DAYS,
   );
 
+  // Arena em trial (ex.: arena de teste) não conta no faturamento, nem com pagamento lançado.
+  const trialVenues = new Set(venues.filter((v) => v.subscriptionStatus === "trial").map((v) => v.id));
   const thisMonth = monthKey(today);
   const lastMonth = shiftMonth(thisMonth, -1);
   const thisYear = today.slice(0, 4);
   const byMonth = new Map<string, number>();
   let receivedThisYearCents = 0;
   for (const p of payments) {
+    if (trialVenues.has(p.venueId)) continue;
     const key = monthKey(p.paidOn);
     byMonth.set(key, (byMonth.get(key) ?? 0) + p.amountCents);
     if (p.paidOn.startsWith(thisYear)) receivedThisYearCents += p.amountCents;
