@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useReducer, useRef, useState } from "react";
 import { FieldLabel } from "./ui";
 import { BRAZIL_DDI, formatNationalBR, formatPhoneBR, parsePhone, phoneCountry } from "@/lib/phone";
 
@@ -15,6 +15,26 @@ function maskPhone(raw: string): string {
   return country && digits.length > country.code.length
     ? `+${country.code} ${digits.slice(country.code.length)}`
     : `+${digits}`;
+}
+
+function lastDigitBefore(text: string, pos: number): number {
+  for (let i = pos - 1; i >= 0; i--) if (/\d/.test(text[i])) return i;
+  return -1;
+}
+
+function firstDigitFrom(text: string, pos: number): number {
+  for (let i = pos; i < text.length; i++) if (/\d/.test(text[i])) return i;
+  return -1;
+}
+
+/** Posição logo depois do n-ésimo dígito (no começo, depois do "+" de número de outro país). */
+function caretAfterDigits(text: string, digits: number): number {
+  if (digits === 0) return text.startsWith("+") ? 1 : 0;
+  let seen = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (/\d/.test(text[i]) && ++seen === digits) return i + 1;
+  }
+  return text.length;
 }
 
 export function PhoneInput({
@@ -35,6 +55,16 @@ export function PhoneInput({
   onValueChange?: (value: string) => void;
 }) {
   const [value, setValue] = useState(() => maskPhone(defaultValue || ""));
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** Onde o cursor deve ficar depois que a máscara reescrever o campo (null = onde o navegador deixar). */
+  const pendingCaret = useRef<number | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    const pos = pendingCaret.current;
+    pendingCaret.current = null;
+    if (el && pos !== null && document.activeElement === el) el.setSelectionRange(pos, pos);
+  });
   const international = value.startsWith("+");
   const country = international ? phoneCountry(value.replace(/\D/g, "")) : null;
   const tag = !international ? `Brasil +${BRAZIL_DDI}` : country ? country.name : value.length > 1 ? "Outro país" : null;
@@ -52,11 +82,47 @@ export function PhoneInput({
           </span>
         )}
         <input
+          ref={inputRef}
           name={name}
           value={value}
           onChange={(e) => {
-            const next = maskPhone(e.target.value);
+            const el = e.target;
+            let raw = el.value;
+            let caret = el.selectionStart ?? raw.length;
+            const atEnd = caret >= raw.length;
+            const native = e.nativeEvent as InputEvent;
+            const inputType = native.inputType;
+            // Número brasileiro já completo: o dígito a mais é ignorado em vez de empurrar o último para fora.
+            const parsed = parsePhone(raw);
+            if (
+              parsed.kind === "br" &&
+              parsed.national.length > 11 &&
+              inputType === "insertText" &&
+              !raw.trim().startsWith("+")
+            ) {
+              pendingCaret.current = Math.max(0, caret - (native.data?.length ?? 1));
+              rerender();
+              return;
+            }
+            // Apagar "(", ")", "-" ou espaço não muda os dígitos: apaga o dígito ao lado.
+            if (raw.replace(/\D/g, "") === value.replace(/\D/g, "")) {
+              if (inputType === "deleteContentBackward") {
+                const i = lastDigitBefore(raw, caret);
+                if (i >= 0) {
+                  raw = raw.slice(0, i) + raw.slice(i + 1);
+                  caret = i;
+                }
+              } else if (inputType === "deleteContentForward") {
+                const i = firstDigitFrom(raw, caret);
+                if (i >= 0) raw = raw.slice(0, i) + raw.slice(i + 1);
+              }
+            }
+            const digitsBefore = raw.slice(0, caret).replace(/\D/g, "").length;
+            const next = maskPhone(raw);
+            // A máscara reescreve o campo e o navegador leva o cursor ao fim: volta para o mesmo dígito.
+            pendingCaret.current = atEnd ? null : caretAfterDigits(next, digitsBefore);
             setValue(next);
+            rerender();
             onValueChange?.(next);
           }}
           required={required}
