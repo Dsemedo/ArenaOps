@@ -4,6 +4,7 @@ import { isISODate } from "./time";
 import { isMinNoticeOption } from "./notice-shifts";
 import { isPublicStartStep } from "./public-slot-rules";
 import { CLASS_GRACE_DAYS_MAX, isPlanMonths, isStudentPaymentMethod } from "./class-billing";
+import { canonicalPhone, phoneKey } from "./phone";
 
 export const slugSchema = z
   .string()
@@ -12,6 +13,16 @@ export const slugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug inválido");
 
 export const emailSchema = z.string().email("E-mail inválido").max(120);
+
+/** Telefone do painel: obrigatório, gravado no formato padrão (aceita colado com +55). */
+const panelPhone = z.string().min(8, "Telefone obrigatório").max(40).transform(canonicalPhone);
+const optionalPhone = z.string().max(40).transform(canonicalPhone);
+/** Telefone que precisa ser de verdade: Brasil com DDD, ou outro país com "+" e o código. */
+export const requiredValidPhone = z
+  .string()
+  .max(40, "Telefone inválido")
+  .transform(canonicalPhone)
+  .refine((v) => phoneKey(v) !== null, "Telefone inválido — use DDD + número (de outro país, comece com + e o código)");
 
 export const createVenueSchema = z.object({
   name: z.string().min(2, "Nome obrigatório").max(80),
@@ -72,7 +83,7 @@ export const bookingSchema = z.object({
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
   customerName: z.string().max(120).optional(),
   responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
-  customerPhone: z.string().min(8, "Telefone obrigatório").max(40),
+  customerPhone: panelPhone,
   notes: z.string().max(500).optional(),
   paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
   mensalista: z.coerce.boolean().optional().default(false),
@@ -92,7 +103,7 @@ export const updateWeeklySeriesSchema = z.object({
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
   responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
-  customerPhone: z.string().min(8, "Telefone obrigatório").max(40),
+  customerPhone: panelPhone,
   notes: z.string().max(500).optional(),
   paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
 });
@@ -110,7 +121,7 @@ export const createClassGroupSchema = z.object({
   name: z.string().min(2, "Nome da turma obrigatório").max(80),
   modality: z.enum(["futebol", "futevolei", "beach_tenis", "volei", "outro"]),
   coachName: z.string().max(120).optional(),
-  coachPhone: z.string().max(40).optional(),
+  coachPhone: optionalPhone.optional(),
   capacity: z.coerce.number().int().min(1).max(200).optional().nullable(),
   filledSpots: z.coerce.number().int().min(0).max(200).optional().default(0),
   weekdays: classWeekdaysSchema,
@@ -126,7 +137,7 @@ export const updateClassGroupSchema = createClassGroupSchema.extend({
 export const classStudentSchema = z.object({
   classId: z.string().min(1).max(64),
   name: z.string().max(120).optional().default(""),
-  phone: z.string().max(40).optional().default(""),
+  phone: optionalPhone.optional().default(""),
 });
 
 const isoDateSchema = (message: string) => z.string().refine(isISODate, message);
@@ -134,7 +145,7 @@ const isoDateSchema = (message: string) => z.string().refine(isISODate, message)
 /** Matrícula de turma cobrada pela arena (o valor chega já em centavos). */
 export const classEnrollmentSchema = z.object({
   name: z.string().trim().min(2, "Nome do aluno obrigatório").max(120),
-  phone: z.string().max(40).optional().default(""),
+  phone: optionalPhone.optional().default(""),
   planMonths: z.coerce.number().int().refine(isPlanMonths, "Escolha o plano"),
   paymentMethod: z.string().refine(isStudentPaymentMethod, "Escolha a forma de pagamento"),
   nextDueDate: isoDateSchema("Data de vencimento inválida"),
@@ -232,10 +243,7 @@ export const publicBookingSchema = z.object({
     .min(60, "Duração inválida")
     .max(24 * 60, "Duração inválida"),
   responsibleName: z.string().trim().min(2, "Informe seu nome").max(80, "Nome muito longo"),
-  customerPhone: z
-    .string()
-    .transform((v) => v.replace(/\D/g, ""))
-    .refine((d) => d.length === 10 || d.length === 11, "Telefone inválido — use DDD + número"),
+  customerPhone: requiredValidPhone,
   notes: z.string().trim().max(300, "Observação muito longa").optional(),
 });
 

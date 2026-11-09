@@ -29,6 +29,7 @@ import { paymentMethodLabel } from "@/lib/payment";
 import { formatCompactDateLabel, formatShortDate, minuteToTime, weekdayName } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
 import { formatPhoneBR } from "@/lib/phone";
+import { PhoneInput } from "./phone-input";
 
 const FAILED = "Não foi possível falar com o servidor. Verifique a conexão e tente de novo.";
 const LIST_PAGE = 50;
@@ -307,13 +308,7 @@ function EditCustomerForm({
           onChange={(e) => setNewName(e.target.value)}
           autoComplete="off"
         />
-        <Input
-          label="Telefone (WhatsApp)"
-          value={newPhone}
-          inputMode="tel"
-          onChange={(e) => setNewPhone(formatPhoneBR(e.target.value))}
-          autoComplete="off"
-        />
+        <PhoneInput label="Telefone (WhatsApp)" name="phone" defaultValue={newPhone} onValueChange={setNewPhone} />
       </div>
       <p className="mt-2 text-xs text-muted">
         Vale para todas as reservas, o mensalista, a matrícula e as comandas desta pessoa.

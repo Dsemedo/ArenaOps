@@ -1,5 +1,6 @@
 /** Aba Clientes: tipos e regras sem acesso ao banco (usados no servidor e no navegador). */
 import type { StudentStatus } from "./class-billing";
+import { phoneKey } from "./phone";
 
 /** Próximas reservas mostradas na ficha. */
 export const CUSTOMER_UPCOMING = 4;
@@ -17,15 +18,12 @@ export function normalizeCustomerName(name: string): string {
 }
 
 /**
- * Telefone que identifica o cliente: só dígitos, sem o 55 do país (12 ou 13 dígitos) e sem
- * zeros à esquerda. Vale com 10 ou 11 dígitos; senão null. Mesma regra de pg_temp.phone_key
- * em prisma/sql/20261108_customers.sql.
+ * Telefone que identifica o cliente. Brasil: só dígitos, sem o 55 do país e sem zeros à
+ * esquerda, com 10 ou 11 dígitos (mesma regra de pg_temp.phone_key em
+ * prisma/sql/20261108_customers.sql). Outro país: "+" e dígitos. Inválido: null.
  */
 export function normalizePhone(phone: string | null | undefined): string | null {
-  let digits = (phone ?? "").replace(/\D/g, "");
-  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) digits = digits.slice(2);
-  digits = digits.replace(/^0+/, "");
-  return digits.length === 10 || digits.length === 11 ? digits : null;
+  return phoneKey(phone);
 }
 
 /**
