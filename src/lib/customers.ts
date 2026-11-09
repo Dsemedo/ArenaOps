@@ -150,6 +150,8 @@ export type CustomerDetail = {
     /** null = módulo Comandas desligado */
     consumoCents: number | null;
     comandas: number;
+    /** Mensalidades pagas nas turmas (parciais pelo valor pago, sem os lançamentos desfeitos). */
+    mensalidadesCents: number;
   };
   upcoming: CustomerBookingRow[];
   history: CustomerBookingRow[];
