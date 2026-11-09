@@ -1,3 +1,4 @@
+import { addMonthsOnDueDay, dayOfISO } from "./class-billing";
 import { addDaysISO, isISODate, nowInArenaTimeZone } from "./time";
 
 export const SUBSCRIPTION_TRIAL_DAYS = 30;
@@ -22,6 +23,55 @@ export const SUBSCRIPTION_PLAN_LABEL: Record<SubscriptionPlan, string> = {
   semestral: "Semestral",
   anual: "Anual",
 };
+
+export const SUBSCRIPTION_PLAN_MONTHS: Record<SubscriptionPlan, number> = {
+  mensal: 1,
+  trimestral: 3,
+  semestral: 6,
+  anual: 12,
+};
+
+export const SUBSCRIPTION_PAYMENT_METHODS = [
+  { value: "pix", label: "Pix" },
+  { value: "transfer", label: "Transferência" },
+  { value: "boleto", label: "Boleto" },
+  { value: "card", label: "Cartão" },
+  { value: "cash", label: "Dinheiro" },
+] as const;
+export type SubscriptionPaymentMethod = (typeof SUBSCRIPTION_PAYMENT_METHODS)[number]["value"];
+
+export function isSubscriptionPaymentMethod(value: unknown): value is SubscriptionPaymentMethod {
+  return SUBSCRIPTION_PAYMENT_METHODS.some((m) => m.value === value);
+}
+
+export function subscriptionPaymentMethodLabel(value: string | null | undefined): string {
+  return SUBSCRIPTION_PAYMENT_METHODS.find((m) => m.value === value)?.label ?? "Não informada";
+}
+
+export const SUBSCRIPTION_NOTE_MAX = 200;
+
+/** Valor por mês de um plano (ex.: anual de R$ 1.200 → R$ 100). */
+export function monthlyEquivalentCents(priceCents: number | null, plan: string | null): number | null {
+  if (priceCents == null || !isSubscriptionPlan(plan)) return null;
+  return Math.round(priceCents / SUBSCRIPTION_PLAN_MONTHS[plan]);
+}
+
+/**
+ * Período que um pagamento completo renova. Pago até o fim da carência, emenda no período atual
+ * (a arena não perde dias); depois disso, recomeça na data do pagamento.
+ */
+export function renewalPeriod(input: {
+  currentPeriodEnd: string | null;
+  plan: SubscriptionPlan;
+  paidOn: string;
+}): { periodStart: string; periodEnd: string } {
+  const end = input.currentPeriodEnd && isISODate(input.currentPeriodEnd) ? input.currentPeriodEnd : null;
+  const continues = end !== null && input.paidOn <= addDaysISO(end, SUBSCRIPTION_GRACE_DAYS);
+  const periodStart = continues ? addDaysISO(end, 1) : input.paidOn;
+  const months = SUBSCRIPTION_PLAN_MONTHS[input.plan];
+  const periodEnd = addDaysISO(addMonthsOnDueDay(periodStart, months, dayOfISO(periodStart)), -1);
+  return { periodStart, periodEnd };
+}
 
 export const SUBSCRIPTION_STATUS_LABEL: Record<SubscriptionStatus, string> = {
   trial: "Trial",

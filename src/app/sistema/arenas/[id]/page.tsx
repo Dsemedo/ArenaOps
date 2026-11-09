@@ -3,9 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, roleLabel, isVenueRole, type VenueRole } from "@/lib/auth";
 import { logoutAction } from "@/lib/actions";
-import { Brand } from "@/components/ui";
+import { BrandLogo } from "@/components/brand-logo";
 import { SystemVenueDetail } from "@/components/system-venue-detail";
 import { getVenueModulesStatus } from "@/lib/venue-modules";
+import { nowInArenaTimeZone } from "@/lib/time";
 
 export default async function SistemaArenaDetailPage({
   params,
@@ -24,6 +25,10 @@ export default async function SistemaArenaDetailPage({
       members: {
         include: { user: { select: { id: true, name: true, email: true } } },
         orderBy: { createdAt: "asc" },
+      },
+      subscriptionPayments: {
+        orderBy: { createdAt: "desc" },
+        include: { createdBy: { select: { name: true } } },
       },
       _count: { select: { fields: true } },
     },
@@ -60,32 +65,48 @@ export default async function SistemaArenaDetailPage({
       subscriptionStatus: venue.subscriptionStatus,
       currentPeriodEnd: venue.currentPeriodEnd,
     },
+    subscriptionPriceCents: venue.subscriptionPriceCents,
+    subscriptionPayments: venue.subscriptionPayments.map((p) => ({
+      id: p.id,
+      paidOn: p.paidOn,
+      amountCents: p.amountCents,
+      method: p.method,
+      periodStart: p.periodStart,
+      periodEnd: p.periodEnd,
+      partial: p.partial,
+      note: p.note,
+      voided: p.voidedAt !== null,
+      createdByName: p.createdBy?.name ?? null,
+    })),
+    today: nowInArenaTimeZone().date,
   };
 
   return (
-    <main className="mx-auto min-h-dvh max-w-3xl px-4 pb-20 pt-6 sm:px-6">
-      <header className="mb-8 flex items-start justify-between gap-3">
-        <div>
-          <Brand size="sm" />
-          <nav className="mt-4 text-sm text-muted">
-            <Link href="/sistema" className="font-semibold text-turf hover:underline">
-              ← Arenas
+    <div className="min-h-dvh bg-areia">
+      <main className="mx-auto max-w-3xl px-4 pb-20 pt-6 sm:px-6 sm:pt-8">
+        <header className="mb-8 flex items-start justify-between gap-3">
+          <div>
+            <Link href="/sistema" aria-label="Visão geral">
+              <BrandLogo className="text-grama" textClassName="text-lg text-tinta" />
             </Link>
-          </nav>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+            <nav className="mt-4 text-sm">
+              <Link href="/sistema" className="font-semibold text-grama hover:underline">
+                ← Visão geral
+              </Link>
+            </nav>
+          </div>
           <form action={doLogout}>
             <button
               type="submit"
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/70 hover:text-ink"
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:bg-white/70 hover:text-ink"
             >
               Sair
             </button>
           </form>
-        </div>
-      </header>
+        </header>
 
-      <SystemVenueDetail venue={venueDTO} />
-    </main>
+        <SystemVenueDetail venue={venueDTO} />
+      </main>
+    </div>
   );
 }

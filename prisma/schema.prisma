@@ -27,6 +27,7 @@ model User {
   seriesCreated   WeeklySeries[] @relation("SeriesCreatedBy")
   classPaymentsCreated ClassPayment[] @relation("ClassPaymentCreatedBy")
   bookingsPaid    Booking[]      @relation("BookingPaidBy")
+  subscriptionPaymentsCreated SubscriptionPayment[] @relation("SubscriptionPaymentCreatedBy")
 }
 
 /// Tentativas de login recentes, para limitar força bruta. `key` = "email:<sha256>" ou "ip:<endereço>".
@@ -133,6 +134,8 @@ model Venue {
   subscriptionStatus String?
   /// Último dia incluso do período atual (yyyy-MM-dd, fuso da arena)
   currentPeriodEnd   String?
+  /// Valor combinado com a arena por cobrança do plano (ex.: anual = valor do ano)
+  subscriptionPriceCents Int?
   /// Turmas cobradas pela arena: dias depois do vencimento até o aluno aparecer como bloqueado
   classGraceDays     Int      @default(5)
   /// "Recebi o pagamento" na Agenda vale a partir deste dia (yyyy-MM-dd); antes, conta como pago
@@ -150,6 +153,38 @@ model Venue {
   comandas     Comanda[]
   classPayments ClassPayment[]
   customers    Customer[]
+  subscriptionPayments SubscriptionPayment[]
+}
+
+/// Pagamento da assinatura ArenaOps registrado à mão pelo admin do sistema.
+model SubscriptionPayment {
+  id                String    @id @default(cuid())
+  venueId           String
+  /// Data em que a arena pagou (yyyy-MM-dd)
+  paidOn            String
+  amountCents       Int
+  /// pix | transfer | boleto | card | cash
+  method            String
+  /// Plano vigente no pagamento (mensal | trimestral | semestral | anual)
+  plan              String
+  /// Período coberto, dias inclusos (periodEnd vira o novo "válido até")
+  periodStart       String
+  periodEnd         String
+  /// Valor menor que o combinado: registra, mas não renova
+  partial           Boolean   @default(false)
+  note              String?
+  /// Como estava antes, para desfazer o lançamento
+  previousPeriodEnd String?
+  previousStatus    String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  /// Lançamento desfeito (continua no histórico)
+  voidedAt          DateTime?
+  venue             Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  createdBy         User?     @relation("SubscriptionPaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([venueId, createdAt])
+  @@index([paidOn])
 }
 
 /// Cliente da arena, identificado pelo telefone. Reservas, mensalistas, alunos e comandas
