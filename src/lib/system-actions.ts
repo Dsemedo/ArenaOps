@@ -14,11 +14,15 @@ import {
 } from "./validators";
 import { isVenueModuleId } from "./modules";
 import {
+  SUBSCRIPTION_NOTE_MAX,
+  isSubscriptionPaymentMethod,
   isSubscriptionPlan,
   isSubscriptionStatus,
+  renewalPeriod,
   trialSubscriptionDefaults,
 } from "./subscription";
-import { isISODate } from "./time";
+import { formatBRL, parseBRLToCents } from "./money";
+import { isISODate, nowInArenaTimeZone } from "./time";
 
 export async function systemCreateUserAction(formData: FormData) {
   await requireSystemAdmin();
@@ -263,6 +267,7 @@ export async function systemUpdateVenueSubscriptionAction(formData: FormData) {
   const planRaw = String(formData.get("subscriptionPlan") || "").trim();
   const statusRaw = String(formData.get("subscriptionStatus") || "").trim();
   const endRaw = String(formData.get("currentPeriodEnd") || "").trim();
+  const price = parseBRLToCents(String(formData.get("subscriptionPrice") || ""));
 
   if (!isSubscriptionPlan(planRaw)) {
     return { ok: false as const, error: "Plano inválido" };
@@ -272,6 +277,9 @@ export async function systemUpdateVenueSubscriptionAction(formData: FormData) {
   }
   if (!isISODate(endRaw)) {
     return { ok: false as const, error: "Data de vencimento inválida" };
+  }
+  if (price === undefined) {
+    return { ok: false as const, error: "Valor inválido — use, por exemplo, 150 ou 1200" };
   }
 
   const venue = await prisma.venue.findUnique({
@@ -286,12 +294,148 @@ export async function systemUpdateVenueSubscriptionAction(formData: FormData) {
       subscriptionPlan: planRaw,
       subscriptionStatus: statusRaw,
       currentPeriodEnd: endRaw,
+      subscriptionPriceCents: price,
     },
   });
 
   revalidatePath(`/sistema/arenas/${venue.id}`);
   revalidatePath("/sistema");
   return { ok: true as const };
+}
+
+/**
+ * Admin registra que a arena pagou a assinatura. Pagamento completo renova o período e deixa a
+ * assinatura ativa; valor menor que o combinado fica como parcial e não renova.
+ */
+export async function systemRegisterSubscriptionPaymentAction(formData: FormData) {
+  const admin = await requireSystemAdmin();
+
+  const venueId = String(formData.get("venueId") || "");
+  const paidOn = String(formData.get("paidOn") || "").trim();
+  const method = String(formData.get("method") || "");
+  const note = String(formData.get("note") || "").trim();
+  const amount = parseBRLToCents(String(formData.get("amount") || ""));
+
+  if (!venueId || venueId.length > 64) return { ok: false as const, error: "Arena inválida" };
+  if (!isISODate(paidOn)) return { ok: false as const, error: "Data do pagamento inválida" };
+  if (paidOn > nowInArenaTimeZone().date) {
+    return { ok: false as const, error: "A data do pagamento não pode ser no futuro" };
+  }
+  if (typeof amount !== "number") {
+    return { ok: false as const, error: "Valor pago inválido — use, por exemplo, 150 ou 1200" };
+  }
+  if (!isSubscriptionPaymentMethod(method)) return { ok: false as const, error: "Forma de pagamento inválida" };
+  if (note.length > SUBSCRIPTION_NOTE_MAX) {
+    return { ok: false as const, error: `Observação com até ${SUBSCRIPTION_NOTE_MAX} caracteres` };
+  }
+
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: {
+      id: true,
+      subscriptionPlan: true,
+      subscriptionStatus: true,
+      currentPeriodEnd: true,
+      subscriptionPriceCents: true,
+    },
+  });
+  if (!venue) return { ok: false as const, error: "Arena não encontrada" };
+  const plan = venue.subscriptionPlan;
+  if (!isSubscriptionPlan(plan)) {
+    return { ok: false as const, error: "Defina o plano da arena antes de registrar pagamento" };
+  }
+  const price = venue.subscriptionPriceCents;
+  if (!price) {
+    return { ok: false as const, error: "Defina o valor da assinatura antes de registrar pagamento" };
+  }
+
+  const partial = amount < price;
+  if (partial && formData.get("confirmPartial") !== "true") {
+    return {
+      ok: false as const,
+      needsConfirm: true as const,
+      error: `Valor menor que o combinado (${formatBRL(price)}). Se confirmar, fica como pagamento parcial e a assinatura não renova.`,
+    };
+  }
+
+  const period = renewalPeriod({ currentPeriodEnd: venue.currentPeriodEnd, plan, paidOn });
+
+  const saved = await prisma.$transaction(async (tx) => {
+    if (!partial) {
+      // Trava otimista: dois cliques não renovam duas vezes.
+      const moved = await tx.venue.updateMany({
+        where: {
+          id: venue.id,
+          currentPeriodEnd: venue.currentPeriodEnd,
+          subscriptionStatus: venue.subscriptionStatus,
+        },
+        data: { currentPeriodEnd: period.periodEnd, subscriptionStatus: "active" },
+      });
+      if (moved.count === 0) return false;
+    }
+    await tx.subscriptionPayment.create({
+      data: {
+        venueId: venue.id,
+        paidOn,
+        amountCents: amount,
+        method,
+        plan,
+        periodStart: period.periodStart,
+        periodEnd: partial ? period.periodStart : period.periodEnd,
+        partial,
+        note: note || null,
+        previousPeriodEnd: venue.currentPeriodEnd,
+        previousStatus: venue.subscriptionStatus,
+        createdById: admin.id,
+      },
+    });
+    return true;
+  });
+  if (!saved) {
+    return { ok: false as const, error: "A assinatura mudou enquanto você registrava. Atualize a página." };
+  }
+
+  revalidatePath(`/sistema/arenas/${venue.id}`);
+  revalidatePath("/sistema");
+  return { ok: true as const, partial, periodEnd: partial ? venue.currentPeriodEnd : period.periodEnd };
+}
+
+/** Desfaz o último pagamento da arena (fica no histórico como desfeito) e volta o vencimento. */
+export async function systemVoidSubscriptionPaymentAction(paymentId: unknown) {
+  await requireSystemAdmin();
+
+  if (typeof paymentId !== "string" || !paymentId || paymentId.length > 64) {
+    return { ok: false as const, error: "Pagamento não encontrado" };
+  }
+  const payment = await prisma.subscriptionPayment.findUnique({ where: { id: paymentId } });
+  if (!payment || payment.voidedAt) return { ok: false as const, error: "Pagamento não encontrado" };
+
+  const latest = await prisma.subscriptionPayment.findFirst({
+    where: { venueId: payment.venueId, voidedAt: null },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  if (latest?.id !== payment.id) {
+    return { ok: false as const, error: "Só dá para desfazer o último pagamento da arena" };
+  }
+
+  const restored = await prisma.$transaction(async (tx) => {
+    await tx.subscriptionPayment.update({ where: { id: payment.id }, data: { voidedAt: new Date() } });
+    if (payment.partial) return true;
+    // Se o vencimento foi editado à mão depois do pagamento, não mexe nele.
+    const back = await tx.venue.updateMany({
+      where: { id: payment.venueId, currentPeriodEnd: payment.periodEnd },
+      data: { currentPeriodEnd: payment.previousPeriodEnd, subscriptionStatus: payment.previousStatus },
+    });
+    return back.count > 0;
+  });
+
+  revalidatePath(`/sistema/arenas/${payment.venueId}`);
+  revalidatePath("/sistema");
+  return {
+    ok: true as const,
+    notice: restored ? undefined : "Pagamento desfeito. O vencimento foi editado à mão e não mudou.",
+  };
 }
 
 /** Liga ou desliga um módulo da arena (só admin do sistema). */
