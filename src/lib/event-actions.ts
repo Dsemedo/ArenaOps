@@ -9,17 +9,14 @@ import { saveEventAtomic, SlotError, type EventInput } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { parseBRLToCents } from "./money";
-import { formatPhoneBR } from "./phone";
+import { requiredValidPhone } from "./validators";
 import { isISODate, nowInArenaTimeZone } from "./time";
 import { fitsHours, hoursOnDate, outsideHoursMessage, venueWeekHours } from "./venue-hours";
 
 const eventSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome do evento").max(80, "Nome do evento muito longo"),
   responsibleName: z.string().trim().min(2, "Informe o responsável").max(120),
-  customerPhone: z
-    .string()
-    .transform((v) => v.replace(/\D/g, ""))
-    .refine((d) => d.length === 10 || d.length === 11, "WhatsApp inválido — use DDD + número"),
+  customerPhone: requiredValidPhone,
   date: z.string().refine(isISODate, "Data inválida"),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
@@ -90,7 +87,7 @@ async function parseEvent(venueId: string, formData: FormData) {
   const event: EventInput = {
     name: data.name,
     responsibleName: data.responsibleName,
-    customerPhone: formatPhoneBR(data.customerPhone),
+    customerPhone: data.customerPhone,
     date: data.date,
     startMinute: data.startMinute,
     endMinute: data.endMinute,

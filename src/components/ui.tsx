@@ -40,7 +40,7 @@ export function Button({
   );
 }
 
-function FieldLabel({ label, required }: { label?: string; required?: boolean }) {
+export function FieldLabel({ label, required }: { label?: string; required?: boolean }) {
   if (!label) return null;
   return (
     <span className="text-sm font-medium text-ink">

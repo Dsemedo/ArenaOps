@@ -19,6 +19,7 @@ import {
 import { COMANDA_INCLUDE, toComandaDTO } from "./comanda-data";
 import { LONG_TX } from "./bookings";
 import { linkCustomer } from "./customer-link";
+import { canonicalPhone } from "./phone";
 
 type Fail = { ok: false; error: string };
 
@@ -201,7 +202,8 @@ const avulsaSchema = z.object({
     .string()
     .trim()
     .max(30, "Telefone inválido")
-    .refine((v) => v === "" || v.replace(/\D/g, "").length >= 8, "Telefone inválido"),
+    .refine((v) => v === "" || v.replace(/\D/g, "").length >= 8, "Telefone inválido")
+    .transform(canonicalPhone),
 });
 
 /** Comanda sem reserva (balcão, mesa); telefone opcional liga o consumo ao perfil do cliente. */

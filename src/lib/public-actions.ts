@@ -9,7 +9,6 @@ import { createBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { publicBookingSchema } from "./validators";
-import { formatPhoneBR } from "./phone";
 import { formatNotice, nowInArenaTimeZone } from "./time";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
 import { isFeatureEnabled } from "./features";
@@ -200,7 +199,7 @@ export async function createPublicBookingAction(
     };
   }
 
-  const phone = formatPhoneBR(data.customerPhone);
+  const phone = data.customerPhone;
   const venueFieldIds = venue.fields.map((f) => f.id);
   const burstEnd = new Date();
   const burstStart = new Date(burstEnd.getTime() - PUBLIC_VENUE_BURST_WINDOW_MINUTES * 60_000);
