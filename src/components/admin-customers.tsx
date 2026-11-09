@@ -200,9 +200,10 @@ function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today
               <ul className="space-y-1 border-t border-line pt-2 text-xs tabular-nums">
                 {k.payments.map((p, j) => (
                   <li key={j} className={p.voided ? "text-muted line-through" : "text-ink"}>
-                    {formatShortDate(p.paidOn)} · {formatBRL(p.amountCents)} · {studentPaymentMethodLabel(p.method)} · cobre{" "}
-                    {formatShortDate(p.periodStart)} a {formatShortDate(p.periodEnd)}
-                    {p.partial && " · parcial"}
+                    {formatShortDate(p.paidOn)} · {formatBRL(p.amountCents)} · {studentPaymentMethodLabel(p.method)} ·{" "}
+                    {p.partial
+                      ? "parcial (não avançou o vencimento)"
+                      : `cobre ${formatShortDate(p.periodStart)} a ${formatShortDate(p.periodEnd)}`}
                     {p.voided && " · desfeito"}
                   </li>
                 ))}
