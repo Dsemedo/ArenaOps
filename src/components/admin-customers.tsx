@@ -176,6 +176,54 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
   );
 }
 
+const MONEY_COLS: Record<number, string> = { 1: "", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4" };
+
+function CustomerKpis({
+  stats,
+  withComandas,
+  withMensalidades,
+}: {
+  stats: CustomerDetail["stats"];
+  withComandas: boolean;
+  withMensalidades: boolean;
+}) {
+  const money = [
+    <Kpi key="reservado" label="Total reservado" value={formatBRL(stats.reservedCents)} />,
+    withMensalidades && <Kpi key="mensalidades" label="Mensalidades" value={formatBRL(stats.mensalidadesCents)} />,
+    withComandas && <Kpi key="comandas" label="Em comandas" value={formatBRL(stats.consumoCents ?? 0)} />,
+  ].filter(Boolean);
+  if (money.length > 1) {
+    const total = stats.reservedCents + stats.mensalidadesCents + (stats.consumoCents ?? 0);
+    money.push(<Kpi key="total" label="Total na arena" value={formatBRL(total)} />);
+  }
+  const counts = [
+    <Kpi key="reservas" label="Reservas" value={String(stats.realized)} />,
+    <Kpi
+      key="naopagou"
+      label="Não pagou / não veio"
+      value={String(stats.notRealized)}
+      tone={stats.notRealized > 0 ? "danger" : undefined}
+    />,
+    <Kpi key="canceladas" label="Canceladas" value={String(stats.cancelled)} />,
+  ];
+
+  if (money.length === 1) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {counts[0]}
+        {money[0]}
+        {counts.slice(1)}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <div className={`grid grid-cols-2 gap-3 ${MONEY_COLS[money.length]}`}>{money}</div>
+      <div className="grid grid-cols-3 gap-3">{counts}</div>
+    </div>
+  );
+}
+
 function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today: string }) {
   return (
     <Section title="Turmas">
@@ -200,9 +248,10 @@ function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today
               <ul className="space-y-1 border-t border-line pt-2 text-xs tabular-nums">
                 {k.payments.map((p, j) => (
                   <li key={j} className={p.voided ? "text-muted line-through" : "text-ink"}>
-                    {formatShortDate(p.paidOn)} · {formatBRL(p.amountCents)} · {studentPaymentMethodLabel(p.method)} · cobre{" "}
-                    {formatShortDate(p.periodStart)} a {formatShortDate(p.periodEnd)}
-                    {p.partial && " · parcial"}
+                    {formatShortDate(p.paidOn)} · {formatBRL(p.amountCents)} · {studentPaymentMethodLabel(p.method)} ·{" "}
+                    {p.partial
+                      ? "parcial (não avançou o vencimento)"
+                      : `cobre ${formatShortDate(p.periodStart)} a ${formatShortDate(p.periodEnd)}`}
                     {p.voided && " · desfeito"}
                   </li>
                 ))}
@@ -489,17 +538,7 @@ function CustomerProfile({
         <>
           {c.classes.length > 0 && <ClassesSection classes={c.classes} today={c.today} />}
 
-          <div className={`grid grid-cols-2 gap-3 ${withComandas ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
-            <Kpi label="Reservas" value={String(c.stats.realized)} />
-            <Kpi label="Total reservado" value={formatBRL(c.stats.reservedCents)} />
-            {withComandas && <Kpi label="Em comandas" value={formatBRL(c.stats.consumoCents ?? 0)} />}
-            <Kpi
-              label="Não pagou / não veio"
-              value={String(c.stats.notRealized)}
-              tone={c.stats.notRealized > 0 ? "danger" : undefined}
-            />
-            <Kpi label="Canceladas" value={String(c.stats.cancelled)} />
-          </div>
+          <CustomerKpis stats={c.stats} withComandas={withComandas} withMensalidades={c.classes.length > 0} />
 
           <Section title="Próximas reservas">
             {c.upcoming.length === 0 ? (
@@ -539,6 +578,8 @@ function CustomerProfile({
             Reservas e total reservado contam só as que já aconteceram, sem as canceladas e as marcadas como
             &quot;não pagou / não veio&quot;. Os valores vêm do que foi marcado na Agenda; &quot;~&quot; é valor
             calculado pelo preço por hora do espaço.
+            {c.classes.length > 0 &&
+              " Mensalidades são os pagamentos registrados nas turmas (parciais pelo valor pago, sem os desfeitos)."}
           </p>
         </>
       )}

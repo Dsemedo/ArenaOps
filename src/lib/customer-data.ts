@@ -333,6 +333,7 @@ export async function getCustomerDetail(
         ? withComanda.reduce((n, r) => n + (r.comandaCents ?? 0), 0) + avulsaCents
         : null,
       comandas: withComanda.length + avulsas.length,
+      mensalidadesCents: customer ? await mensalidadesOf(venueId, customer.id) : 0,
     },
     upcoming: rows
       .filter((r) => r.status === "upcoming")
@@ -365,6 +366,14 @@ export async function customerOfKey(venueId: string, key: string) {
 }
 
 const CLASS_PAYMENTS_SHOWN = 6;
+
+async function mensalidadesOf(venueId: string, customerId: string): Promise<number> {
+  const sum = await prisma.classPayment.aggregate({
+    where: { venueId, voidedAt: null, student: { customerId } },
+    _sum: { amountCents: true },
+  });
+  return sum._sum.amountCents ?? 0;
+}
 
 async function classesOf(venueId: string, customerId: string, today: string): Promise<CustomerClassRow[]> {
   const [venue, students] = await Promise.all([
