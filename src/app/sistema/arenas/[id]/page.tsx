@@ -7,6 +7,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { SystemVenueDetail } from "@/components/system-venue-detail";
 import { getVenueModulesStatus } from "@/lib/venue-modules";
 import { nowInArenaTimeZone } from "@/lib/time";
+import { venueDeletionSummary } from "@/lib/venue-deletion";
 
 export default async function SistemaArenaDetailPage({
   params,
@@ -36,7 +37,7 @@ export default async function SistemaArenaDetailPage({
 
   if (!venue) notFound();
 
-  const modules = await getVenueModulesStatus(venue.id);
+  const [modules, deletion] = await Promise.all([getVenueModulesStatus(venue.id), venueDeletionSummary(venue.id)]);
 
   async function doLogout() {
     "use server";
@@ -79,6 +80,7 @@ export default async function SistemaArenaDetailPage({
       createdByName: p.createdBy?.name ?? null,
     })),
     today: nowInArenaTimeZone().date,
+    deletion,
   };
 
   return (

@@ -2,8 +2,11 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button, Input, Select } from "./ui";
+import type { VenueDeletionSummary } from "@/lib/venue-deletion";
 import {
+  systemDeleteVenueAction,
   systemLinkMemberAction,
   systemRemoveMemberAction,
   systemSetVenueModuleAction,
@@ -43,7 +46,104 @@ export type SystemVenueDetailDTO = {
   subscriptionPriceCents: number | null;
   subscriptionPayments: SubscriptionPaymentDTO[];
   today: string;
+  deletion: VenueDeletionSummary;
 };
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function DeleteVenueSection({ venue }: { venue: SystemVenueDetailDTO }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [word, setWord] = useState("");
+  const [withSoleUsers, setWithSoleUsers] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const { deletion } = venue;
+  const confirmed = word.trim().toLowerCase() === venue.slug;
+
+  function remove() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await systemDeleteVenueAction(venue.id, word, withSoleUsers);
+        if (result.ok) router.replace("/sistema");
+        else setError(result.error);
+      } catch {
+        setError("Não foi possível excluir. Verifique a conexão e tente de novo.");
+      }
+    });
+  }
+
+  return (
+    <section className="space-y-3 border-t border-line pt-6">
+      <div>
+        <h2 className="font-display text-xl font-bold text-danger">Excluir arena</h2>
+        <p className="text-sm text-muted">Apaga a arena e todos os dados dela. Não dá para desfazer.</p>
+      </div>
+      {!open ? (
+        <Button variant="ghost" className="text-danger hover:text-danger" onClick={() => setOpen(true)}>
+          Excluir {venue.name}…
+        </Button>
+      ) : (
+        <div className="space-y-3 rounded-2xl border border-danger/40 bg-danger/5 p-4 sm:p-5">
+          <p className="text-sm font-semibold text-ink">Serão apagados:</p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-ink">
+            <li>
+              {plural(deletion.fields, "espaço", "espaços")} e {plural(deletion.bookings, "reserva", "reservas")}, com
+              mensalistas, turmas, eventos e comandas
+            </li>
+            <li>{plural(deletion.customers, "cliente", "clientes")} e o histórico de pagamentos da assinatura</li>
+            <li>o vínculo de {plural(venue.members.length, "usuário", "usuários")} com a arena</li>
+          </ul>
+          {deletion.soleUsers.length > 0 && (
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={withSoleUsers}
+                onChange={(e) => setWithSoleUsers(e.target.checked)}
+              />
+              <span>
+                Excluir também {deletion.soleUsers.length === 1 ? "a conta" : "as contas"} que só acessa
+                {deletion.soleUsers.length === 1 ? "" : "m"} esta arena:{" "}
+                <span className="font-semibold">{deletion.soleUsers.map((u) => `${u.name} (${u.email})`).join(", ")}</span>
+              </span>
+            </label>
+          )}
+          <Input
+            label={`Digite ${venue.slug} para confirmar`}
+            value={word}
+            onChange={(e) => setWord(e.target.value)}
+            autoComplete="off"
+          />
+          {error && (
+            <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" onClick={remove} disabled={!confirmed || pending}>
+              {pending ? "Excluindo…" : "Excluir arena"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setOpen(false);
+                setWord("");
+                setError(null);
+              }}
+              disabled={pending}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
   const [error, setError] = useState<string | null>(null);
@@ -265,6 +365,8 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
           </Button>
         </form>
       </section>
+
+      <DeleteVenueSection venue={venue} />
     </div>
   );
 }

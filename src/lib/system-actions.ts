@@ -13,6 +13,7 @@ import {
   venueSettingsSchema,
 } from "./validators";
 import { isVenueModuleId } from "./modules";
+import { deleteVenue } from "./venue-deletion";
 import {
   SUBSCRIPTION_NOTE_MAX,
   isSubscriptionPaymentMethod,
@@ -255,6 +256,17 @@ export async function systemRemoveMemberAction(memberId: string) {
   revalidatePath(`/sistema/arenas/${member.venueId}`);
   revalidatePath("/sistema");
   return { ok: true as const };
+}
+
+/** Exclui a arena e tudo o que é dela; pede o identificador da arena digitado. */
+export async function systemDeleteVenueAction(venueId: unknown, confirmation: unknown, withSoleUsers: unknown) {
+  await requireSystemAdmin();
+  if (typeof venueId !== "string" || !venueId || venueId.length > 64 || typeof confirmation !== "string" || confirmation.length > 64) {
+    return { ok: false as const, error: "Dados inválidos" };
+  }
+  const result = await deleteVenue(venueId, confirmation, withSoleUsers === true);
+  if (result.ok) revalidatePath("/sistema");
+  return result;
 }
 
 /** Atualiza assinatura da arena (só admin do sistema; sem cobrança automática). */
