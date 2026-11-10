@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { CustomerFields } from "./customer-fields";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { ClassBillingStudents } from "./class-billing";
+import { ClassStudents, classStudentActions } from "./class-students";
 import { PAY_STATE_LABEL, bookingPayState, type BookingPayState } from "@/lib/booking-payment";
 import type { ClassGroupDTO } from "./admin-classes";
 import {
@@ -1801,9 +1801,8 @@ function BookingDetailSheet({
         {classGroup?.billing === "venue" && today && (
           <div className="space-y-2 rounded-xl border border-line bg-white/80 p-3">
             <p className="text-sm font-semibold text-ink">Alunos da turma</p>
-            <ClassBillingStudents
+            <ClassStudents
               slug={slug}
-              classId={classGroup.id}
               className={classGroup.name}
               venueName={venue.name}
               students={classGroup.students}
@@ -1811,6 +1810,7 @@ function BookingDetailSheet({
               graceDays={venue.classGraceDays}
               canRegister={canRegisterClassPayments}
               canEdit={false}
+              actions={classStudentActions(slug, classGroup.id)}
             />
           </div>
         )}

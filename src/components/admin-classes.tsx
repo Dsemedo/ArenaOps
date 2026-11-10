@@ -26,8 +26,8 @@ import { PhoneInput } from "./phone-input";
 import { CustomerFields } from "./customer-fields";
 import { Sheet } from "./admin-panels";
 import type { FieldDTO, VenueDTO } from "./admin-panels";
+import { ClassStudents, classStudentActions } from "./class-students";
 import {
-  ClassBillingStudents,
   StudentStatusBadge,
   billingSummary,
   withStatus,
@@ -814,9 +814,8 @@ export function AdminClassesPanel({
 
       {managing && managing.billing === "venue" && (
         <Sheet onClose={() => !pending && setStudentsId(null)} title={`Alunos · ${managing.name}`}>
-          <ClassBillingStudents
+          <ClassStudents
             slug={slug}
-            classId={managing.id}
             className={managing.name}
             venueName={venue.name}
             students={managing.students}
@@ -824,6 +823,7 @@ export function AdminClassesPanel({
             graceDays={venue.classGraceDays}
             canRegister={canEdit}
             canEdit={canEdit}
+            actions={classStudentActions(slug, managing.id)}
           />
         </Sheet>
       )}
