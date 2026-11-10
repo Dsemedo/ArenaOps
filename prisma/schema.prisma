@@ -546,8 +546,11 @@ model ClassPayment {
   /// Período coberto: [periodStart, periodEnd) — periodEnd vira o próximo vencimento
   periodStart String
   periodEnd   String
-  /// Valor menor que o do plano: registra, mas não avança o vencimento
+  /// Pago + desconto (somados aos parciais do mesmo vencimento) abaixo do plano: não avança o vencimento
   partial     Boolean   @default(false)
+  /// Desconto dado pelo dono (centavos); não entra no faturamento, mas completa o plano
+  discountCents  Int     @default(0)
+  discountReason String?
   createdById String?
   createdAt   DateTime  @default(now())
   /// Lançamento desfeito pelo dono (continua no histórico)

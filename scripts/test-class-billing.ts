@@ -2,7 +2,7 @@
  * Regras da matrícula de turma cobrada pela arena (cortesia, observação, situação do aluno).
  * Só funções puras, sem banco. Rodar: npx tsx scripts/test-class-billing.ts
  */
-import { studentPaymentMethodLabel, studentStatus } from "../src/lib/class-billing";
+import { partialCentsForDue, settleClassPayment, studentPaymentMethodLabel, studentStatus } from "../src/lib/class-billing";
 import { classEnrollmentSchema, classPaymentSchema } from "../src/lib/validators";
 import { buildPerformance } from "../src/lib/performance";
 import { buildClassReport, monthlyValueCents } from "../src/lib/class-report";
@@ -194,6 +194,35 @@ eq("gerente: 3 dígitos não buscam", searchTerm("629", false), null);
 eq("gerente: 4 dígitos buscam", searchTerm("6299", false), { kind: "phone", value: "6299" });
 eq("telefone colado com +55", searchTerm("+55 62 99999-0000", true), { kind: "phone", value: "62999990000" });
 eq("nome com número continua nome", searchTerm("Mesa 3", true), { kind: "name", value: "mesa 3" });
+
+console.log("\n== desconto e parciais ==");
+const settle = (previousCents: number, amountCents: number, discountCents = 0) =>
+  settleClassPayment({ priceCents: 26000, previousCents, amountCents, discountCents });
+eq("valor cheio fecha", settle(0, 26000), { complete: true, missingCents: 0, discountError: null });
+eq("valor menor fica parcial", settle(0, 21000), { complete: false, missingCents: 5000, discountError: null });
+eq("pago + desconto fecham o plano", settle(0, 21000, 5000), { complete: true, missingCents: 0, discountError: null });
+eq("desconto menor que a diferença continua parcial", settle(0, 21000, 3000), { complete: false, missingCents: 2000, discountError: null });
+eq("desconto além do que falta é recusado", settle(0, 26000, 5000).discountError, "O desconto passa do que falta pagar");
+eq("dois parciais somam e fecham", settle(13000, 13000), { complete: true, missingCents: 0, discountError: null });
+eq("parcial + desconto fecham", settle(13000, 10000, 3000), { complete: true, missingCents: 0, discountError: null });
+eq("desconto além do restante após parcial é recusado", settle(13000, 13000, 1000).discountError, "O desconto passa do que falta pagar");
+eq("pagar a mais sem desconto continua aceito", settle(0, 30000), { complete: true, missingCents: 0, discountError: null });
+
+const pays = [
+  { partial: true, voided: false, periodStart: "2026-11-10", amountCents: 10000, discountCents: 0 },
+  { partial: true, voided: false, periodStart: "2026-11-10", amountCents: 5000, discountCents: 2000 },
+  { partial: true, voided: true, periodStart: "2026-11-10", amountCents: 9000, discountCents: 0 },
+  { partial: true, voided: false, periodStart: "2026-10-10", amountCents: 7000, discountCents: 0 },
+  { partial: false, voided: false, periodStart: "2026-11-10", amountCents: 26000, discountCents: 0 },
+];
+eq("parciais do vencimento atual somam pago + desconto", partialCentsForDue(pays, "2026-11-10"), 17000);
+eq("parcial desfeito ou de outro vencimento não conta", partialCentsForDue(pays, "2026-10-10"), 7000);
+
+const payWith = (reason: unknown) =>
+  classPaymentSchema.safeParse({ studentId: "s1", paidOn: "2026-11-10", paymentMethod: "pix", discountReason: reason });
+eq("motivo aparado", payWith("  chuva  ").success && payWith("  chuva  ").data?.discountReason, "chuva");
+eq("motivo acima do limite recusado", payWith("x".repeat(121)).success, false);
+eq("sem motivo vira vazio", payWith(undefined).success && payWith(undefined).data?.discountReason, "");
 
 console.log(`\n${passed} ok, ${failed} falha(s)`);
 if (failed > 0) process.exit(1);

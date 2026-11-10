@@ -18,7 +18,7 @@ import { nowInArenaTimeZone, todayISO } from "./time";
 import { classHoursError, venueWeekHours } from "./venue-hours";
 import { formatBRL, parseBRLToCents } from "./money";
 import { classLessonPrice } from "./classes";
-import { coveredPeriod, dayOfISO, isClassBilling, isCourtesy } from "./class-billing";
+import { coveredPeriod, dayOfISO, isClassBilling, isCourtesy, settleClassPayment } from "./class-billing";
 import { linkCustomer } from "./customer-link";
 import { findCoachByName, resolveClassCoach } from "./coaches";
 import type { VenueRole } from "./auth";
@@ -442,9 +442,21 @@ export async function removeClassStudentAction(slug: string, studentId: string) 
   return { ok: true as const };
 }
 
+/** Desconto do lançamento: vazio = sem desconto. */
+function parseDiscount(formData: FormData) {
+  const raw = formData.get("discount");
+  if (raw === null || (typeof raw === "string" && raw.trim() === "")) return { ok: true as const, cents: 0 };
+  const cents = parseBRLToCents(typeof raw === "string" ? raw : "");
+  if (typeof cents !== "number" || cents <= 0 || cents > STUDENT_PRICE_MAX_CENTS) {
+    return { ok: false as const, error: "Desconto inválido — use, por exemplo, 50 ou 32,50" };
+  }
+  return { ok: true as const, cents };
+}
+
 /**
- * Gerente ou dono registra que o aluno pagou. Pagamento completo cobre o período a partir do
- * vencimento atual (dia fixo) e avança o vencimento; valor menor fica como parcial e não avança.
+ * Gerente ou dono registra que o aluno pagou. Pago + desconto, somados aos parciais do mesmo
+ * vencimento, que fecham o plano cobrem o período a partir do vencimento atual (dia fixo) e
+ * avançam o vencimento; abaixo disso fica como parcial e não avança. Desconto: só o dono.
  */
 export async function registerClassPaymentAction(slug: string, formData: FormData) {
   const gate = await assertTurmas(slug, "manager");
@@ -455,12 +467,24 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
     paidOn: formData.get("paidOn"),
     paymentMethod: formData.get("paymentMethod"),
     confirmPartial: formData.get("confirmPartial") || undefined,
+    discountReason: formData.get("discountReason") ?? undefined,
   });
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
   }
   const amount = parseStudentPrice(formData, "amount");
   if (!amount.ok) return { ok: false as const, error: "Valor pago inválido — use, por exemplo, 150 ou 1.200,50" };
+  const discount = parseDiscount(formData);
+  if (!discount.ok) return discount;
+  const discountReason = parsed.data.discountReason;
+  if (discount.cents > 0) {
+    if (gate.access.role !== "owner") {
+      return { ok: false as const, error: "Só o dono pode dar desconto" };
+    }
+    if (discountReason.length < 3) {
+      return { ok: false as const, error: "Informe o motivo do desconto (ex.: 2 aulas canceladas por chuva)" };
+    }
+  }
 
   const today = nowInArenaTimeZone().date;
   if (parsed.data.paidOn > today) {
@@ -481,26 +505,42 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
     return { ok: false as const, error: "Aluno sem plano: o dono precisa completar a matrícula" };
   }
 
-  const partial = amount.cents < student.priceCents;
-  if (partial && parsed.data.confirmPartial !== "true") {
-    return {
-      ok: false as const,
-      needsConfirm: true as const,
-      error: `Valor menor que o do plano (${formatBRL(student.priceCents)}). Se confirmar, fica como pagamento parcial e o vencimento não avança.`,
-    };
-  }
-
+  const priceCents = student.priceCents;
   const currentDue = student.nextDueDate;
   const period = coveredPeriod(currentDue, student.planMonths, student.dueDay ?? dayOfISO(currentDue));
 
-  const result = await prisma.$transaction(async (tx) => {
-    if (!partial) {
-      // Trava otimista: dois cliques (ou gerente e dono juntos) não avançam o vencimento duas vezes.
-      const moved = await tx.classStudent.updateMany({
-        where: { id: student.id, active: true, nextDueDate: currentDue },
-        data: { nextDueDate: period.periodEnd },
-      });
-      if (moved.count === 0) return false;
+  type Outcome =
+    | { kind: "stale" }
+    | { kind: "error"; error: string }
+    | { kind: "confirm"; missingCents: number }
+    | { kind: "saved"; partial: boolean };
+  const outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+    // Trava a matrícula até o fim: dois lançamentos juntos (ou gerente e dono) esperam um ao outro,
+    // e o segundo vê o parcial do primeiro. Se o vencimento já mudou, o lançamento está desatualizado.
+    const locked = await tx.classStudent.updateMany({
+      where: { id: student.id, active: true, nextDueDate: currentDue },
+      data: { nextDueDate: currentDue },
+    });
+    if (locked.count === 0) return { kind: "stale" };
+
+    const previous = await tx.classPayment.aggregate({
+      where: { studentId: student.id, partial: true, voidedAt: null, periodStart: currentDue },
+      _sum: { amountCents: true, discountCents: true },
+    });
+    const previousCents = (previous._sum.amountCents ?? 0) + (previous._sum.discountCents ?? 0);
+    const settle = settleClassPayment({
+      priceCents,
+      previousCents,
+      amountCents: amount.cents,
+      discountCents: discount.cents,
+    });
+    if (settle.discountError) return { kind: "error", error: settle.discountError };
+    if (!settle.complete && parsed.data.confirmPartial !== "true") {
+      return { kind: "confirm", missingCents: settle.missingCents };
+    }
+
+    if (settle.complete) {
+      await tx.classStudent.update({ where: { id: student.id }, data: { nextDueDate: period.periodEnd } });
     }
     await tx.classPayment.create({
       data: {
@@ -510,18 +550,30 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
         amountCents: amount.cents,
         method: parsed.data.paymentMethod,
         periodStart: period.periodStart,
-        periodEnd: partial ? period.periodStart : period.periodEnd,
-        partial,
+        periodEnd: settle.complete ? period.periodEnd : period.periodStart,
+        partial: !settle.complete,
+        discountCents: discount.cents,
+        discountReason: discount.cents > 0 ? discountReason : null,
         createdById: gate.access.userId,
       },
     });
-    return true;
+    return { kind: "saved", partial: !settle.complete };
   });
-  if (!result) {
+
+  if (outcome.kind === "stale") {
     return { ok: false as const, error: "Este pagamento já foi registrado. Atualize a página." };
+  }
+  if (outcome.kind === "error") return { ok: false as const, error: outcome.error };
+  if (outcome.kind === "confirm") {
+    return {
+      ok: false as const,
+      needsConfirm: true as const,
+      error: `Ainda faltam ${formatBRL(outcome.missingCents)} para fechar o plano (${formatBRL(priceCents)}). Se confirmar, fica como pagamento parcial e o vencimento só avança quando o restante for pago.`,
+    };
   }
 
   revalidatePath(`/a/${slug}/admin`);
+  const partial = outcome.partial;
   return { ok: true as const, nextDueDate: partial ? currentDue : period.periodEnd, partial };
 }
 

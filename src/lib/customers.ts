@@ -108,6 +108,8 @@ export type CustomerClassRow = {
     periodStart: string;
     periodEnd: string;
     partial: boolean;
+    discountCents: number;
+    discountReason: string | null;
     voided: boolean;
   }[];
 };
