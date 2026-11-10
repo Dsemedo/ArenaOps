@@ -5,6 +5,7 @@ import { isMinNoticeOption } from "./notice-shifts";
 import { isPublicStartStep } from "./public-slot-rules";
 import {
   CLASS_GRACE_DAYS_MAX,
+  DISCOUNT_REASON_MAX,
   isCourtesy,
   isEnrollmentPaymentMethod,
   isPlanMonths,
@@ -178,6 +179,12 @@ export const classPaymentSchema = z.object({
   paidOn: isoDateSchema("Data do pagamento inválida"),
   paymentMethod: z.string().refine(isStudentPaymentMethod, "Escolha a forma de pagamento"),
   confirmPartial: z.enum(["true", "false"]).optional(),
+  discountReason: z
+    .string()
+    .trim()
+    .max(DISCOUNT_REASON_MAX, `Motivo do desconto: até ${DISCOUNT_REASON_MAX} caracteres`)
+    .optional()
+    .default(""),
 });
 
 export const classGraceDaysSchema = z.coerce

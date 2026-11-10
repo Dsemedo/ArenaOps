@@ -108,6 +108,37 @@ export function coveredPeriod(nextDueDate: string, planMonths: number, dueDay: n
   return { periodStart: nextDueDate, periodEnd: addMonthsOnDueDay(nextDueDate, planMonths, dueDay) };
 }
 
+export const DISCOUNT_REASON_MAX = 120;
+
+/** Parciais ainda valendo para o vencimento atual: somam com o próximo lançamento. */
+export function partialCentsForDue(
+  payments: { partial: boolean; voided: boolean; periodStart: string; amountCents: number; discountCents: number }[],
+  nextDueDate: string,
+): number {
+  return payments
+    .filter((p) => p.partial && !p.voided && p.periodStart === nextDueDate)
+    .reduce((n, p) => n + p.amountCents + p.discountCents, 0);
+}
+
+/**
+ * Pago + desconto deste lançamento, somados aos parciais do mesmo vencimento, fecham o plano?
+ * O desconto só pode cobrir o que falta: não serve para "pagar a mais".
+ */
+export function settleClassPayment(input: {
+  priceCents: number;
+  previousCents: number;
+  amountCents: number;
+  discountCents: number;
+}): { complete: boolean; missingCents: number; discountError: string | null } {
+  const owedBefore = Math.max(0, input.priceCents - input.previousCents);
+  const covered = input.previousCents + input.amountCents + input.discountCents;
+  const discountError =
+    input.discountCents > 0 && input.amountCents + input.discountCents > owedBefore
+      ? "O desconto passa do que falta pagar"
+      : null;
+  return { complete: covered >= input.priceCents, missingCents: Math.max(0, input.priceCents - covered), discountError };
+}
+
 export type StudentStatus = "courtesy" | "no_plan" | "ok" | "due_soon" | "late" | "blocked";
 
 export function studentStatus(

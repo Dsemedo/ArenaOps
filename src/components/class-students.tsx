@@ -2,12 +2,15 @@
 
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import {
+  DISCOUNT_REASON_MAX,
   STUDENT_PAYMENT_METHODS,
   addMonthsOnDueDay,
   billingMessage,
   dayOfISO,
   daysBetweenISO,
+  partialCentsForDue,
   planLabel,
+  settleClassPayment,
   studentPaymentMethodLabel,
   type StudentStatus,
 } from "@/lib/class-billing";
@@ -520,6 +523,7 @@ function StudentProfile({
         <PaymentForm
           student={s}
           today={today}
+          canDiscount={canEdit}
           actions={actions}
           onCancel={() => setPaying(false)}
           onDone={(text) => {
@@ -583,12 +587,15 @@ function Fact({
 function PaymentForm({
   student: s,
   today,
+  canDiscount,
   actions,
   onCancel,
   onDone,
 }: {
   student: Row;
   today: string;
+  /** Só o dono dá desconto (o servidor confere de novo). */
+  canDiscount: boolean;
   actions: ClassStudentActions;
   onCancel: () => void;
   onDone: (text: string) => void;
@@ -597,9 +604,23 @@ function PaymentForm({
   const [error, setError] = useState<string | null>(null);
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [paidOn, setPaidOn] = useState(today);
-  const [amount, setAmount] = useState(centsToInput(s.priceCents));
+  const previousCents = s.nextDueDate ? partialCentsForDue(s.payments, s.nextDueDate) : 0;
+  const owedCents = Math.max(0, (s.priceCents ?? 0) - previousCents);
+  const [amount, setAmount] = useState(centsToInput(owedCents || s.priceCents));
+  const [discount, setDiscount] = useState("");
+  const [showDiscount, setShowDiscount] = useState(false);
   const cents = parseBRLToCents(amount);
-  const partial = typeof cents === "number" && s.priceCents !== null && cents < s.priceCents;
+  const discountCents = parseBRLToCents(discount);
+  const settle =
+    typeof cents === "number" && s.priceCents !== null
+      ? settleClassPayment({
+          priceCents: s.priceCents,
+          previousCents,
+          amountCents: cents,
+          discountCents: typeof discountCents === "number" ? discountCents : 0,
+        })
+      : null;
+  const partial = settle !== null && !settle.complete;
   const nextDue =
     s.nextDueDate && s.planMonths ? addMonthsOnDueDay(s.nextDueDate, s.planMonths, dayOfISO(s.nextDueDate)) : null;
 
@@ -648,12 +669,49 @@ function PaymentForm({
           </option>
         ))}
       </Select>
-      <p className={`text-xs ${partial ? "font-semibold text-amber-900" : "text-muted"}`}>
-        {partial
-          ? `Abaixo do plano (${money(s.priceCents ?? 0)}): fica como parcial e o vencimento não muda.`
-          : s.nextDueDate && nextDue
-            ? `Cobre de ${formatShortDate(s.nextDueDate)} a ${formatShortDate(nextDue)}. Próximo vencimento: ${formatShortDate(nextDue)}.`
-            : null}
+      {canDiscount &&
+        (showDiscount ? (
+          <div className="grid grid-cols-[7rem_1fr] gap-2.5">
+            <Input
+              label="Desconto (R$)"
+              name="discount"
+              inputMode="decimal"
+              value={discount}
+              onChange={(e) => {
+                setDiscount(e.target.value);
+                setNeedsConfirm(false);
+              }}
+            />
+            <Input
+              label="Motivo"
+              name="discountReason"
+              maxLength={DISCOUNT_REASON_MAX}
+              required={discount.trim() !== ""}
+              placeholder="Ex.: 2 aulas canceladas por chuva"
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowDiscount(true)}
+            className="text-xs font-semibold text-turf underline"
+          >
+            + Dar desconto
+          </button>
+        ))}
+      {previousCents > 0 && (
+        <p className="text-xs text-muted">
+          Já pago neste vencimento: {money(previousCents)} (parcial). Falta {money(owedCents)}.
+        </p>
+      )}
+      <p className={`text-xs ${partial || settle?.discountError ? "font-semibold text-amber-900" : "text-muted"}`}>
+        {settle?.discountError
+          ? `${settle.discountError} (${money(owedCents)}).`
+          : partial
+            ? `Faltam ${money(settle?.missingCents ?? 0)} para fechar o plano (${money(s.priceCents ?? 0)}): fica como parcial e o vencimento não muda.`
+            : s.nextDueDate && nextDue
+              ? `Cobre de ${formatShortDate(s.nextDueDate)} a ${formatShortDate(nextDue)}. Próximo vencimento: ${formatShortDate(nextDue)}.`
+              : null}
       </p>
       {error && (
         <p className={`rounded-lg px-2.5 py-2 text-sm ${needsConfirm ? "bg-amber-50 text-amber-950" : "bg-danger/10 text-danger"}`}>
@@ -709,6 +767,12 @@ function PaymentList({
               {formatShortDate(p.paidOn)} · {studentPaymentMethodLabel(p.method)}
             </p>
           </div>
+          {p.discountCents > 0 && (
+            <p className="mt-0.5 text-xs text-ink">
+              Desconto de {money(p.discountCents)}
+              {p.discountReason ? ` · ${p.discountReason}` : ""}
+            </p>
+          )}
           <p className="mt-0.5 text-xs text-muted">
             {p.partial ? "Não mudou o vencimento" : `Cobre ${formatShortDate(p.periodStart)} a ${formatShortDate(p.periodEnd)}`}
             {p.createdByName ? ` · por ${p.createdByName}` : ""}

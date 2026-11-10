@@ -45,6 +45,7 @@ import {
   sandSportLabel,
   toVenueBallSettings,
 } from "@/lib/ball-rental";
+import { CLASS_MODALITY_LABEL, normalizeClassModality } from "@/lib/class-modality";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/payment";
 import { centsToInput, formatBRL } from "@/lib/money";
 import { whatsappHref } from "@/lib/whatsapp";
@@ -1435,6 +1436,10 @@ function BookingDetailSheet({
   const asksWhoCancelled = booking.recurrence === "none" && !booking.eventId;
   const fieldName =
     booking.fieldName || fields.find((f) => f.id === booking.fieldId)?.name || "Campo";
+  // Aula de turma não grava modalidade na marcação: vale a da turma (atual, mesmo se editada depois).
+  const sportLabel = classGroup
+    ? CLASS_MODALITY_LABEL[normalizeClassModality(classGroup.modality) ?? "outro"]
+    : sandSportLabel(booking.sandSport);
 
   function runCancel(mode: "this" | "future") {
     if (asksWhoCancelled && !cancelledBy) {
@@ -1634,9 +1639,7 @@ function BookingDetailSheet({
             {booking.recurrence === "class" && <TurmaTag />}
             {booking.eventId && <EventTag />}
             {booking.source === "public" && <PublicLinkTag />}
-            {sandSportLabel(booking.sandSport) && (
-              <Badge tone="lime">{sandSportLabel(booking.sandSport)}</Badge>
-            )}
+            {sportLabel && <Badge tone="lime">{sportLabel}</Badge>}
             {booking.ballRentalCents !== null && <BallRentalTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             {booking.notRealized && <NotRealizedTag />}
@@ -1670,11 +1673,10 @@ function BookingDetailSheet({
                 <dd className="font-medium tabular-nums text-ink">{formatBRL(booking.priceCents)}</dd>
               </div>
             )}
-            {(sandSportLabel(booking.sandSport) ||
-              fields.find((f) => f.id === booking.fieldId)?.category === "areia") && (
+            {(sportLabel || fields.find((f) => f.id === booking.fieldId)?.category === "areia") && (
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Modalidade</dt>
-                <dd className="font-medium text-ink">{sandSportLabel(booking.sandSport) ?? "Não informada"}</dd>
+                <dd className="font-medium text-ink">{sportLabel ?? "Não informada"}</dd>
               </div>
             )}
             {booking.ballRentalCents !== null && (

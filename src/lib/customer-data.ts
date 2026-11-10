@@ -399,6 +399,8 @@ async function classesOf(venueId: string, customerId: string, today: string): Pr
             periodStart: true,
             periodEnd: true,
             partial: true,
+            discountCents: true,
+            discountReason: true,
             voidedAt: true,
           },
         },
