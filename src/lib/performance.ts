@@ -17,7 +17,6 @@ import { closedMinutes, isClosed, type ClosureRule } from "./closures";
 import { isVenueModuleEnabled } from "./venue-modules";
 import { customerKeyOf, isDeletedCustomer } from "./customers";
 import { hoursOnDate, venueWeekHours, weekHoursOf, type WeekHours } from "./venue-hours";
-
 export type PerformancePeriod = "week" | "month";
 
 /** Recorte do painel: arena toda, um campo ou uma modalidade. */
@@ -64,6 +63,8 @@ export type PerformanceTotals = {
   averageTicketCents: number | null;
   cancelled: number;
   cancellationRate: number | null;
+  /** Mensalidades de turmas cobradas pela arena, pela data do pagamento; fora das reservas acima */
+  classFeesCents: number;
 };
 
 export type VenuePerformance = {
@@ -131,6 +132,8 @@ export type VenuePerformance = {
     comandas: number;
     topItems: { name: string; quantity: number; totalCents: number }[];
   } | null;
+  /** Mensalidades recebidas no período. null = arena sem turma cobrada pela arena no recorte. */
+  classFees: { totalCents: number; payments: number } | null;
   /** Campos ativos da arena, para o seletor de recorte */
   fieldOptions: { id: string; name: string; category: FieldCategory }[];
 };
@@ -158,6 +161,15 @@ type BookingRow = {
   notRealizedAt: Date | null;
   responsibleName: string;
   customerPhone: string;
+  /** Aula de turma cobrada pela arena: ocupa o espaço, mas o faturamento vem das mensalidades */
+  venueClass?: boolean;
+};
+
+/** Pagamento de mensalidade (não desfeito) de turma cobrada pela arena. */
+export type ClassFeeRow = {
+  paidOn: string;
+  amountCents: number;
+  fieldId: string;
 };
 
 type SeriesRow = {
@@ -298,10 +310,11 @@ export function collectOccurrences(
     if (!inWindow) continue;
 
     const minutes = b.endMinute - b.startMinute;
-    const known =
-      b.priceCents ?? (b.seriesId ? seriesById.get(b.seriesId)?.priceCents : null) ?? null;
+    const known = b.venueClass
+      ? null
+      : (b.priceCents ?? (b.seriesId ? seriesById.get(b.seriesId)?.priceCents : null) ?? null);
     // Evento sem valor fica "a combinar": não estima pelo preço/hora do espaço.
-    const estimated = known === null && !b.eventId ? estimate(b.fieldId, minutes) : null;
+    const estimated = known === null && !b.eventId && !b.venueClass ? estimate(b.fieldId, minutes) : null;
     occurrences.push({
       fieldId: b.fieldId,
       date: b.date,
@@ -320,7 +333,7 @@ export function collectOccurrences(
       customerName: b.responsibleName,
       customerPhone: b.customerPhone,
       notRealized: b.notRealizedAt !== null,
-      counted: !b.eventId || primaryOfEvent.get(b.eventId) === b,
+      counted: !b.venueClass && (!b.eventId || primaryOfEvent.get(b.eventId) === b),
     });
   }
 
@@ -368,6 +381,7 @@ function totals(
   activeIds: Set<string>,
   totalOpen: number,
   now: ArenaNow,
+  classFeesCents: number,
 ): PerformanceTotals {
   const counted = occurrences.filter((o) => o.counted);
   const priced = counted.filter((o) => o.priceCents !== null);
@@ -393,7 +407,16 @@ function totals(
     averageTicketCents: priced.length > 0 ? Math.round(revenueCents / priced.length) : null,
     cancelled,
     cancellationRate: attempted > 0 ? cancelled / attempted : null,
+    classFeesCents,
   };
+}
+
+/** Mensalidades pagas entre `start` e `end`; com `before`, só as pagas antes desse dia (dias completos). */
+function classFeesIn(fees: ClassFeeRow[], start: string, end: string, before?: string) {
+  return sumBy(
+    fees.filter((f) => f.paidOn >= start && f.paidOn <= end && (!before || f.paidOn < before)),
+    (f) => f.amountCents,
+  );
 }
 
 function customerKey(o: Occurrence): string {
@@ -459,9 +482,12 @@ export function buildPerformance(input: {
   bookings: BookingRow[];
   series: SeriesRow[];
   closures?: ClosureRule[];
+  /** Mensalidades das turmas cobradas pela arena no recorte; sem isso, o painel não mostra mensalidades */
+  classFees?: ClassFeeRow[];
 }): VenuePerformance {
   const { period, offset, now, openHour, closeHour, fields, bookings, series } = input;
   const closures = input.closures ?? [];
+  const fees = input.classFees ?? [];
   const today = now.date;
   const range = performanceRange(period, today, offset);
   const collect = (start: string, end: string, until?: ArenaNow) =>
@@ -509,6 +535,7 @@ export function buildPerformance(input: {
         activeIds,
         openMinutes(activeIds, range.start, currentEnd),
         dayCut,
+        classFeesIn(fees, range.start, range.end, dayCut.date),
       ),
       previous: totals(
         prev.occurrences,
@@ -516,6 +543,7 @@ export function buildPerformance(input: {
         activeIds,
         openMinutes(activeIds, range.prevStart, previousEnd),
         prevNow,
+        classFeesIn(fees, range.prevStart, range.prevEnd, prevNow.date),
       ),
       currentEnd,
       previousEnd,
@@ -549,7 +577,7 @@ export function buildPerformance(input: {
     return {
       date,
       bookings: mine.length,
-      revenueCents: sumBy(mine, (o) => o.priceCents ?? 0),
+      revenueCents: sumBy(mine, (o) => o.priceCents ?? 0) + classFeesIn(fees, date, date),
     };
   });
 
@@ -630,13 +658,21 @@ export function buildPerformance(input: {
     end: range.end,
     today,
     nowMinute: now.minute,
-    current: totals(occ, current.cancelled, activeIds, openMinutes(activeIds, range.start, range.end), now),
+    current: totals(
+      occ,
+      current.cancelled,
+      activeIds,
+      openMinutes(activeIds, range.start, range.end),
+      now,
+      classFeesIn(fees, range.start, range.end),
+    ),
     previous: totals(
       previous.occurrences,
       previous.cancelled,
       activeIds,
       openMinutes(activeIds, range.prevStart, range.prevEnd),
       now,
+      classFeesIn(fees, range.prevStart, range.prevEnd),
     ),
     previousStart: range.prevStart,
     previousEnd: range.prevEnd,
@@ -669,8 +705,14 @@ export function buildPerformance(input: {
     lapsedCustomers: [],
     scope: "all",
     consumo: null,
+    classFees: input.classFees ? classFeesSummary(fees, range.start, range.end) : null,
     fieldOptions: [],
   };
+}
+
+function classFeesSummary(fees: ClassFeeRow[], start: string, end: string) {
+  const inRange = fees.filter((f) => f.paidOn >= start && f.paidOn <= end);
+  return { totalCents: sumBy(inRange, (f) => f.amountCents), payments: inRange.length };
 }
 
 const TOP_CONSUMO_ITEMS = 5;
@@ -778,7 +820,8 @@ export async function getVenuePerformance(
   const from = candidatesFrom.sort()[0];
   const to = candidatesTo.sort().at(-1) ?? range.end;
   const fieldIds = venue.fields.map((f) => f.id);
-  const [bookings, series, closures] = await Promise.all([
+  const withClassFees = await isVenueModuleEnabled(venueId, "turmas");
+  const [bookingRows, series, closures, feeRows, venueClasses] = await Promise.all([
     prisma.booking.findMany({
       where: { fieldId: { in: fieldIds }, date: { gte: from, lte: to } },
       select: {
@@ -795,6 +838,7 @@ export async function getVenuePerformance(
         notRealizedAt: true,
         responsibleName: true,
         customerPhone: true,
+        classGroup: { select: { billing: true } },
       },
     }),
     prisma.weeklySeries.findMany({
@@ -821,9 +865,31 @@ export async function getVenuePerformance(
       where: { venueId, startDate: { lte: to }, endDate: { gte: from } },
       select: { startDate: true, endDate: true, startMinute: true, endMinute: true, fieldIds: true },
     }),
+    withClassFees
+      ? prisma.classPayment.findMany({
+          where: { venueId, voidedAt: null, paidOn: { gte: range.prevStart, lte: range.end } },
+          select: {
+            paidOn: true,
+            amountCents: true,
+            student: { select: { class: { select: { fieldId: true } } } },
+          },
+        })
+      : Promise.resolve([]),
+    withClassFees
+      ? prisma.classGroup.findMany({ where: { venueId, billing: "venue" }, select: { fieldId: true } })
+      : Promise.resolve([]),
   ]);
 
+  const bookings = bookingRows.map(({ classGroup, ...b }) => ({ ...b, venueClass: classGroup?.billing === "venue" }));
   const scopedIds = new Set(scopedFields.map((f) => f.id));
+  const classFees: ClassFeeRow[] = feeRows
+    .map((p) => ({
+      paidOn: p.paidOn,
+      amountCents: p.amountCents,
+      fieldId: p.student.class.fieldId,
+    }))
+    .filter((f) => scopedIds.has(f.fieldId));
+  const hasVenueClasses = venueClasses.some((c) => scopedIds.has(c.fieldId));
   const performance = buildPerformance({
     period,
     offset,
@@ -835,6 +901,7 @@ export async function getVenuePerformance(
     bookings: bookings.filter((b) => scopedIds.has(b.fieldId)),
     series: series.filter((s) => scopedIds.has(s.fieldId)),
     closures,
+    classFees: hasVenueClasses || classFees.length > 0 ? classFees : undefined,
   });
   // Sumido é cliente da arena: quem só trocou de campo não sumiu.
   if (withLapsed) performance.lapsedCustomers = lapsedCustomers(venue.fields, bookings, series, now);

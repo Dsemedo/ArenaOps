@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
-import { PhoneInput } from "./phone-input";
+import { CustomerFields } from "./customer-fields";
 import { DateField } from "./date-field";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { Sheet, type FieldDTO, type VenueDTO } from "./admin-panels";
@@ -89,16 +89,18 @@ function EventForm({
           placeholder="Ex: Aniversário do Pedro"
           defaultValue={event?.name}
         />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input
-            label="Responsável"
-            name="responsibleName"
-            required
-            maxLength={120}
-            defaultValue={event?.responsibleName}
-          />
-          <PhoneInput label="WhatsApp" required defaultValue={event?.customerPhone} />
-        </div>
+        <CustomerFields
+          slug={slug}
+          nameLabel="Responsável"
+          nameRequired
+          nameMaxLength={120}
+          defaultName={event?.responsibleName}
+          phoneLabel="WhatsApp"
+          phoneRequired
+          defaultPhone={event?.customerPhone}
+          className="space-y-3"
+          fieldsClassName="grid gap-3 sm:grid-cols-2"
+        />
 
         <DateField label="Data" value={date} today={today} minDate={today} onChange={setDate} />
         <div className="grid grid-cols-2 gap-3">

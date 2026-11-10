@@ -15,6 +15,7 @@ import type {
 import { whatsappHref } from "@/lib/whatsapp";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { Badge } from "./ui";
+import { ClassReportView } from "./class-report-view";
 
 const MIN_OFFSET = -24;
 const MAX_OFFSET = 6;
@@ -228,16 +229,22 @@ function monthName(dateISO: string) {
   return format(parseISO(dateISO), "MMMM", { locale: ptBR });
 }
 
+/** Faturamento realizado: reservas que já aconteceram mais as mensalidades recebidas. */
+const realizedWithFees = (t: PerformanceTotals) => t.realizedCents + t.classFeesCents;
+
 function RevenueHero({ data }: { data: VenuePerformance }) {
   const c = data.current;
   const isWeek = data.period === "week";
   const notStarted = data.start > data.today;
-  const previousClosed = data.previousEnd < data.today && data.previous.bookings > 0;
+  const previousClosed =
+    data.previousEnd < data.today && (data.previous.bookings > 0 || data.previous.classFeesCents > 0);
   const prevMonth = monthName(data.previousStart);
   const cmp = comparison(data);
   const upcomingCents = Math.max(0, c.revenueCents - c.realizedCents - c.notRealizedCents);
+  const totalCents = c.revenueCents + c.classFeesCents;
   const segments = [
     { key: "realized", value: c.realizedCents, color: "bg-turf" },
+    { key: "fees", value: c.classFeesCents, color: "bg-amber-300" },
     { key: "missed", value: c.notRealizedCents, color: "bg-danger" },
     { key: "upcoming", value: upcomingCents, color: "bg-turf/30" },
   ];
@@ -252,7 +259,7 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
       </div>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p className="font-display text-3xl font-bold tabular-nums text-ink sm:text-4xl">
-          {formatBRLShort(notStarted ? c.revenueCents : c.realizedCents)}
+          {formatBRLShort(notStarted ? totalCents : realizedWithFees(c))}
         </p>
         <p className="text-sm text-muted">
           {notStarted
@@ -264,14 +271,14 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
       </div>
       {cmp.show && (
         <Delta
-          current={cmp.base.current.realizedCents}
-          previous={cmp.base.previous.realizedCents}
+          current={realizedWithFees(cmp.base.current)}
+          previous={realizedWithFees(cmp.base.previous)}
           label={cmp.label}
           scope={cmp.currentRange ? `de ${cmp.currentRange}` : undefined}
         />
       )}
 
-      {c.revenueCents > 0 && (
+      {totalCents > 0 && (
         <>
           <div className="flex h-3 overflow-hidden rounded-full bg-line/60">
             {segments.map(
@@ -280,7 +287,7 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
                   <div
                     key={s.key}
                     className={s.color}
-                    style={{ width: `${(s.value / c.revenueCents) * 100}%` }}
+                    style={{ width: `${(s.value / totalCents) * 100}%` }}
                   />
                 ),
             )}
@@ -288,7 +295,14 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             {c.realizedCents > 0 && (
               <li className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-turf" /> Realizado
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-turf" />
+                {c.classFeesCents > 0 ? `Reservas realizadas · ${formatBRLShort(c.realizedCents)}` : "Realizado"}
+              </li>
+            )}
+            {c.classFeesCents > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-amber-300" /> Mensalidades de turmas ·{" "}
+                {formatBRLShort(c.classFeesCents)}
               </li>
             )}
             {c.notRealized > 0 && (
@@ -312,7 +326,7 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
         <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-muted">
           {!notStarted && upcomingCents > 0 && (
             <p>
-              <span className="font-semibold tabular-nums text-ink">{formatBRLShort(c.revenueCents)}</span> com
+              <span className="font-semibold tabular-nums text-ink">{formatBRLShort(totalCents)}</span> com
               o que já está marcado até {format(parseISO(data.end), "dd/MM")}
             </p>
           )}
@@ -320,7 +334,7 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
             <p>
               {isWeek ? "A semana anterior" : capitalize(prevMonth)} fechou em{" "}
               <span className="font-semibold tabular-nums text-ink">
-                {formatBRLShort(data.previous.realizedCents)}
+                {formatBRLShort(realizedWithFees(data.previous))}
               </span>
             </p>
           )}
@@ -808,6 +822,32 @@ function ConsumoCard({ data }: { data: VenuePerformance }) {
   );
 }
 
+function ClassFeesCard({ data, onOpen }: { data: VenuePerformance; onOpen: () => void }) {
+  const f = data.classFees;
+  if (!f) return null;
+  return (
+    <Card
+      title="Mensalidades de turmas"
+      action={
+        <button type="button" onClick={onOpen} className="text-xs font-semibold text-turf underline">
+          Ver por professor e turma
+        </button>
+      }
+    >
+      <p className="text-sm text-muted">
+        {f.payments === 0 ? (
+          "Nenhuma mensalidade recebida neste período."
+        ) : (
+          <>
+            <span className="font-display text-xl font-bold tabular-nums text-ink">{formatBRLShort(f.totalCents)}</span>{" "}
+            · {f.payments} {f.payments === 1 ? "pagamento" : "pagamentos"}
+          </>
+        )}
+      </p>
+    </Card>
+  );
+}
+
 function TopCustomersCard({ data }: { data: VenuePerformance }) {
   if (data.topCustomers.length === 0) return null;
   return (
@@ -957,9 +997,16 @@ function ScopeSelect({
   );
 }
 
+const VIEWS: { id: "geral" | "turmas"; label: string }[] = [
+  { id: "geral", label: "Visão geral" },
+  { id: "turmas", label: "Turmas" },
+];
+
 export function AdminPerformancePanel({ slug }: { slug: string }) {
   const [period, setPeriod] = useState<PerformancePeriod>("week");
   const [offset, setOffset] = useState(0);
+  const [view, setView] = useState<"geral" | "turmas">("geral");
+  const [hasClassFees, setHasClassFees] = useState(false);
   const [scope, setScope] = useState<PerformanceScope>("all");
   const [pickedName, setPickedName] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, VenuePerformance>>({});
@@ -979,6 +1026,7 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
         if (result.ok) {
           setCache((prev) => ({ ...prev, [`${period}|${offset}|${scope}`]: result.data }));
           setShown(result.data);
+          if (result.data.classFees) setHasClassFees(true);
         } else {
           setError(result.error);
         }
@@ -1015,7 +1063,8 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
     <div ref={topRef} className="scroll-mt-4 space-y-4 animate-fade-up" style={{ animationDelay: "60ms" }}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="w-full font-display text-xl font-bold text-ink sm:w-auto">Desempenho</h2>
-        {shown && (
+        {hasClassFees && <Toggle options={VIEWS} value={view} onChange={setView} small />}
+        {shown && view === "geral" && (
           <ScopeSelect options={shown.fieldOptions} value={scope} inactiveName={pickedName} onChange={setScope} />
         )}
         <div className="ml-auto">
@@ -1076,7 +1125,9 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
         </p>
       )}
 
-      {!shown ? (
+      {view === "turmas" ? (
+        <ClassReportView slug={slug} period={period} offset={offset} />
+      ) : !shown ? (
         !error && (
           <div className="space-y-3">
             <div className="h-44 animate-pulse rounded-2xl border border-line bg-white/50" />
@@ -1109,6 +1160,13 @@ export function AdminPerformancePanel({ slug }: { slug: string }) {
               <FieldsCard data={shown} onSelect={selectFromCard} />
               <div className="space-y-4">
                 <SourcesCard data={shown} />
+                <ClassFeesCard
+                  data={shown}
+                  onOpen={() => {
+                    setView("turmas");
+                    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                />
                 <ConsumoCard data={shown} />
                 <TopCustomersCard data={shown} />
                 <LapsedCustomersCard data={shown} />

@@ -22,7 +22,7 @@ import {
   type CustomerDetail,
   type CustomerListItem,
 } from "@/lib/customers";
-import { planLabel, studentPaymentMethodLabel } from "@/lib/class-billing";
+import { isCourtesy, planLabel, studentPaymentMethodLabel } from "@/lib/class-billing";
 import { StudentStatusBadge } from "./class-billing";
 import { formatBRL } from "@/lib/money";
 import { paymentMethodLabel } from "@/lib/payment";
@@ -240,10 +240,16 @@ function ClassesSection({ classes, today }: { classes: CustomerClassRow[]; today
               )}
             </div>
             <p className="text-xs text-muted">
-              {planLabel(k.planMonths)}
-              {k.priceCents !== null && ` · ${formatBRL(k.priceCents)}`}
-              {k.paymentMethod && ` · ${studentPaymentMethodLabel(k.paymentMethod)}`}
-              {k.active && k.nextDueDate && ` · vence ${formatShortDate(k.nextDueDate)}`}
+              {isCourtesy(k.paymentMethod) ? (
+                "Cortesia · sem mensalidade"
+              ) : (
+                <>
+                  {planLabel(k.planMonths)}
+                  {k.priceCents !== null && ` · ${formatBRL(k.priceCents)}`}
+                  {k.paymentMethod && ` · ${studentPaymentMethodLabel(k.paymentMethod)}`}
+                  {k.active && k.nextDueDate && ` · vence ${formatShortDate(k.nextDueDate)}`}
+                </>
+              )}
             </p>
             {k.payments.length > 0 && (
               <ul className="space-y-1 border-t border-line pt-2 text-xs tabular-nums">

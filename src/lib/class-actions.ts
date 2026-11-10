@@ -10,6 +10,7 @@ import {
   classGraceDaysSchema,
   classPaymentSchema,
   classStudentSchema,
+  coachSchema,
   createClassGroupSchema,
   updateClassGroupSchema,
 } from "./validators";
@@ -17,8 +18,9 @@ import { nowInArenaTimeZone, todayISO } from "./time";
 import { classHoursError, venueWeekHours } from "./venue-hours";
 import { formatBRL, parseBRLToCents } from "./money";
 import { classLessonPrice } from "./classes";
-import { coveredPeriod, dayOfISO, isClassBilling } from "./class-billing";
+import { coveredPeriod, dayOfISO, isClassBilling, isCourtesy } from "./class-billing";
 import { linkCustomer } from "./customer-link";
+import { findCoachByName, resolveClassCoach } from "./coaches";
 import type { VenueRole } from "./auth";
 
 const CLASS_PRICE_MAX_CENTS = 1_000_000;
@@ -63,16 +65,28 @@ function parseEnrollment(formData: FormData) {
   const parsed = classEnrollmentSchema.safeParse({
     name: formData.get("name"),
     phone: formData.get("phone") || undefined,
-    planMonths: formData.get("planMonths"),
+    planMonths: formData.get("planMonths") ?? undefined,
     paymentMethod: formData.get("paymentMethod"),
-    nextDueDate: formData.get("nextDueDate"),
+    nextDueDate: formData.get("nextDueDate") ?? undefined,
+    notes: formData.get("notes") ?? undefined,
   });
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
   }
+  const d = parsed.data;
+  if (isCourtesy(d.paymentMethod)) {
+    return {
+      ok: true as const,
+      data: { ...d, planMonths: null, nextDueDate: null, dueDay: null, priceCents: null },
+    };
+  }
   const price = parseStudentPrice(formData);
   if (!price.ok) return price;
-  return { ok: true as const, data: { ...parsed.data, priceCents: price.cents } };
+  const nextDueDate = d.nextDueDate!;
+  return {
+    ok: true as const,
+    data: { ...d, planMonths: d.planMonths!, nextDueDate, dueDay: dayOfISO(nextDueDate), priceCents: price.cents },
+  };
 }
 
 /** Aluno da arena logada, com a turma; null se não existir ou for de outra arena. */
@@ -127,8 +141,6 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
     fieldId: formData.get("fieldId"),
     name: formData.get("name"),
     modality: formData.get("modality"),
-    coachName: formData.get("coachName") || undefined,
-    coachPhone: formData.get("coachPhone") || undefined,
     capacity: parseCapacity(formData),
     filledSpots: parseFilledSpots(formData),
     weekdays: parseWeekdays(formData),
@@ -161,6 +173,9 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
   const hoursError = classHoursError(venueWeekHours(venue), data.weekdays, data.startMinute, data.endMinute);
   if (hoursError) return { ok: false as const, error: hoursError };
 
+  const coach = await resolveClassCoach(venue.id, formData);
+  if (!coach.ok) return coach;
+
   const today = todayISO();
   await prisma.classGroup.create({
     data: {
@@ -168,8 +183,9 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
       fieldId: data.fieldId,
       name: data.name.trim(),
       modality: data.modality,
-      coachName: data.coachName?.trim() || null,
-      coachPhone: data.coachPhone?.trim() || null,
+      coachId: coach.coach?.id ?? null,
+      coachName: coach.coach?.name ?? null,
+      coachPhone: coach.coach?.phone ?? null,
       capacity: data.capacity ?? null,
       filledSpots: data.filledSpots,
       weekdays: data.weekdays,
@@ -198,8 +214,6 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
     fieldId: formData.get("fieldId"),
     name: formData.get("name"),
     modality: formData.get("modality"),
-    coachName: formData.get("coachName") || undefined,
-    coachPhone: formData.get("coachPhone") || undefined,
     capacity: parseCapacity(formData),
     filledSpots: parseFilledSpots(formData),
     weekdays: parseWeekdays(formData),
@@ -237,6 +251,10 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   const hoursError = classHoursError(venueWeekHours(venue), data.weekdays, data.startMinute, data.endMinute);
   if (hoursError) return { ok: false as const, error: hoursError };
 
+  const coach = await resolveClassCoach(venue.id, formData);
+  if (!coach.ok) return coach;
+  const coachPhone = coach.coach?.phone ?? null;
+
   const today = todayISO();
   const scheduleChanged =
     data.fieldId !== group.fieldId ||
@@ -244,7 +262,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
     data.endMinute !== group.endMinute ||
     data.weekdays.slice().sort().join() !== group.weekdays.slice().sort().join() ||
     data.name.trim() !== group.name ||
-    (data.coachPhone?.trim() || null) !== group.coachPhone;
+    coachPhone !== group.coachPhone;
 
   await prisma.classGroup.update({
     where: { id: group.id },
@@ -252,8 +270,9 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       fieldId: data.fieldId,
       name: data.name.trim(),
       modality: data.modality,
-      coachName: data.coachName?.trim() || null,
-      coachPhone: data.coachPhone?.trim() || null,
+      coachId: coach.coach?.id ?? null,
+      coachName: coach.coach?.name ?? null,
+      coachPhone,
       capacity: data.capacity ?? null,
       filledSpots: data.filledSpots,
       weekdays: data.weekdays,
@@ -350,8 +369,9 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
         planMonths: e.planMonths,
         priceCents: e.priceCents,
         paymentMethod: e.paymentMethod,
-        dueDay: dayOfISO(e.nextDueDate),
+        dueDay: e.dueDay,
         nextDueDate: e.nextDueDate,
+        notes: e.notes || null,
       },
     });
   } else {
@@ -391,8 +411,9 @@ export async function updateClassStudentAction(slug: string, formData: FormData)
       planMonths: e.planMonths,
       priceCents: e.priceCents,
       paymentMethod: e.paymentMethod,
-      dueDay: dayOfISO(e.nextDueDate),
+      dueDay: e.dueDay,
       nextDueDate: e.nextDueDate,
+      notes: e.notes || null,
     },
   });
 
@@ -452,6 +473,9 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
   }
   if (student.class.billing !== "venue") {
     return { ok: false as const, error: "Esta turma é do professor: não tem mensalidade" };
+  }
+  if (isCourtesy(student.paymentMethod)) {
+    return { ok: false as const, error: "Aluno cortesia: não tem mensalidade" };
   }
   if (!student.planMonths || !student.priceCents || !student.nextDueDate) {
     return { ok: false as const, error: "Aluno sem plano: o dono precisa completar a matrícula" };
@@ -549,6 +573,94 @@ export async function updateClassGraceDaysAction(slug: string, formData: FormDat
     return { ok: false as const, error: parsed.error.errors[0]?.message || "Tolerância inválida" };
   }
   await prisma.venue.update({ where: { id: gate.access.venueId }, data: { classGraceDays: parsed.data } });
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+function parseCoach(formData: FormData) {
+  const parsed = coachSchema.safeParse({
+    name: formData.get("name") ?? "",
+    phone: formData.get("phone") || undefined,
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados do professor inválidos" };
+  }
+  return { ok: true as const, data: { name: parsed.data.name, phone: parsed.data.phone.trim() || null } };
+}
+
+/** Dono cadastra um professor para escolher nas turmas. */
+export async function createCoachAction(slug: string, formData: FormData) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+  const coach = parseCoach(formData);
+  if (!coach.ok) return coach;
+
+  const existing = await findCoachByName(gate.access.venueId, coach.data.name);
+  if (existing?.active) return { ok: false as const, error: "Já existe um professor com esse nome" };
+  if (existing) {
+    await prisma.coach.update({ where: { id: existing.id }, data: { active: true, phone: coach.data.phone } });
+  } else {
+    await prisma.coach.create({ data: { venueId: gate.access.venueId, ...coach.data } });
+  }
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Dono corrige nome ou WhatsApp; as turmas e as aulas futuras passam a mostrar o novo. */
+export async function updateCoachAction(slug: string, formData: FormData) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+  const coachId = formData.get("coachId");
+  if (typeof coachId !== "string" || !coachId || coachId.length > 64) {
+    return { ok: false as const, error: "Professor não encontrado" };
+  }
+  const coach = await prisma.coach.findFirst({ where: { id: coachId, venueId: gate.access.venueId, active: true } });
+  if (!coach) return { ok: false as const, error: "Professor não encontrado" };
+  const parsed = parseCoach(formData);
+  if (!parsed.ok) return parsed;
+
+  const sameName = await findCoachByName(gate.access.venueId, parsed.data.name);
+  if (sameName && sameName.id !== coach.id) return { ok: false as const, error: "Já existe um professor com esse nome" };
+
+  const today = todayISO();
+  await prisma.$transaction(async (tx) => {
+    await tx.coach.update({ where: { id: coach.id }, data: parsed.data });
+    await tx.classGroup.updateMany({
+      where: { coachId: coach.id },
+      data: { coachName: parsed.data.name, coachPhone: parsed.data.phone },
+    });
+    if (parsed.data.phone !== coach.phone) {
+      await tx.booking.updateMany({
+        where: { classGroup: { coachId: coach.id, active: true }, date: { gte: today }, status: "confirmed" },
+        data: { customerPhone: parsed.data.phone ?? "" },
+      });
+    }
+  });
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+/** Sem turma ativa: some da lista (apaga se nunca teve turma; com histórico, só desativa). */
+export async function removeCoachAction(slug: string, coachId: string) {
+  const gate = await assertTurmas(slug);
+  if (!gate.ok) return gate;
+  if (typeof coachId !== "string" || !coachId || coachId.length > 64) {
+    return { ok: false as const, error: "Professor não encontrado" };
+  }
+  const coach = await prisma.coach.findFirst({
+    where: { id: coachId, venueId: gate.access.venueId },
+    select: { id: true, classes: { select: { active: true } } },
+  });
+  if (!coach) return { ok: false as const, error: "Professor não encontrado" };
+  const activeClasses = coach.classes.filter((c) => c.active).length;
+  if (activeClasses > 0) {
+    return {
+      ok: false as const,
+      error: `Professor com ${activeClasses} ${activeClasses === 1 ? "turma ativa" : "turmas ativas"}: troque o professor delas antes`,
+    };
+  }
+  if (coach.classes.length === 0) await prisma.coach.delete({ where: { id: coach.id } });
+  else await prisma.coach.update({ where: { id: coach.id }, data: { active: false } });
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
 }

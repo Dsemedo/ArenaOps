@@ -7,6 +7,7 @@ import { nowInArenaTimeZone } from "./time";
 import { CUSTOMER_KEY_MAX } from "./customers";
 import { getCustomerDetail, listCustomers } from "./customer-data";
 import { deleteCustomer, updateCustomer } from "./customer-edit";
+import { searchCustomers } from "./customer-search";
 
 /** A aba reúne dados pessoais dos clientes da arena: só o dono. */
 async function gate(slug: string) {
@@ -51,6 +52,14 @@ export async function updateCustomerAction(slug: string, key: unknown, name: unk
   const result = await updateCustomer(g.access.venueId, key, name, phone);
   if (result.ok) revalidatePath(`/a/${slug}/admin`);
   return result;
+}
+
+/** Sugestão de cliente ao digitar nome ou telefone num formulário do painel. */
+export async function searchCustomersAction(slug: string, query: unknown) {
+  const access = await requireVenueAccess(slug, "manager");
+  if (typeof query !== "string" || query.length > 60) return { ok: true as const, customers: [] };
+  const customers = await searchCustomers(access.venueId, query, access.role === "owner");
+  return { ok: true as const, customers };
 }
 
 export async function deleteCustomerAction(slug: string, key: unknown, confirmation: unknown) {

@@ -1279,6 +1279,30 @@ export async function getVenuePerformanceAction(
   return getVenuePerformance(access.venueId, period, offset, nowInArenaTimeZone(), parsedScope);
 }
 
+/** Visão "Turmas" do Desempenho: mensalidades por turma, com alunos (só o dono). */
+export async function getClassReportAction(slug: string, period: unknown, offset: unknown) {
+  const access = await assertVenue(slug, "owner");
+  const { isVenueModuleEnabled } = await import("./venue-modules");
+  if (
+    !(await isVenueModuleEnabled(access.venueId, "desempenho")) ||
+    !(await isVenueModuleEnabled(access.venueId, "turmas"))
+  ) {
+    return { ok: false as const, error: "Módulo não liberado para esta arena" };
+  }
+  if (period !== "week" && period !== "month") return { ok: false as const, error: "Período inválido" };
+  if (
+    typeof offset !== "number" ||
+    !Number.isInteger(offset) ||
+    offset < PERFORMANCE_MIN_OFFSET ||
+    offset > PERFORMANCE_MAX_OFFSET
+  ) {
+    return { ok: false as const, error: "Período inválido" };
+  }
+  const { getClassReport } = await import("./class-report");
+  const data = await getClassReport(access.venueId, period, offset, nowInArenaTimeZone());
+  return { ok: true as const, data };
+}
+
 /** Chave vazia desliga o Pix; preenchida exige tipo válido, titular e cidade. */
 function parseVenuePix(formData: FormData) {
   const parsed = venuePixSchema.safeParse({

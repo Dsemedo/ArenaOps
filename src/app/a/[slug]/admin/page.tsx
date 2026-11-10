@@ -119,6 +119,7 @@ export default async function AdminPage({
                   priceCents: true,
                   paymentMethod: true,
                   nextDueDate: true,
+                  notes: true,
                   payments: {
                     orderBy: { createdAt: "desc" },
                     take: 12,
@@ -212,6 +213,20 @@ export default async function AdminPage({
           })
         : Promise.resolve([]),
     ]);
+
+  const coachRows = modules.turmas
+    ? await prisma.coach.findMany({
+        where: { venueId: venue.id, active: true },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, phone: true, _count: { select: { classes: { where: { active: true } } } } },
+      })
+    : [];
+  const coachesDTO = coachRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    phone: c.phone,
+    activeClasses: c._count.classes,
+  }));
 
   // Comandas das reservas do dia (para a Agenda), mesmo que sejam antigas.
   const dayComandas = modules.comandas
@@ -390,6 +405,7 @@ export default async function AdminPage({
     fieldName: fieldNameById.get(c.fieldId) || "Campo",
     name: c.name,
     modality: c.modality,
+    coachId: c.coachId,
     coachName: c.coachName,
     coachPhone: c.coachPhone,
     capacity: c.capacity,
@@ -408,6 +424,7 @@ export default async function AdminPage({
       priceCents: s.priceCents,
       paymentMethod: s.paymentMethod,
       nextDueDate: s.nextDueDate,
+      notes: s.notes,
       payments: s.payments.map((p) => ({
         id: p.id,
         paidOn: p.paidOn,
@@ -460,6 +477,7 @@ export default async function AdminPage({
       pendingPublic={pendingPublicDTO}
       weeklySeries={weeklySeriesDTO}
       classGroups={classGroupsDTO}
+      coaches={coachesDTO}
       blockedMensalistas={blockedMensalistas}
       blockedClasses={blockedClasses}
       dayClosures={dayClosuresDTO}

@@ -23,7 +23,7 @@ import type { BlockedMensalista } from "@/lib/weekly";
 import type { BlockedClass } from "@/lib/classes";
 import type { VenueModuleId } from "@/lib/modules";
 import { AdminPerformancePanel } from "./admin-performance";
-import { AdminClassesPanel, type ClassGroupDTO } from "./admin-classes";
+import { AdminClassesPanel, type ClassGroupDTO, type CoachDTO } from "./admin-classes";
 import type { ClosureDTO } from "./closure-sheet";
 import { AdminEventsPanel, type EventDTO } from "./admin-events";
 import { AdminComandasPanel, BookingComanda } from "./admin-comandas";
@@ -143,6 +143,7 @@ export function AdminDayBoard({
   pendingPublic,
   weeklySeries,
   classGroups = [],
+  coaches = [],
   blockedMensalistas,
   blockedClasses = [],
   dayClosures = [],
@@ -175,6 +176,7 @@ export function AdminDayBoard({
   pendingPublic: PendingPublicDTO[];
   weeklySeries: WeeklySeriesDTO[];
   classGroups?: ClassGroupDTO[];
+  coaches?: CoachDTO[];
   blockedMensalistas: BlockedMensalista[];
   blockedClasses?: BlockedClass[];
   dayClosures?: ClosureDTO[];
@@ -344,6 +346,7 @@ export function AdminDayBoard({
       {activeTab === "turmas" && modules.turmas && (
         <AdminClassesPanel
           classes={classGroups}
+          coaches={coaches}
           slug={slug}
           fields={fields}
           venue={venue}
