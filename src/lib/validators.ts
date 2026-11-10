@@ -3,7 +3,13 @@ import { PIX_CITY_MAX, PIX_RECEIVER_NAME_MAX } from "./pix";
 import { isISODate } from "./time";
 import { isMinNoticeOption } from "./notice-shifts";
 import { isPublicStartStep } from "./public-slot-rules";
-import { CLASS_GRACE_DAYS_MAX, isPlanMonths, isStudentPaymentMethod } from "./class-billing";
+import {
+  CLASS_GRACE_DAYS_MAX,
+  isCourtesy,
+  isEnrollmentPaymentMethod,
+  isPlanMonths,
+  isStudentPaymentMethod,
+} from "./class-billing";
 import { canonicalPhone, phoneKey } from "./phone";
 
 export const slugSchema = z
@@ -120,8 +126,6 @@ export const createClassGroupSchema = z.object({
   fieldId: z.string().min(1).max(64),
   name: z.string().min(2, "Nome da turma obrigatório").max(80),
   modality: z.enum(["futebol", "futevolei", "beach_tenis", "volei", "outro"]),
-  coachName: z.string().max(120).optional(),
-  coachPhone: optionalPhone.optional(),
   capacity: z.coerce.number().int().min(1).max(200).optional().nullable(),
   filledSpots: z.coerce.number().int().min(0).max(200).optional().default(0),
   weekdays: classWeekdaysSchema,
@@ -134,6 +138,15 @@ export const updateClassGroupSchema = createClassGroupSchema.extend({
   classId: z.string().min(1).max(64),
 });
 
+/** Professor da arena: nome com espaços normalizados e telefone opcional. */
+export const coachSchema = z.object({
+  name: z
+    .string()
+    .transform((v) => v.trim().replace(/\s+/g, " "))
+    .pipe(z.string().min(2, "Nome do professor: pelo menos 2 letras").max(80, "Nome do professor: até 80 caracteres")),
+  phone: optionalPhone.optional().default(""),
+});
+
 export const classStudentSchema = z.object({
   classId: z.string().min(1).max(64),
   name: z.string().max(120).optional().default(""),
@@ -142,14 +155,23 @@ export const classStudentSchema = z.object({
 
 const isoDateSchema = (message: string) => z.string().refine(isISODate, message);
 
-/** Matrícula de turma cobrada pela arena (o valor chega já em centavos). */
-export const classEnrollmentSchema = z.object({
-  name: z.string().trim().min(2, "Nome do aluno obrigatório").max(120),
-  phone: optionalPhone.optional().default(""),
-  planMonths: z.coerce.number().int().refine(isPlanMonths, "Escolha o plano"),
-  paymentMethod: z.string().refine(isStudentPaymentMethod, "Escolha a forma de pagamento"),
-  nextDueDate: isoDateSchema("Data de vencimento inválida"),
-});
+/** Matrícula de turma cobrada pela arena (o valor chega já em centavos). Cortesia dispensa plano e vencimento. */
+export const classEnrollmentSchema = z
+  .object({
+    name: z.string().trim().min(2, "Nome do aluno obrigatório").max(120),
+    phone: optionalPhone.optional().default(""),
+    planMonths: z.coerce.number().int().refine(isPlanMonths, "Escolha o plano").optional(),
+    paymentMethod: z.string().refine(isEnrollmentPaymentMethod, "Escolha a forma de pagamento"),
+    nextDueDate: isoDateSchema("Data de vencimento inválida").optional(),
+    notes: z.string().trim().max(200, "Observação: até 200 caracteres").optional().default(""),
+  })
+  .superRefine((d, ctx) => {
+    if (isCourtesy(d.paymentMethod)) return;
+    if (d.planMonths === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["planMonths"], message: "Escolha o plano" });
+    if (d.nextDueDate === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nextDueDate"], message: "Data de vencimento inválida" });
+    }
+  });
 
 export const classPaymentSchema = z.object({
   studentId: z.string().min(1).max(64),

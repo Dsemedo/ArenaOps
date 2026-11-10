@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Badge, Button, Input, Select } from "./ui";
 import { Sheet } from "./admin-panels";
-import { PhoneInput } from "./phone-input";
+import { CustomerFields } from "./customer-fields";
 import {
   addComandaItemAction,
   adjustStockAction,
@@ -565,18 +565,18 @@ function AvulsaForm({
   return (
     <Sheet title="Comanda avulsa" onClose={() => !pending && onClose()}>
       <form onSubmit={onSubmit} className="space-y-3">
-        <Input
-          label="Nome"
-          name="name"
-          required
-          maxLength={COMANDA_NAME_MAX}
-          placeholder="Ex: João, Mesa 3, Balcão"
+        <CustomerFields
+          slug={slug}
+          nameField="name"
+          nameRequired
+          nameMaxLength={COMANDA_NAME_MAX}
+          namePlaceholder="Ex: João, Mesa 3, Balcão"
+          phoneLabel="Telefone (opcional)"
+          phoneField="phone"
+          phoneHint="Com telefone, o consumo aparece no perfil do cliente."
           autoFocus
-        />
-        <PhoneInput
-          label="Telefone (opcional)"
-          name="phone"
-          hint="Com telefone, o consumo aparece no perfil do cliente."
+          className="space-y-3"
+          fieldsClassName="space-y-3"
         />
         {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
         <Button type="submit" className="w-full" disabled={pending}>

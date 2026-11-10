@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
-import { PhoneInput } from "./phone-input";
+import { CustomerFields } from "./customer-fields";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { ClassBillingStudents } from "./class-billing";
 import { PAY_STATE_LABEL, bookingPayState, type BookingPayState } from "@/lib/booking-payment";
@@ -1297,18 +1297,14 @@ function BookingFormSheet({
           </Select>
         </div>
 
-        <Input
-          label="Responsável"
-          name="responsibleName"
-          required
-          defaultValue={booking?.responsibleName}
-          placeholder="Nome de quem reservou"
-        />
-        <PhoneInput
-          label="Telefone"
-          name="customerPhone"
-          required
-          defaultValue={booking?.customerPhone}
+        <CustomerFields
+          slug={slug}
+          nameLabel="Responsável"
+          nameRequired
+          namePlaceholder="Nome de quem reservou"
+          defaultName={booking?.responsibleName}
+          phoneRequired
+          defaultPhone={booking?.customerPhone}
         />
         <div className="grid grid-cols-2 gap-2.5">
           <PriceInput suggestedCents={suggestedPrice} initialCents={booking?.priceCents} />
@@ -2311,8 +2307,7 @@ export function AdminMensalistasPanel({
       {canEdit && creating && (
         <Sheet onClose={() => !pending && setCreating(false)} title="Novo mensalista">
           <form onSubmit={createSeries} className="space-y-2.5">
-            <Input label="Responsável" name="responsibleName" required autoFocus />
-            <PhoneInput label="Telefone" name="customerPhone" required />
+            <CustomerFields slug={slug} nameLabel="Responsável" nameRequired phoneRequired autoFocus />
             <SeriesScheduleFields
               fields={activeFields}
               balls={venue.ballRental}
@@ -2351,17 +2346,13 @@ export function AdminMensalistasPanel({
       {canEdit && editing && (
         <Sheet onClose={() => !pending && setEditingId(null)} title="Editar mensalista">
           <form onSubmit={saveSeries} className="space-y-2.5">
-            <Input
-              label="Responsável"
-              name="responsibleName"
-              required
-              defaultValue={editing.responsibleName}
-            />
-            <PhoneInput
-              label="Telefone"
-              name="customerPhone"
-              required
-              defaultValue={editing.customerPhone}
+            <CustomerFields
+              slug={slug}
+              nameLabel="Responsável"
+              nameRequired
+              defaultName={editing.responsibleName}
+              phoneRequired
+              defaultPhone={editing.customerPhone}
             />
             <SeriesScheduleFields
               fields={activeFields}

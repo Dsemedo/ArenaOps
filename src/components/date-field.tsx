@@ -9,12 +9,19 @@ export function DateField({
   value,
   today,
   minDate,
+  maxDate,
+  name,
+  hint,
   onChange,
 }: {
   label: string;
   value: string;
   today: string;
   minDate?: string;
+  maxDate?: string;
+  /** Envia a data (yyyy-MM-dd) junto do formulário */
+  name?: string;
+  hint?: string;
   onChange: (dateISO: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -54,6 +61,8 @@ export function DateField({
       >
         {shown}
       </button>
+      {name && <input type="hidden" name={name} value={value} />}
+      {hint && <span className="block text-xs text-muted">{hint}</span>}
       {open && (
         <DatePickerPopover
           popoverRef={popoverRef}
@@ -61,6 +70,7 @@ export function DateField({
           selected={value}
           today={today}
           minDate={minDate}
+          maxDate={maxDate}
           onSelect={(d) => {
             setOpen(false);
             onChange(d);

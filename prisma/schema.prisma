@@ -147,6 +147,7 @@ model Venue {
   logo         VenueLogo?
   modules      VenueModule[]
   classGroups  ClassGroup[]
+  coaches      Coach[]
   closures     VenueClosure[]
   events       VenueEvent[]
   saleItems    SaleItem[]
@@ -452,6 +453,8 @@ model ClassGroup {
   name        String
   /// futebol | futevolei | beach_tenis | volei | outro
   modality    String
+  /// Professor cadastrado; nome e telefone são copiados abaixo (Agenda e aulas usam a cópia)
+  coachId     String?
   coachName   String?
   coachPhone  String?
   capacity    Int?
@@ -473,11 +476,30 @@ model ClassGroup {
   updatedAt   DateTime @updatedAt
   venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
   field       Field    @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  coach       Coach?   @relation(fields: [coachId], references: [id], onDelete: SetNull)
   students    ClassStudent[]
   bookings    Booking[]
 
   @@index([venueId, active])
   @@index([fieldId])
+  @@index([coachId])
+}
+
+/// Professor das turmas da arena. Nome único por arena, sem diferenciar maiúsculas (índice no SQL).
+model Coach {
+  id        String   @id @default(cuid())
+  venueId   String
+  name      String
+  /// Brasil "(62) 99999-9999" ou outro país "+14155552671"; null = sem telefone
+  phone     String?
+  /// Removido com turmas no histórico: some das listas, o histórico fica
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  classes   ClassGroup[]
+
+  @@index([venueId, active])
 }
 
 model ClassStudent {
@@ -495,6 +517,8 @@ model ClassStudent {
   dueDay        Int?
   /// Próximo vencimento (yyyy-MM-dd); avança a cada pagamento completo, o dono pode ajustar
   nextDueDate   String?
+  /// Observação da matrícula (ex.: "1x semana", "plano família com Lia")
+  notes         String?
   /// Matrícula encerrada: some das listas, histórico fica
   active        Boolean  @default(true)
   endedOn       String?

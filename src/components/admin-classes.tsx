@@ -4,9 +4,12 @@ import { FormEvent, useMemo, useState, useTransition } from "react";
 import {
   addClassStudentAction,
   createClassGroupAction,
+  createCoachAction,
   endClassGroupAction,
   removeClassStudentAction,
+  removeCoachAction,
   updateClassGroupAction,
+  updateCoachAction,
 } from "@/lib/class-actions";
 import { CLASS_MODALITIES, CLASS_MODALITY_LABEL } from "@/lib/class-modality";
 import {
@@ -16,10 +19,11 @@ import {
   weekdayName,
 } from "@/lib/time";
 import { centsToInput, formatBRL, parseBRLToCents, priceForDuration } from "@/lib/money";
-import { CLASS_BILLING_OPTIONS, CLASS_GRACE_DAYS_MAX, type ClassBilling } from "@/lib/class-billing";
+import { CLASS_BILLING_OPTIONS, CLASS_GRACE_DAYS_MAX, NEW_COACH, type ClassBilling } from "@/lib/class-billing";
 import { updateClassGraceDaysAction } from "@/lib/class-actions";
 import { Button, Input, Select } from "./ui";
 import { PhoneInput } from "./phone-input";
+import { CustomerFields } from "./customer-fields";
 import { Sheet } from "./admin-panels";
 import type { FieldDTO, VenueDTO } from "./admin-panels";
 import {
@@ -34,12 +38,20 @@ const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 export type ClassStudentDTO = BillingStudentDTO;
 
+export type CoachDTO = {
+  id: string;
+  name: string;
+  phone: string | null;
+  activeClasses: number;
+};
+
 export type ClassGroupDTO = {
   id: string;
   fieldId: string;
   fieldName: string;
   name: string;
   modality: string;
+  coachId: string | null;
   coachName: string | null;
   coachPhone: string | null;
   capacity: number | null;
@@ -68,17 +80,18 @@ function weekdaysLabel(days: number[]) {
 
 function ClassFormFields({
   fields,
+  coaches,
   times,
   initial,
 }: {
   fields: FieldDTO[];
+  coaches: CoachDTO[];
   times: string[];
   initial?: Partial<{
     fieldId: string;
     name: string;
     modality: string;
-    coachName: string;
-    coachPhone: string;
+    coachId: string;
     capacity: string;
     filledSpots: string;
     weekdays: number[];
@@ -94,6 +107,7 @@ function ClassFormFields({
   const [startStr, setStartStr] = useState(initial?.start ?? times[0]);
   const [endStr, setEndStr] = useState(initial?.end ?? times[0]);
   const [priceStr, setPriceStr] = useState(initial?.price ?? "");
+  const [coachChoice, setCoachChoice] = useState(initial?.coachId ?? "");
   const hourly = parseBRLToCents(priceStr);
   const lesson =
     typeof hourly === "number" ? priceForDuration(hourly, timeToMinute(endStr) - timeToMinute(startStr)) : null;
@@ -171,8 +185,21 @@ function ClassFormFields({
             : "Vazio: as aulas ficam “a combinar”."
         }
       />
-      <Input label="Professor (opcional)" name="coachName" defaultValue={initial?.coachName} />
-      <PhoneInput label="Telefone do professor" name="coachPhone" defaultValue={initial?.coachPhone} />
+      <Select label="Professor" name="coachId" value={coachChoice} onChange={(e) => setCoachChoice(e.target.value)}>
+        <option value="">Sem professor</option>
+        {coaches.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+        <option value={NEW_COACH}>+ Novo professor…</option>
+      </Select>
+      {coachChoice === NEW_COACH && (
+        <div className="space-y-2.5 rounded-xl border border-line bg-white/60 p-3">
+          <Input label="Nome do professor" name="newCoachName" required maxLength={80} />
+          <PhoneInput label="WhatsApp do professor (opcional)" name="newCoachPhone" />
+        </div>
+      )}
       <Select
         label="Quem cobra os alunos"
         name="billing"
@@ -216,6 +243,140 @@ function ClassFormFields({
   );
 }
 
+/** Professores da arena: cadastrar, corrigir nome e WhatsApp e remover quem não tem turma ativa. */
+function CoachesManager({ slug, coaches }: { slug: string; coaches: CoachDTO[] }) {
+  const [pending, startTransition] = useTransition();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+
+  function run(action: () => Promise<{ ok: boolean; error?: string }>, done: string, after: () => void) {
+    setMessage(null);
+    startTransition(async () => {
+      const result = await action();
+      if (!result.ok) {
+        setMessage({ text: result.error ?? "Não foi possível salvar", error: true });
+        return;
+      }
+      after();
+      setMessage({ text: done });
+    });
+  }
+
+  function save(e: FormEvent<HTMLFormElement>, coachId: string) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    fd.set("coachId", coachId);
+    run(() => updateCoachAction(slug, fd), "Professor atualizado.", () => setEditingId(null));
+  }
+
+  function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    run(() => createCoachAction(slug, fd), "Professor cadastrado.", () => setAdding(false));
+  }
+
+  return (
+    <div className="space-y-3">
+      {message && (
+        <p
+          role="status"
+          className={`rounded-xl px-3 py-2 text-sm ${message.error ? "bg-danger/10 text-danger" : "bg-lime-soft/60 text-turf-deep"}`}
+        >
+          {message.text}
+        </p>
+      )}
+      {coaches.length === 0 ? (
+        <p className="text-sm text-muted">Nenhum professor cadastrado.</p>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/80">
+          {coaches.map((c) => (
+            <li key={c.id} className="px-3 py-2.5">
+              {editingId === c.id ? (
+                <form onSubmit={(e) => save(e, c.id)} className="space-y-2">
+                  <Input label="Nome" name="name" required maxLength={80} defaultValue={c.name} />
+                  <PhoneInput label="WhatsApp (opcional)" name="phone" defaultValue={c.phone ?? ""} />
+                  <p className="text-xs text-muted">As turmas dele e as aulas futuras passam a mostrar o novo nome e telefone.</p>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={() => setEditingId(null)}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" className="flex-1" disabled={pending}>
+                      {pending ? "Salvando…" : "Salvar"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink">{c.name}</p>
+                      <p className="text-xs text-muted">
+                        {c.phone || "Sem WhatsApp"} · {c.activeClasses}{" "}
+                        {c.activeClasses === 1 ? "turma ativa" : "turmas ativas"}
+                      </p>
+                    </div>
+                    <Button type="button" variant="ghost" disabled={pending} onClick={() => setEditingId(c.id)}>
+                      Editar
+                    </Button>
+                    {c.activeClasses === 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-danger"
+                        disabled={pending}
+                        onClick={() => setRemovingId(c.id)}
+                      >
+                        Remover
+                      </Button>
+                    )}
+                  </div>
+                  {removingId === c.id && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-ink">Remover {c.name}?</span>
+                      <button
+                        type="button"
+                        className="font-semibold text-danger underline"
+                        disabled={pending}
+                        onClick={() => run(() => removeCoachAction(slug, c.id), "Professor removido.", () => setRemovingId(null))}
+                      >
+                        Sim, remover
+                      </button>
+                      <button type="button" className="font-semibold text-muted underline" onClick={() => setRemovingId(null)}>
+                        Não
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding ? (
+        <form onSubmit={create} className="space-y-2 rounded-xl border border-line bg-white p-3">
+          <Input label="Nome do professor" name="name" required maxLength={80} autoFocus />
+          <PhoneInput label="WhatsApp (opcional)" name="phone" />
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={() => setAdding(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" className="flex-1" disabled={pending}>
+              {pending ? "Salvando…" : "Cadastrar"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button type="button" variant="secondary" className="w-full" disabled={pending} onClick={() => setAdding(true)}>
+          + Cadastrar professor
+        </Button>
+      )}
+      <p className="text-xs text-muted">Para remover quem tem turma ativa, troque antes o professor dessas turmas.</p>
+    </div>
+  );
+}
+
 /** Quem das turmas cobradas pela arena precisa de atenção (bloqueado, atrasado, vence em breve). */
 function BillingOverview({
   slug,
@@ -237,7 +398,7 @@ function BillingOverview({
   const [editingGrace, setEditingGrace] = useState(false);
   const attention = classes
     .flatMap((c) => withStatus(c.students, today, graceDays).map((s) => ({ ...s, classId: c.id, className: c.name })))
-    .filter((s) => s.status === "blocked" || s.status === "late" || s.status === "due_soon");
+    .filter((s) => s.status === "blocked" || s.status === "late");
 
   function saveGrace(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -281,7 +442,7 @@ function BillingOverview({
       )}
       {graceError && <p className="text-sm text-danger">{graceError}</p>}
       {attention.length === 0 ? (
-        <p className="text-sm text-muted">Todos os alunos estão em dia.</p>
+        <p className="text-sm text-muted">Nenhuma mensalidade em atraso.</p>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/80">
           {attention.map((s) => (
@@ -307,6 +468,7 @@ function BillingOverview({
 
 export function AdminClassesPanel({
   classes,
+  coaches = [],
   slug,
   fields,
   venue,
@@ -314,6 +476,7 @@ export function AdminClassesPanel({
   canEdit = false,
 }: {
   classes: ClassGroupDTO[];
+  coaches?: CoachDTO[];
   slug: string;
   fields: FieldDTO[];
   venue: VenueDTO;
@@ -327,6 +490,7 @@ export function AdminClassesPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [studentsId, setStudentsId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [managingCoaches, setManagingCoaches] = useState(false);
 
   const activeFields = useMemo(
     () => fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -440,17 +604,30 @@ export function AdminClassesPanel({
           )}
         </div>
         {canEdit ? (
-          <Button
-            type="button"
-            variant="lime"
-            disabled={pending || activeFields.length === 0}
-            onClick={() => {
-              setError(null);
-              setCreating(true);
-            }}
-          >
-            + Turma
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={pending}
+              onClick={() => {
+                setError(null);
+                setManagingCoaches(true);
+              }}
+            >
+              Professores
+            </Button>
+            <Button
+              type="button"
+              variant="lime"
+              disabled={pending || activeFields.length === 0}
+              onClick={() => {
+                setError(null);
+                setCreating(true);
+              }}
+            >
+              + Turma
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -590,6 +767,7 @@ export function AdminClassesPanel({
           <form onSubmit={createClass} className="space-y-2.5">
             <ClassFormFields
               fields={activeFields}
+              coaches={coaches}
               times={times}
               initial={{
                 fieldId: activeFields[0]?.id,
@@ -610,13 +788,13 @@ export function AdminClassesPanel({
           <form onSubmit={saveClass} className="space-y-2.5">
             <ClassFormFields
               fields={activeFields}
+              coaches={coaches}
               times={times}
               initial={{
                 fieldId: editing.fieldId,
                 name: editing.name,
                 modality: editing.modality,
-                coachName: editing.coachName ?? undefined,
-                coachPhone: editing.coachPhone ?? undefined,
+                coachId: editing.coachId ?? undefined,
                 capacity: editing.capacity !== null ? String(editing.capacity) : undefined,
                 filledSpots: String(editing.filledSpots),
                 weekdays: editing.weekdays,
@@ -683,13 +861,25 @@ export function AdminClassesPanel({
               </ul>
             )}
             <form onSubmit={addStudent} className="space-y-2 border-t border-line pt-3">
-              <Input label="Nome (opcional)" name="name" />
-              <PhoneInput label="Telefone (opcional)" name="phone" />
+              <CustomerFields
+                key={managing.students.length}
+                slug={slug}
+                nameLabel="Nome (opcional)"
+                nameField="name"
+                phoneLabel="Telefone (opcional)"
+                phoneField="phone"
+              />
               <Button type="submit" disabled={pending} variant="secondary" className="w-full">
                 {pending ? "Salvando…" : "Adicionar à lista"}
               </Button>
             </form>
           </div>
+        </Sheet>
+      )}
+
+      {canEdit && managingCoaches && (
+        <Sheet onClose={() => setManagingCoaches(false)} title="Professores">
+          <CoachesManager slug={slug} coaches={coaches} />
         </Sheet>
       )}
 

@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { format, parseISO } from "date-fns";
 import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { Sheet } from "./admin-panels";
+import { DateField } from "./date-field";
 import {
   systemRegisterSubscriptionPaymentAction,
   systemUpdateVenueSubscriptionAction,
@@ -202,6 +203,7 @@ export function SystemSubscription({
           venueId={venueId}
           subscription={subscription}
           priceCents={priceCents}
+          today={today}
           onSaved={() => {
             setEditing(false);
             setNotice("Assinatura salva.");
@@ -341,15 +343,14 @@ function RegisterPaymentSheet({
         }}
       >
         <div className="grid grid-cols-2 gap-2.5">
-          <Input
+          <DateField
             label="Data do pagamento"
             name="paidOn"
-            type="date"
-            required
-            max={today}
             value={paidOn}
-            onChange={(e) => {
-              setPaidOn(e.target.value);
+            today={today}
+            maxDate={today}
+            onChange={(d) => {
+              setPaidOn(d);
               setNeedsConfirm(false);
             }}
           />
@@ -418,13 +419,16 @@ function EditSubscriptionForm({
   venueId,
   subscription,
   priceCents,
+  today,
   onSaved,
 }: {
   venueId: string;
   subscription: SubscriptionFields;
   priceCents: number | null;
+  today: string;
   onSaved: () => void;
 }) {
+  const [periodEnd, setPeriodEnd] = useState(subscription.currentPeriodEnd ?? today);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -465,12 +469,12 @@ function EditSubscriptionForm({
             </option>
           ))}
         </Select>
-        <Input
+        <DateField
           label="Válido até"
           name="currentPeriodEnd"
-          type="date"
-          required
-          defaultValue={subscription.currentPeriodEnd ?? ""}
+          value={periodEnd}
+          today={today}
+          onChange={setPeriodEnd}
         />
       </div>
       <p className="text-xs text-muted">

@@ -10,6 +10,9 @@ export function isClassBilling(value: unknown): value is ClassBilling {
   return value === "coach" || value === "venue";
 }
 
+/** Valor do seletor de professor da turma para cadastrar um novo. */
+export const NEW_COACH = "new";
+
 export const PLAN_OPTIONS = [
   { months: 1, label: "Mensal" },
   { months: 3, label: "Trimestral" },
@@ -39,8 +42,25 @@ export function isStudentPaymentMethod(value: unknown): value is StudentPaymentM
   return STUDENT_PAYMENT_METHODS.some((m) => m.value === value);
 }
 
+/** Matrícula sem mensalidade: sem plano, valor nem vencimento; nunca recebe pagamento. */
+export const COURTESY_METHOD = "courtesy";
+
+/** Formas da matrícula: as de pagamento mais a cortesia. */
+export const ENROLLMENT_PAYMENT_METHODS = [
+  ...STUDENT_PAYMENT_METHODS,
+  { value: COURTESY_METHOD, label: "Cortesia" },
+] as const;
+
+export function isEnrollmentPaymentMethod(value: unknown): boolean {
+  return ENROLLMENT_PAYMENT_METHODS.some((m) => m.value === value);
+}
+
+export function isCourtesy(paymentMethod: string | null | undefined): boolean {
+  return paymentMethod === COURTESY_METHOD;
+}
+
 export function studentPaymentMethodLabel(value: string | null | undefined): string {
-  return STUDENT_PAYMENT_METHODS.find((m) => m.value === value)?.label ?? "Não informada";
+  return ENROLLMENT_PAYMENT_METHODS.find((m) => m.value === value)?.label ?? "Não informada";
 }
 
 export const CLASS_GRACE_DAYS_MAX = 30;
@@ -88,13 +108,14 @@ export function coveredPeriod(nextDueDate: string, planMonths: number, dueDay: n
   return { periodStart: nextDueDate, periodEnd: addMonthsOnDueDay(nextDueDate, planMonths, dueDay) };
 }
 
-export type StudentStatus = "no_plan" | "ok" | "due_soon" | "late" | "blocked";
+export type StudentStatus = "courtesy" | "no_plan" | "ok" | "due_soon" | "late" | "blocked";
 
 export function studentStatus(
-  s: { planMonths: number | null; nextDueDate: string | null },
+  s: { planMonths: number | null; nextDueDate: string | null; paymentMethod: string | null },
   today: string,
   graceDays: number,
 ): StudentStatus {
+  if (isCourtesy(s.paymentMethod)) return "courtesy";
   if (!s.planMonths || !s.nextDueDate) return "no_plan";
   const untilDue = daysBetweenISO(today, s.nextDueDate);
   if (untilDue > DUE_SOON_DAYS) return "ok";
@@ -109,6 +130,7 @@ export const STATUS_SEVERITY: Record<StudentStatus, number> = {
   due_soon: 2,
   ok: 3,
   no_plan: 4,
+  courtesy: 5,
 };
 
 function shortDate(dateISO: string) {
@@ -117,6 +139,7 @@ function shortDate(dateISO: string) {
 }
 
 export function studentStatusLabel(status: StudentStatus, nextDueDate: string | null, today: string): string {
+  if (status === "courtesy") return "Cortesia";
   if (status === "no_plan" || !nextDueDate) return "Sem plano";
   const untilDue = daysBetweenISO(today, nextDueDate);
   switch (status) {

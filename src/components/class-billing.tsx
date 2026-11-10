@@ -9,10 +9,12 @@ import {
   voidClassPaymentAction,
 } from "@/lib/class-actions";
 import {
+  ENROLLMENT_PAYMENT_METHODS,
   PLAN_OPTIONS,
   STATUS_SEVERITY,
   STUDENT_PAYMENT_METHODS,
   billingMessage,
+  isCourtesy,
   planLabel,
   studentPaymentMethodLabel,
   studentStatus,
@@ -23,7 +25,8 @@ import { centsToInput, formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/time";
 import { whatsappHref } from "@/lib/whatsapp";
 import { Badge, Button, Input, Select } from "./ui";
-import { PhoneInput } from "./phone-input";
+import { CustomerFields } from "./customer-fields";
+import { DateField } from "./date-field";
 import { WhatsAppIcon } from "./whatsapp-icon";
 
 export type ClassPaymentDTO = {
@@ -46,6 +49,7 @@ export type BillingStudentDTO = {
   priceCents: number | null;
   paymentMethod: string | null;
   nextDueDate: string | null;
+  notes: string | null;
   payments: ClassPaymentDTO[];
 };
 
@@ -55,6 +59,7 @@ const STATUS_TONE: Record<StudentStatus, "default" | "lime" | "muted" | "danger"
   late: "warning",
   blocked: "danger",
   no_plan: "muted",
+  courtesy: "default",
 };
 
 export function withStatus(students: BillingStudentDTO[], today: string, graceDays: number) {
@@ -84,44 +89,70 @@ export function StudentStatusBadge({ status, nextDueDate, today }: { status: Stu
   return <Badge tone={STATUS_TONE[status]}>{studentStatusLabel(status, nextDueDate, today)}</Badge>;
 }
 
-function EnrollmentFields({ initial, today }: { initial?: BillingStudentDTO; today: string }) {
+function EnrollmentFields({ slug, initial, today }: { slug: string; initial?: BillingStudentDTO; today: string }) {
+  const [method, setMethod] = useState(initial?.paymentMethod ?? "pix");
+  const [dueDate, setDueDate] = useState(initial?.nextDueDate ?? today);
+  const courtesy = isCourtesy(method);
   return (
     <>
-      <Input label="Nome do aluno" name="name" required defaultValue={initial?.name} />
-      <PhoneInput label="WhatsApp (opcional)" name="phone" defaultValue={initial?.phone} />
-      <div className="grid grid-cols-2 gap-2">
-        <Select label="Plano" name="planMonths" defaultValue={String(initial?.planMonths ?? 1)}>
-          {PLAN_OPTIONS.map((p) => (
-            <option key={p.months} value={p.months}>
-              {p.label}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label="Valor do plano (R$)"
-          name="price"
-          inputMode="decimal"
-          required
-          defaultValue={initial ? centsToInput(initial.priceCents) : ""}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Select label="Forma de pagamento" name="paymentMethod" defaultValue={initial?.paymentMethod ?? "pix"}>
-          {STUDENT_PAYMENT_METHODS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label={initial ? "Próximo vencimento" : "Primeiro vencimento"}
-          name="nextDueDate"
-          type="date"
-          required
-          defaultValue={initial?.nextDueDate ?? today}
-          hint={initial ? "Ajuste à mão se precisar." : "Os próximos vencem no mesmo dia."}
-        />
-      </div>
+      <CustomerFields
+        slug={slug}
+        nameLabel="Nome do aluno"
+        nameField="name"
+        nameRequired
+        defaultName={initial?.name}
+        phoneLabel="WhatsApp (opcional)"
+        phoneField="phone"
+        defaultPhone={initial?.phone}
+      />
+      <Select
+        label="Forma de pagamento"
+        name="paymentMethod"
+        value={method}
+        onChange={(e) => setMethod(e.target.value)}
+        hint={courtesy ? "Sem mensalidade: não vence, não aparece em cobranças nem no faturamento." : undefined}
+      >
+        {ENROLLMENT_PAYMENT_METHODS.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.label}
+          </option>
+        ))}
+      </Select>
+      {!courtesy && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Select label="Plano" name="planMonths" defaultValue={String(initial?.planMonths ?? 1)}>
+              {PLAN_OPTIONS.map((p) => (
+                <option key={p.months} value={p.months}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label="Valor do plano (R$)"
+              name="price"
+              inputMode="decimal"
+              required
+              defaultValue={initial ? centsToInput(initial.priceCents) : ""}
+            />
+          </div>
+          <DateField
+            label={initial?.nextDueDate ? "Próximo vencimento" : "Primeiro vencimento"}
+            name="nextDueDate"
+            value={dueDate}
+            today={today}
+            onChange={setDueDate}
+            hint={initial?.nextDueDate ? "Ajuste à mão se precisar." : "Os próximos vencem no mesmo dia."}
+          />
+        </>
+      )}
+      <Input
+        label="Observação (opcional)"
+        name="notes"
+        maxLength={200}
+        placeholder="Ex.: 1x semana, plano família com Lia"
+        defaultValue={initial?.notes ?? ""}
+      />
     </>
   );
 }
@@ -142,6 +173,7 @@ function RegisterPaymentForm({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [needsConfirm, setNeedsConfirm] = useState(false);
+  const [paidOn, setPaidOn] = useState(today);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -167,7 +199,7 @@ function RegisterPaymentForm({
   return (
     <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-turf/20 bg-lime-soft/30 p-3">
       <div className="grid grid-cols-2 gap-2">
-        <Input label="Pagou em" name="paidOn" type="date" required max={today} defaultValue={today} />
+        <DateField label="Pagou em" name="paidOn" value={paidOn} today={today} maxDate={today} onChange={setPaidOn} />
         <Input
           label="Valor (R$)"
           name="amount"
@@ -390,15 +422,17 @@ export function ClassBillingStudents({
                   <StudentStatusBadge status={s.status} nextDueDate={s.nextDueDate} today={today} />
                 </div>
                 <p className="mt-0.5 text-xs text-muted">
-                  {planLabel(s.planMonths)}
-                  {amountLabel ? ` · ${amountLabel}` : ""} · {studentPaymentMethodLabel(s.paymentMethod)}
+                  {s.status === "courtesy"
+                    ? "Sem mensalidade"
+                    : `${planLabel(s.planMonths)}${amountLabel ? ` · ${amountLabel}` : ""} · ${studentPaymentMethodLabel(s.paymentMethod)}`}
                   {s.phone.trim() ? ` · ${s.phone}` : ""}
                 </p>
+                {s.notes && <p className="mt-0.5 text-xs italic text-muted">{s.notes}</p>}
                 {s.status === "blocked" && (
                   <p className="mt-1 text-xs font-semibold text-danger">Não deve continuar as aulas até regularizar.</p>
                 )}
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {canRegister && s.status !== "no_plan" && (
+                  {canRegister && s.status !== "no_plan" && s.status !== "courtesy" && (
                     <Button
                       type="button"
                       variant={mode === "pay" && openId === s.id ? "primary" : "secondary"}
@@ -448,7 +482,7 @@ export function ClassBillingStudents({
                 )}
                 {openId === s.id && mode === "edit" && canEdit && (
                   <form onSubmit={(e) => saveStudent(e, s.id)} className="mt-2 space-y-2 rounded-xl border border-line bg-white p-3">
-                    <EnrollmentFields initial={s} today={today} />
+                    <EnrollmentFields slug={slug} initial={s} today={today} />
                     <div className="flex gap-2">
                       <Button type="button" variant="danger" disabled={pending} onClick={() => endStudent(s.id)}>
                         Encerrar matrícula
@@ -469,7 +503,7 @@ export function ClassBillingStudents({
         (adding ? (
           <form onSubmit={addStudent} className="space-y-2 rounded-xl border border-line bg-white p-3">
             <p className="text-sm font-semibold text-ink">Matricular aluno</p>
-            <EnrollmentFields today={today} />
+            <EnrollmentFields slug={slug} today={today} />
             <div className="flex gap-2">
               <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={() => setAdding(false)}>
                 Cancelar
