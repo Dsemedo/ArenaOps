@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "./db";
 import { requireVenueAccess } from "./auth";
-import { ensureClassBookingsForDate } from "./classes";
+import { CLASS_CHANGE_CANCEL, ensureClassBookingsForDate } from "./classes";
 import { isVenueModuleEnabled } from "./venue-modules";
 import {
   classEnrollmentSchema,
@@ -294,7 +294,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
         date: { gte: today },
         status: "confirmed",
       },
-      data: { status: "cancelled" },
+      data: { status: "cancelled", cancelledBy: CLASS_CHANGE_CANCEL },
     });
     await ensureClassBookingsForDate(venue.id, today);
   } else if (price.cents !== group.hourlyPriceCents) {
