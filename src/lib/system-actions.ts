@@ -9,6 +9,7 @@ import {
   linkMemberSchema,
   slugify,
   systemCreateVenueSchema,
+  systemUpdateUserSchema,
   venueRoleSchema,
   venueSettingsSchema,
 } from "./validators";
@@ -90,6 +91,13 @@ export async function systemCreateVenueAction(formData: FormData) {
   if (slugTaken) return { ok: false as const, error: "Slug já em uso" };
 
   let user = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+  if (user && formData.get("confirmExisting") !== "true") {
+    return {
+      ok: false as const,
+      needsConfirm: true as const,
+      error: `Já existe uma conta com este e-mail: ${user.name}. Ela será a dona com o nome e a senha atuais — o nome e a senha digitados aqui não são usados. Para corrigir, use "Editar" em Usuários vinculados depois de criar.`,
+    };
+  }
   if (!user) {
     if (!data.ownerPassword || data.ownerPassword.length < 6) {
       return {
@@ -185,6 +193,7 @@ export async function systemLinkMemberAction(formData: FormData) {
     name: formData.get("name") || undefined,
     password: formData.get("password") || undefined,
     role: formData.get("role"),
+    confirmExisting: formData.get("confirmExisting") || undefined,
   });
 
   if (!parsed.success) {
@@ -196,6 +205,14 @@ export async function systemLinkMemberAction(formData: FormData) {
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
 
   let user = await prisma.user.findUnique({ where: { email: data.email } });
+  // Conta que já existe (inclusive removida de outra arena) mantém nome e senha: o admin precisa saber disso.
+  if (user && data.confirmExisting !== "true") {
+    return {
+      ok: false as const,
+      needsConfirm: true as const,
+      error: `Já existe uma conta com este e-mail: ${user.name}. Ela será vinculada com o nome e a senha atuais — o nome e a senha digitados aqui não são usados. Para corrigir, use "Editar" na lista depois de vincular.`,
+    };
+  }
   if (!user) {
     if (!data.name || !data.password) {
       return {
@@ -248,6 +265,44 @@ export async function systemUpdateMemberRoleAction(memberId: string, role: strin
   revalidatePath(`/sistema/arenas/${member.venueId}`);
   revalidatePath("/sistema");
   return { ok: true as const };
+}
+
+/**
+ * Admin do sistema corrige o nome da conta e, se informar, define uma senha nova. Senha nova derruba
+ * as sessões abertas e invalida links de redefinição pendentes.
+ */
+export async function systemUpdateUserAction(formData: FormData) {
+  await requireSystemAdmin();
+
+  const rawPassword = formData.get("password");
+  const parsed = systemUpdateUserSchema.safeParse({
+    userId: formData.get("userId"),
+    name: formData.get("name"),
+    password: typeof rawPassword === "string" && rawPassword !== "" ? rawPassword : undefined,
+  });
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.errors[0]?.message || "Dados inválidos" };
+  }
+  const data = parsed.data;
+
+  const user = await prisma.user.findUnique({ where: { id: data.userId }, select: { id: true } });
+  if (!user) return { ok: false as const, error: "Usuário não encontrado" };
+
+  if (data.password) {
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { name: data.name, passwordHash, sessionVersion: { increment: 1 } },
+      }),
+      prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } }),
+    ]);
+  } else {
+    await prisma.user.update({ where: { id: user.id }, data: { name: data.name } });
+  }
+
+  revalidatePath("/sistema", "layout");
+  return { ok: true as const, passwordChanged: Boolean(data.password) };
 }
 
 export async function systemRemoveMemberAction(memberId: string) {
