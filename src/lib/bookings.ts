@@ -172,6 +172,53 @@ async function withCreateRetries<T>(run: () => Promise<T>): Promise<T> {
   throw lastError instanceof Error ? lastError : new Error("Falha ao criar reserva");
 }
 
+/**
+ * `cancelledBy` das aulas canceladas porque a turma mudou (espaço, horário, dias, nome). Como o banco guarda
+ * uma aula por turma por dia, a aula volta reaproveitando o mesmo registro. Aula cancelada pelo dono ou por
+ * fechamento não volta.
+ */
+export const CLASS_CHANGE_CANCEL = "class_change";
+
+/** Leva a aula cancelada pela mudança na turma para o espaço e horário atuais, com as checagens da criação. */
+export async function reviveClassBookingAtomic(
+  bookingId: string,
+  input: Pick<BookingFields, "fieldId" | "date" | "startMinute" | "endMinute" | "responsibleName" | "customerPhone" | "notes"> & {
+    priceCents: number | null;
+  },
+) {
+  if (input.endMinute <= input.startMinute) {
+    throw new Error("Horário inválido: fim deve ser depois do início");
+  }
+  return withCreateRetries(() =>
+    prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Field" WHERE id = ${input.fieldId} FOR UPDATE`;
+      await assertNotClosedInTx(tx, input.fieldId, input.date, input.startMinute, input.endMinute);
+      const others = await tx.booking.findMany({
+        where: { fieldId: input.fieldId, date: input.date, status: "confirmed", NOT: { id: bookingId } },
+        select: { startMinute: true, endMinute: true },
+      });
+      if (others.some((b) => rangesOverlap(input.startMinute, input.endMinute, b.startMinute, b.endMinute))) {
+        throw new SlotError("CONFLICT", input.fieldId);
+      }
+      const revived = await tx.booking.updateMany({
+        where: { id: bookingId, status: "cancelled", cancelledBy: CLASS_CHANGE_CANCEL },
+        data: {
+          fieldId: input.fieldId,
+          startMinute: input.startMinute,
+          endMinute: input.endMinute,
+          responsibleName: input.responsibleName,
+          customerPhone: input.customerPhone,
+          notes: input.notes || null,
+          priceCents: input.priceCents,
+          status: "confirmed",
+          cancelledBy: null,
+        },
+      });
+      return revived.count > 0;
+    }),
+  );
+}
+
 export async function createBookingAtomic(input: CreateBookingInput) {
   if (input.endMinute <= input.startMinute) {
     throw new Error("Horário inválido: fim deve ser depois do início");

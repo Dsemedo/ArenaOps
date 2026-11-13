@@ -1,7 +1,9 @@
 import { prisma } from "./db";
-import { createBookingAtomic } from "./bookings";
+import { CLASS_CHANGE_CANCEL, createBookingAtomic, reviveClassBookingAtomic } from "./bookings";
 import { rangesOverlap, weekdayOf } from "./time";
 import { priceForDuration } from "./money";
+
+export { CLASS_CHANGE_CANCEL };
 
 export type BlockedClass = {
   classId: string;
@@ -11,6 +13,11 @@ export type BlockedClass = {
   startMinute: number;
   endMinute: number;
   blockedByName: string;
+};
+
+/** Aula da turma que já ocupa o dia: tudo, menos a cancelada por mudança na turma (essa volta). */
+const countsForDay = {
+  OR: [{ status: { not: "cancelled" } }, { cancelledBy: null }, { cancelledBy: { not: CLASS_CHANGE_CANCEL } }],
 };
 
 /** Valor de cada aula: valor por hora da turma × duração; null = a combinar. */
@@ -46,23 +53,27 @@ export async function ensureClassBookingsForDate(venueId: string, dateISO: strin
     if (!classRunsOn(c, dateISO)) continue;
     const existing = await prisma.booking.findFirst({
       where: { classId: c.id, date: dateISO },
+      select: { id: true, status: true, cancelledBy: true },
     });
-    if (existing) continue;
+    const revive = existing?.status === "cancelled" && existing.cancelledBy === CLASS_CHANGE_CANCEL;
+    if (existing && !revive) continue;
 
+    const lesson = {
+      fieldId: c.fieldId,
+      date: dateISO,
+      startMinute: c.startMinute,
+      endMinute: c.endMinute,
+      responsibleName: c.name,
+      customerPhone: c.coachPhone?.trim() || "",
+      notes: c.notes,
+      priceCents: classLessonPrice(c.hourlyPriceCents, c.startMinute, c.endMinute),
+    };
     try {
-      await createBookingAtomic({
-        fieldId: c.fieldId,
-        date: dateISO,
-        startMinute: c.startMinute,
-        endMinute: c.endMinute,
-        responsibleName: c.name,
-        customerPhone: c.coachPhone?.trim() || "",
-        notes: c.notes,
-        paymentMethod: "unpaid",
-        priceCents: classLessonPrice(c.hourlyPriceCents, c.startMinute, c.endMinute),
-        recurrence: "class",
-        classId: c.id,
-      });
+      if (existing) {
+        await reviveClassBookingAtomic(existing.id, lesson);
+      } else {
+        await createBookingAtomic({ ...lesson, paymentMethod: "unpaid", recurrence: "class", classId: c.id });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (msg === "CONFLICT" || msg === "CLOSED") continue;
@@ -92,7 +103,7 @@ export async function getBlockedClassesForDate(
 
   const [classBookings, dayBookings] = await Promise.all([
     prisma.booking.findMany({
-      where: { date: dateISO, classId: { in: classes.map((c) => c.id) } },
+      where: { date: dateISO, classId: { in: classes.map((c) => c.id) }, ...countsForDay },
       select: { classId: true },
     }),
     prisma.booking.findMany({
