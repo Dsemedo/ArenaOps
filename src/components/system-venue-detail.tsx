@@ -11,6 +11,7 @@ import {
   systemRemoveMemberAction,
   systemSetVenueModuleAction,
   systemUpdateMemberRoleAction,
+  systemUpdateUserAction,
 } from "@/lib/system-actions";
 import type { VenueModuleId } from "@/lib/modules";
 import { VENUE_ROLES } from "@/lib/roles";
@@ -145,6 +146,61 @@ function DeleteVenueSection({ venue }: { venue: SystemVenueDetailDTO }) {
   );
 }
 
+/** Nome e senha nova da conta (só admin do sistema; o servidor confere). */
+function EditUserForm({ user, onDone }: { user: MemberDTO["user"]; onDone: (message: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    fd.set("userId", user.id);
+    startTransition(async () => {
+      const result = await systemUpdateUserAction(fd);
+      if (!result.ok) setError(result.error);
+      else
+        onDone(
+          result.passwordChanged
+            ? "Conta atualizada. A senha antiga deixou de valer e as sessões abertas foram encerradas."
+            : "Nome atualizado.",
+        );
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="basis-full space-y-3 rounded-xl border border-line bg-sand/60 p-3">
+      <p className="text-xs text-muted">
+        Conta <span className="font-semibold text-ink">{user.email}</span>. Vale para todas as arenas em que ela estiver.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input label="Nome" name="name" defaultValue={user.name} required minLength={2} maxLength={80} />
+        <Input
+          label="Nova senha (opcional)"
+          name="password"
+          type="password"
+          minLength={6}
+          autoComplete="new-password"
+          hint="Em branco: a senha atual continua."
+        />
+      </div>
+      {error && (
+        <p className="text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Salvando…" : "Salvar"}
+        </Button>
+        <Button type="button" variant="secondary" disabled={pending} onClick={() => onDone("")}>
+          Cancelar
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
   const [error, setError] = useState<string | null>(null);
   const [moduleError, setModuleError] = useState<string | null>(null);
@@ -155,15 +211,26 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
     setModules(venue.modules);
   }, [venue.modules]);
 
+  const [confirmExisting, setConfirmExisting] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [memberNotice, setMemberNotice] = useState<string | null>(null);
+
   function linkMember(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const fd = new FormData(form);
     fd.set("venueId", venue.id);
+    if (confirmExisting) fd.set("confirmExisting", "true");
     startTransition(async () => {
       const result = await systemLinkMemberAction(fd);
-      if (!result.ok) setError(result.error);
-      else (e.target as HTMLFormElement).reset();
+      if (!result.ok) {
+        setError(result.error);
+        setConfirmExisting("needsConfirm" in result && result.needsConfirm === true);
+        return;
+      }
+      setConfirmExisting(false);
+      form.reset();
     });
   }
 
@@ -290,9 +357,15 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
         <div>
           <h2 className="font-display text-xl font-bold text-ink">Usuários vinculados</h2>
           <p className="text-sm text-muted">
-            {venue.members.length} vínculo{venue.members.length === 1 ? "" : "s"} com esta arena.
+            {venue.members.length} vínculo{venue.members.length === 1 ? "" : "s"} com esta arena. Remover desfaz só o
+            vínculo: a conta continua existindo.
           </p>
         </div>
+        {memberNotice && (
+          <p className="rounded-xl bg-lime-soft/70 px-3 py-2 text-sm text-ink" role="status">
+            {memberNotice}
+          </p>
+        )}
 
         {venue.members.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
@@ -327,12 +400,32 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
                 <Button
                   type="button"
                   variant="ghost"
+                  disabled={pending}
+                  onClick={() => {
+                    setMemberNotice(null);
+                    setEditingUserId(editingUserId === m.user.id ? null : m.user.id);
+                  }}
+                >
+                  Editar
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
                   className="text-danger"
                   disabled={pending}
                   onClick={() => remove(m.id)}
                 >
                   Remover
                 </Button>
+                {editingUserId === m.user.id && (
+                  <EditUserForm
+                    user={m.user}
+                    onDone={(message) => {
+                      setEditingUserId(null);
+                      setMemberNotice(message || null);
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -348,7 +441,17 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
         </div>
         <form onSubmit={linkMember} className="space-y-3 rounded-2xl border border-line bg-white/80 p-4 sm:p-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="E-mail" name="email" type="email" required className="sm:col-span-2" />
+            <Input
+              label="E-mail"
+              name="email"
+              type="email"
+              required
+              className="sm:col-span-2"
+              onChange={() => {
+                setConfirmExisting(false);
+                setError(null);
+              }}
+            />
             <Input label="Nome (se conta nova)" name="name" />
             <Input label="Senha (se conta nova)" name="password" type="password" />
             <Select label="Papel" name="role" defaultValue="manager" className="sm:col-span-2">
@@ -359,9 +462,16 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
               ))}
             </Select>
           </div>
-          {error && <p className="text-sm text-danger">{error}</p>}
+          {error && (
+            <p
+              className={`rounded-lg px-3 py-2 text-sm ${confirmExisting ? "bg-amber-50 text-amber-950" : "text-danger"}`}
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
           <Button type="submit" disabled={pending} variant="secondary">
-            {pending ? "Salvando…" : "Vincular"}
+            {pending ? "Salvando…" : confirmExisting ? "Vincular conta existente" : "Vincular"}
           </Button>
         </form>
       </section>

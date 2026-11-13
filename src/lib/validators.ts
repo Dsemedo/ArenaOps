@@ -295,6 +295,15 @@ export const linkMemberSchema = z.object({
   name: z.string().min(2).max(80).optional(),
   password: z.string().min(6).optional(),
   role: venueRoleSchema,
+  /** E-mail já tem conta: o admin confirmou vincular com o nome e a senha atuais */
+  confirmExisting: z.enum(["true"]).optional(),
+});
+
+/** Admin do sistema corrige o nome e, se quiser, define uma senha nova. */
+export const systemUpdateUserSchema = z.object({
+  userId: z.string().min(1).max(64),
+  name: z.string().trim().min(2, "Nome: pelo menos 2 letras").max(80, "Nome: até 80 caracteres"),
+  password: z.string().min(6, "Senha com pelo menos 6 caracteres").max(200, "Senha muito longa").optional(),
 });
 
 export function slugify(input: string): string {
