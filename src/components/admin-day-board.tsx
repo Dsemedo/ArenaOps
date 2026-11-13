@@ -223,6 +223,9 @@ export function AdminDayBoard({
   const [focusEventId, setFocusEventId] = useState<string | null>(null);
   const [comandaBookingId, setComandaBookingId] = useState<string | null>(null);
   const [focusCustomer, setFocusCustomer] = useState<{ phone: string; name: string } | null>(null);
+  // Agenda em grade usa quase toda a largura no computador; a lista e as outras abas seguem estreitas.
+  const [agendaGrid, setAgendaGrid] = useState(false);
+  const wideMain = activeTab === "dia" && agendaGrid;
   // Dono e gerente lançam; cadastrar itens e reabrir comanda fechada é só do dono.
   const comandasOn = modules.comandas && canCreateBookings;
 
@@ -319,6 +322,7 @@ export function AdminDayBoard({
           classGroups={modules.turmas ? classGroups : undefined}
           today={today}
           nowMinute={nowMinute}
+          onGridChange={setAgendaGrid}
         />
       )}
       {comandasOn && comandaBookingId && (
@@ -454,7 +458,9 @@ export function AdminDayBoard({
       {/* Main column */}
       <div className="min-w-0 flex-1">
         <div
-          className={`mx-auto w-full max-w-3xl px-4 pt-4 sm:px-6 sm:pt-6 lg:max-w-4xl lg:pb-10 lg:pt-8 ${
+          className={`mx-auto w-full max-w-3xl px-4 pt-4 sm:px-6 sm:pt-6 lg:pb-10 lg:pt-8 ${
+            wideMain ? "lg:max-w-[max(95%,56rem)]" : "lg:max-w-4xl"
+          } ${
             showBottomNav ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-20"
           }`}
         >

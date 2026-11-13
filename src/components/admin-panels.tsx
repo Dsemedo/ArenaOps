@@ -12,6 +12,7 @@ import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { CustomerFields } from "./customer-fields";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { ClassStudents, classStudentActions } from "./class-students";
+import { AgendaGrid } from "./agenda-grid";
 import { PAY_STATE_LABEL, bookingPayState, type BookingPayState } from "@/lib/booking-payment";
 import type { ClassGroupDTO } from "./admin-classes";
 import {
@@ -452,11 +453,11 @@ function payStateLabel(b: BookingDTO, state: BookingPayState): string | null {
 }
 
 /** "R$ 160,00 · Futevôlei · com bola"; sem situação de pagamento, mostra a forma combinada ("Pix"). */
-function bookingPaymentLine(b: BookingDTO, state: BookingPayState) {
+function bookingPaymentLine(b: BookingDTO, state: BookingPayState, sport: string | null) {
   return [
     b.priceCents !== null ? formatBRL(b.priceCents) : null,
     state === "none" && b.paymentMethod !== "unpaid" ? paymentMethodLabel(b.paymentMethod) : null,
-    sandSportLabel(b.sandSport),
+    sport,
     b.ballRentalCents !== null ? "com bola" : null,
   ]
     .filter(Boolean)
@@ -543,7 +544,10 @@ export function AdminSchedule({
   classGroups,
   today,
   nowMinute = 0,
+  onGridChange,
 }: {
+  /** Avisa o painel quando a grade está aberta (ela usa mais largura) */
+  onGridChange?: (grid: boolean) => void;
   /** Módulo Turmas: aulas de turma cobrada pela arena mostram os alunos e as mensalidades */
   classGroups?: ClassGroupDTO[];
   /** Data de hoje no fuso da arena */
@@ -582,6 +586,22 @@ export function AdminSchedule({
   const [selected, setSelected] = useState<BookingDTO | null>(null);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [blockedClassesOpen, setBlockedClassesOpen] = useState(false);
+  // null até montar: no servidor não dá para saber o aparelho nem a última escolha.
+  const [view, setView] = useState<AgendaView | null>(null);
+  useEffect(() => {
+    const saved = window.localStorage.getItem(AGENDA_VIEW_KEY);
+    setView(
+      saved === "grid" || saved === "list"
+        ? saved
+        : window.matchMedia("(min-width: 768px)").matches
+          ? "grid"
+          : "list",
+    );
+  }, []);
+  function chooseView(next: AgendaView) {
+    setView(next);
+    window.localStorage.setItem(AGENDA_VIEW_KEY, next);
+  }
 
   const activeFields = fields.filter((f) => f.active).sort((a, b) => a.sortOrder - b.sortOrder);
   const fieldCategories = [...new Set(activeFields.map((f) => f.category))];
@@ -617,20 +637,81 @@ export function AdminSchedule({
     setShowForm(true);
   }
 
+  function closedBlocksFor(fieldId: string): ClosedBlock[] {
+    return closures
+      .filter((c) => closureAppliesTo(c, fieldId, date))
+      .flatMap((c) => {
+        const r = closureRange(c);
+        const startMinute = Math.max(r.startMinute, openM);
+        const endMinute = Math.min(r.endMinute, closeM);
+        if (endMinute <= startMinute) return [];
+        const wholeDay = startMinute === openM && endMinute === closeM;
+        return [{ startMinute, endMinute, wholeDay, reason: c.reason }];
+      });
+  }
+
+  function freeGapsFor(fieldId: string) {
+    if (!dayHours) return [];
+    const fieldBookings = confirmed.filter((b) => b.fieldId === fieldId);
+    return computeFreeGaps(openM, closeM, [...fieldBookings, ...closedRangesFor(closures, fieldId, date)]);
+  }
+
+  /** Toque num horário vazio da grade: marca a partir dali, até 1h ou até o próximo ocupado. */
+  function marcarAt(fieldId: string, minute: number) {
+    const gap = freeGapsFor(fieldId).find((g) => minute >= g.startMinute && minute < g.endMinute);
+    if (!gap || gap.endMinute - gap.startMinute < 15) return;
+    const startMinute = Math.max(gap.startMinute, minute);
+    openMarcar({ fieldId, startMinute, endMinute: Math.min(startMinute + 60, gap.endMinute) });
+  }
+
+  const fieldCategoryById = new Map(activeFields.map((f) => [f.id, f.category]));
+  /** Modalidade no cartão, só na areia: turma usa a da turma; avulsa e mensalista, a escolhida ao marcar. */
+  function sportOf(b: BookingDTO): string | null {
+    if (fieldCategoryById.get(b.fieldId) !== "areia") return null;
+    const group = b.classId ? classGroups?.find((c) => c.id === b.classId) : undefined;
+    if (group) return CLASS_MODALITY_LABEL[normalizeClassModality(group.modality) ?? "outro"];
+    return sandSportLabel(b.sandSport);
+  }
+
+  const showGrid = view === "grid" && activeFields.length > 1;
+  useEffect(() => {
+    onGridChange?.(showGrid);
+  }, [showGrid, onGridChange]);
+  useEffect(() => () => onGridChange?.(false), [onGridChange]);
+
   return (
     <div className="space-y-3 animate-fade-up sm:space-y-4" style={{ animationDelay: "60ms" }}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="hidden font-display text-xl font-bold text-ink sm:block">Agenda</h2>
         <div className="flex w-full shrink-0 items-center gap-2 sm:ml-auto sm:w-auto">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setBookedOnly((v) => !v)}
-            aria-pressed={bookedOnly}
-            className="flex-1 sm:flex-none"
-          >
-            {bookedOnly ? "Ver livres" : "Só marcados"}
-          </Button>
+          {activeFields.length > 1 && view && (
+            <div className="inline-flex shrink-0 rounded-full border border-line bg-white p-0.5" role="group" aria-label="Visão da agenda">
+              {(["list", "grid"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => chooseView(v)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    view === v ? "bg-turf text-on-turf" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {v === "list" ? "Lista" : "Grade"}
+                </button>
+              ))}
+            </div>
+          )}
+          {!showGrid && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setBookedOnly((v) => !v)}
+              aria-pressed={bookedOnly}
+              className="flex-1 sm:flex-none"
+            >
+              {bookedOnly ? "Ver livres" : "Só marcados"}
+            </Button>
+          )}
           {canCreateBookings ? (
             <Button type="button" onClick={() => openMarcar()} variant="lime" className="flex-1 sm:flex-none">
               + Marcar
@@ -770,24 +851,36 @@ export function AdminSchedule({
         </p>
       )}
 
-      <div className="space-y-3 sm:space-y-4">
+      {showGrid && (dayHours || confirmed.length > 0) && (
+        <AgendaGrid
+          fields={visibleFields}
+          items={confirmed.filter((b) => visibleFields.some((f) => f.id === b.fieldId))}
+          closed={visibleFields.flatMap((f) => closedBlocksFor(f.id).map((c) => ({ ...c, fieldId: f.id })))}
+          openMinute={dayHours ? openM : closeM}
+          closeMinute={closeM}
+          nowMinute={today === date ? nowMinute : null}
+          canCreate={canCreateBookings && !!dayHours}
+          onItemClick={setSelected}
+          onSlotClick={marcarAt}
+          renderItem={(b, heightPx) => (
+            <GridBookingCard
+              b={b}
+              state={payStateOf(b)}
+              heightPx={heightPx}
+              sport={sportOf(b)}
+              comanda={comandaSummaries?.[comandaKey(b)]}
+            />
+          )}
+        />
+      )}
+
+      <div className={showGrid ? "hidden" : "space-y-3 sm:space-y-4"}>
         {visibleFields.map((field) => {
           const fieldBookings = confirmed
             .filter((b) => b.fieldId === field.id)
             .sort((a, b) => a.startMinute - b.startMinute);
-          const fieldClosed = closures
-            .filter((c) => closureAppliesTo(c, field.id, date))
-            .flatMap((c) => {
-              const r = closureRange(c);
-              const startMinute = Math.max(r.startMinute, openM);
-              const endMinute = Math.min(r.endMinute, closeM);
-              if (endMinute <= startMinute) return [];
-              const wholeDay = startMinute === openM && endMinute === closeM;
-              return [{ startMinute, endMinute, wholeDay, reason: c.reason }];
-            });
-          const gaps = dayHours
-            ? computeFreeGaps(openM, closeM, [...fieldBookings, ...closedRangesFor(closures, field.id, date)])
-            : [];
+          const fieldClosed = closedBlocksFor(field.id);
+          const gaps = freeGapsFor(field.id);
 
           return (
             <section
@@ -843,6 +936,7 @@ export function AdminSchedule({
                     venueName={venue.name}
                     canCreate={canCreateBookings}
                     payStateOf={payStateOf}
+                    sportOf={sportOf}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -908,9 +1002,11 @@ function Timeline({
   venueName,
   canCreate = false,
   payStateOf,
+  sportOf,
   onBookingClick,
   onGapClick,
 }: {
+  sportOf: (b: BookingDTO) => string | null;
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
   closed?: ClosedBlock[];
@@ -985,7 +1081,7 @@ function Timeline({
         const waMessage = `Olá ${b.responsibleName}! Aqui é da Arena ${venueName} — sobre seu horário ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}.`;
         const state = payStateOf(b);
         const payLabel = payStateLabel(b, state);
-        const line = bookingPaymentLine(b, state);
+        const line = bookingPaymentLine(b, state, sportOf(b));
         return (
           <li key={b.id} className="flex gap-1.5">
             <button
@@ -1044,6 +1140,68 @@ function Timeline({
         );
       })}
     </ul>
+  );
+}
+
+type AgendaView = "list" | "grid";
+const AGENDA_VIEW_KEY = "arenaops:agenda-view";
+
+/** Marcação dentro da grade: mesmas cores e etiquetas da lista, encolhendo conforme a altura. */
+function GridBookingCard({
+  b,
+  state,
+  heightPx,
+  sport,
+  comanda,
+}: {
+  b: BookingDTO;
+  state: BookingPayState;
+  heightPx: number;
+  /** Modalidade (só na areia) */
+  sport: string | null;
+  comanda?: ComandaSummary;
+}) {
+  const time = `${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
+  const payLabel = payStateLabel(b, state);
+  const tag = b.recurrence === "class" ? "Turma" : b.recurrence === "weekly" ? "Mensalista" : b.eventId ? "Evento" : null;
+  const compact = heightPx < 44;
+  const who = b.eventId && b.customerName ? b.customerName : b.responsibleName;
+  return (
+    <span
+      className={`flex h-full flex-col overflow-hidden rounded-lg border border-turf/15 px-2 py-1 text-xs leading-tight shadow-sm transition hover:border-turf/40 ${PAY_STATE_STYLE[state].card}`}
+      title={[time, who, sport].filter(Boolean).join(" · ")}
+    >
+      {compact ? (
+        <span className="truncate">
+          <span className="font-bold tabular-nums text-turf">{minuteToTime(b.startMinute)}</span>{" "}
+          <BookingTitle b={b} />
+        </span>
+      ) : (
+        <>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="shrink-0 text-[11px] font-bold tabular-nums text-turf">{time}</span>
+            {tag && (
+              <span className="truncate rounded-full bg-lime px-1.5 text-[10px] font-bold text-turf-deep">{tag}</span>
+            )}
+            {comanda && <span className="shrink-0 text-[10px] font-bold text-muted">· comanda</span>}
+          </span>
+          <span className="mt-0.5 truncate text-[13px] font-semibold">
+            <BookingTitle b={b} />
+          </span>
+          {heightPx >= 56 && (sport || payLabel || b.priceCents !== null) && (
+            <span className="mt-0.5 truncate text-[11px] font-semibold">
+              {sport && <span className="text-turf">{sport}</span>}
+              {(payLabel || b.priceCents !== null) && (
+                <span className={PAY_STATE_STYLE[state].text || "text-muted"}>
+                  {sport ? " · " : ""}
+                  {[payLabel, b.priceCents !== null ? formatBRL(b.priceCents) : null].filter(Boolean).join(" · ")}
+                </span>
+              )}
+            </span>
+          )}
+        </>
+      )}
+    </span>
   );
 }
 
