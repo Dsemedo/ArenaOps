@@ -577,8 +577,9 @@ export function AdminClassesPanel({
     () =>
       [...classes].sort(
         (a, b) =>
-          a.startMinute - b.startMinute ||
-          a.name.localeCompare(b.name, "pt-BR"),
+          // numeric: "… 9h" antes de "… 16h"; sem diferenciar acento e maiúscula
+          a.name.localeCompare(b.name, "pt-BR", { numeric: true, sensitivity: "base" }) ||
+          a.startMinute - b.startMinute,
       ),
     [classes],
   );
