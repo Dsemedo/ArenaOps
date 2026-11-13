@@ -414,33 +414,42 @@ function PaymentTag({ method, paymentStatus }: { method: string; paymentStatus?:
 /** Formas para "Recebi o pagamento" (sem "a combinar" e sem Mercado Pago, que confirma sozinho). */
 const RECEIVED_METHOD_OPTIONS = PAYMENT_METHODS.filter((m) => m.value !== "unpaid" && m.value !== "mercadopago");
 
+/** Toda marcação tem fundo de "ocupado"; a barra lateral mostra a situação do pagamento. */
 const PAY_STATE_STYLE: Record<BookingPayState, { card: string; pill: string; icon: string; text: string }> = {
   paid: {
-    card: "border-l-[6px] border-l-turf bg-lime-soft/60",
-    pill: "bg-turf text-on-turf",
+    card: "border-turf/15 border-l-[3px] border-l-turf bg-[#edf3ec]",
+    pill: "bg-turf/10 text-turf",
     icon: "✓",
     text: "text-turf",
   },
   due: {
-    card: "border-l-[6px] border-l-amber-500 bg-amber-50",
-    pill: "bg-amber-400 text-amber-950",
+    card: "border-amber-200/80 border-l-[3px] border-l-amber-500 bg-[#fbf3df]",
+    pill: "bg-amber-100 text-amber-900",
     icon: "⏱",
     text: "text-amber-800",
   },
   awaiting_online: {
-    card: "border-l-[6px] border-l-amber-500 bg-amber-50",
-    pill: "bg-amber-400 text-amber-950",
+    card: "border-amber-200/80 border-l-[3px] border-l-amber-500 bg-[#fbf3df]",
+    pill: "bg-amber-100 text-amber-900",
     icon: "⏱",
     text: "text-amber-800",
   },
   missed: {
-    card: "border-l-[6px] border-l-danger bg-danger/5",
-    pill: "bg-danger text-white",
+    card: "border-danger/20 border-l-[3px] border-l-danger bg-[#f8ebe8]",
+    pill: "bg-danger/10 text-danger",
     icon: "✕",
     text: "text-danger",
   },
-  none: { card: "bg-white", pill: "", icon: "", text: "" },
+  none: { card: "border-turf/15 border-l-[3px] border-l-turf/45 bg-[#edf3ec]", pill: "", icon: "", text: "" },
 };
+
+/** "5h", "1h30", "45min" */
+function bookingDuration(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}min`;
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
+}
 
 function payStateLabel(b: BookingDTO, state: BookingPayState): string | null {
   if (state === "none") return null;
@@ -619,6 +628,8 @@ export function AdminSchedule({
       { date: today ?? date, minute: nowMinute },
       venue.paymentTrackingSince,
     );
+  // Só no dia de hoje: o que já terminou fica mais apagado que o que vem pela frente.
+  const isPast = (b: BookingDTO) => today === date && b.endMinute <= nowMinute;
   const dayHours = hoursOnDate(venue.weekHours, date);
   const openM = (dayHours?.open ?? venue.openHour) * 60;
   const closeM = (dayHours?.close ?? venue.closeHour) * 60;
@@ -860,12 +871,14 @@ export function AdminSchedule({
           closeMinute={closeM}
           nowMinute={today === date ? nowMinute : null}
           canCreate={canCreateBookings && !!dayHours}
+          surface="sand"
           onItemClick={setSelected}
           onSlotClick={marcarAt}
           renderItem={(b, heightPx) => (
             <GridBookingCard
               b={b}
               state={payStateOf(b)}
+              past={isPast(b)}
               heightPx={heightPx}
               sport={sportOf(b)}
               comanda={comandaSummaries?.[comandaKey(b)]}
@@ -885,7 +898,7 @@ export function AdminSchedule({
           return (
             <section
               key={field.id}
-              className="overflow-hidden rounded-2xl border border-line bg-white/60"
+              className="overflow-hidden rounded-2xl border border-line bg-sand"
             >
               <header className="flex items-center gap-2 border-b border-line bg-white/80 px-3 py-2.5 sm:px-4 sm:py-3">
                 <span className="h-2 w-2 rounded-full bg-lime sm:h-2.5 sm:w-2.5" aria-hidden />
@@ -923,7 +936,7 @@ export function AdminSchedule({
                       Livre · {minuteToTime(openM)}–{minuteToTime(closeM)} — tocar para marcar
                     </button>
                   ) : (
-                    <p className="rounded-xl border border-dashed border-line bg-sand/80 px-3 py-3 text-sm text-muted sm:py-4">
+                    <p className="rounded-xl border border-dashed border-line bg-white/50 px-3 py-3 text-sm text-muted sm:py-4">
                       Livre · {minuteToTime(openM)}–{minuteToTime(closeM)}
                     </p>
                   )
@@ -936,6 +949,7 @@ export function AdminSchedule({
                     venueName={venue.name}
                     canCreate={canCreateBookings}
                     payStateOf={payStateOf}
+                    isPast={isPast}
                     sportOf={sportOf}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
@@ -1002,11 +1016,13 @@ function Timeline({
   venueName,
   canCreate = false,
   payStateOf,
+  isPast,
   sportOf,
   onBookingClick,
   onGapClick,
 }: {
   sportOf: (b: BookingDTO) => string | null;
+  isPast: (b: BookingDTO) => boolean;
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
   closed?: ClosedBlock[];
@@ -1065,12 +1081,12 @@ function Timeline({
                 <button
                   type="button"
                   onClick={() => onGapClick(item.gap)}
-                  className="w-full rounded-xl border border-dashed border-line bg-sand/80 px-3 py-2 text-left text-xs text-muted hover:border-turf/40 hover:bg-lime-soft/40"
+                  className="w-full rounded-xl border border-dashed border-line bg-white/50 px-3 py-2 text-left text-xs text-muted hover:border-turf/40 hover:bg-lime-soft/40"
                 >
                   {label}
                 </button>
               ) : (
-                <div className="w-full rounded-xl border border-dashed border-line bg-sand/80 px-3 py-2 text-left text-xs text-muted">
+                <div className="w-full rounded-xl border border-dashed border-line bg-white/50 px-3 py-2 text-left text-xs text-muted">
                   {label}
                 </div>
               )}
@@ -1087,16 +1103,24 @@ function Timeline({
             <button
               type="button"
               onClick={() => onBookingClick(b)}
-              className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-turf/15 px-3 py-2.5 text-left transition hover:border-turf/40 sm:items-start sm:py-3 sm:shadow-sm ${PAY_STATE_STYLE[state].card}`}
+              className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition hover:brightness-[0.98] sm:items-start sm:py-3 ${PAY_STATE_STYLE[state].card} ${
+                isPast(b) ? "opacity-55" : ""
+              }`}
             >
               <span className="shrink-0 font-sans text-sm font-bold tabular-nums text-turf">
                 <span className="sm:hidden">
                   {minuteToTime(b.startMinute)}–{minuteToTime(b.endMinute)}
+                  <span className="block text-[11px] font-semibold text-turf/70">
+                    {bookingDuration(b.endMinute - b.startMinute)}
+                  </span>
                 </span>
                 <span className="hidden w-[5.5rem] sm:block">
                   {minuteToTime(b.startMinute)}
                   <span className="block text-xs font-medium text-muted">
                     {minuteToTime(b.endMinute)}
+                  </span>
+                  <span className="block text-[11px] font-semibold text-turf/70">
+                    {bookingDuration(b.endMinute - b.startMinute)}
                   </span>
                 </span>
               </span>
@@ -1150,12 +1174,14 @@ const AGENDA_VIEW_KEY = "arenaops:agenda-view";
 function GridBookingCard({
   b,
   state,
+  past,
   heightPx,
   sport,
   comanda,
 }: {
   b: BookingDTO;
   state: BookingPayState;
+  past: boolean;
   heightPx: number;
   /** Modalidade (só na areia) */
   sport: string | null;
@@ -1168,7 +1194,9 @@ function GridBookingCard({
   const who = b.eventId && b.customerName ? b.customerName : b.responsibleName;
   return (
     <span
-      className={`flex h-full flex-col overflow-hidden rounded-lg border border-turf/15 px-2 py-1 text-xs leading-tight shadow-sm transition hover:border-turf/40 ${PAY_STATE_STYLE[state].card}`}
+      className={`flex h-full flex-col overflow-hidden rounded-lg border px-2 py-1 text-xs leading-tight transition hover:brightness-[0.98] ${PAY_STATE_STYLE[state].card} ${
+        past ? "opacity-55" : ""
+      }`}
       title={[time, who, sport].filter(Boolean).join(" · ")}
     >
       {compact ? (
@@ -1179,7 +1207,10 @@ function GridBookingCard({
       ) : (
         <>
           <span className="flex min-w-0 items-center gap-1">
-            <span className="shrink-0 text-[11px] font-bold tabular-nums text-turf">{time}</span>
+            <span className="shrink-0 text-[11px] font-bold tabular-nums text-turf">
+              {time}
+              <span className="font-semibold text-turf/70"> · {bookingDuration(b.endMinute - b.startMinute)}</span>
+            </span>
             {tag && (
               <span className="truncate rounded-full bg-lime px-1.5 text-[10px] font-bold text-turf-deep">{tag}</span>
             )}

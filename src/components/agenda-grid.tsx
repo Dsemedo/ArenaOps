@@ -26,7 +26,10 @@ export function AgendaGrid<T extends GridItem>({
   renderItem,
   onItemClick,
   onSlotClick,
+  surface = "white",
 }: {
+  /** Fundo do horário vazio: "sand" deixa as marcações mais destacadas */
+  surface?: "white" | "sand";
   fields: GridField[];
   items: T[];
   closed: GridClosed[];
@@ -84,7 +87,9 @@ export function AgendaGrid<T extends GridItem>({
   return (
     <div
       ref={scrollRef}
-      className="relative max-h-[calc(100dvh-14rem)] min-h-80 overflow-auto rounded-2xl border border-line bg-white/60"
+      className={`relative max-h-[calc(100dvh-14rem)] min-h-80 overflow-auto rounded-2xl border border-line ${
+        surface === "sand" ? "bg-sand" : "bg-white/60"
+      }`}
     >
       <div className="grid w-full" style={{ gridTemplateColumns: columns, minWidth }}>
         <div className="sticky left-0 top-0 z-30 border-b border-line bg-white" />
@@ -143,10 +148,18 @@ export function AgendaGrid<T extends GridItem>({
             }}
           >
             {openMinute > start && (
-              <div className="absolute inset-x-0 top-0 bg-sand/80" style={{ height: px(openMinute) }} aria-hidden />
+              <div
+                className={`absolute inset-x-0 top-0 ${surface === "sand" ? "bg-line/50" : "bg-sand/80"}`}
+                style={{ height: px(openMinute) }}
+                aria-hidden
+              />
             )}
             {closeMinute < end && (
-              <div className="absolute inset-x-0 bottom-0 bg-sand/80" style={{ top: px(closeMinute) }} aria-hidden />
+              <div
+                className={`absolute inset-x-0 bottom-0 ${surface === "sand" ? "bg-line/50" : "bg-sand/80"}`}
+                style={{ top: px(closeMinute) }}
+                aria-hidden
+              />
             )}
             {closed
               .filter((c) => c.fieldId === f.id)
