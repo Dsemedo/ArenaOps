@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState, useTransition } from "react";
+import { FormEvent, useMemo, useRef, useState, useTransition } from "react";
 import {
   addClassStudentAction,
   createClassGroupAction,
@@ -36,6 +36,9 @@ import {
 } from "./class-billing";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+/** Mensalidades em atraso: quantos aparecem antes do "Ver mais" (até 6, mostra todos). */
+const ATTENTION_PREVIEW = 5;
+const ATTENTION_COLLAPSE_AT = 6;
 
 export type ClassStudentDTO = BillingStudentDTO;
 
@@ -467,9 +470,24 @@ function BillingOverview({
   const [pending, startTransition] = useTransition();
   const [graceError, setGraceError] = useState<string | null>(null);
   const [editingGrace, setEditingGrace] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  // Quem deve há mais tempo primeiro (vencimento mais antigo).
   const attention = classes
     .flatMap((c) => withStatus(c.students, today, graceDays).map((s) => ({ ...s, classId: c.id, className: c.name })))
-    .filter((s) => s.status === "blocked" || s.status === "late");
+    .filter((s) => s.status === "blocked" || s.status === "late")
+    .sort(
+      (a, b) =>
+        (a.nextDueDate ?? "").localeCompare(b.nextDueDate ?? "") || a.name.localeCompare(b.name, "pt-BR"),
+    );
+  const collapsible = attention.length > ATTENTION_COLLAPSE_AT;
+  const visible = collapsible && !showAll ? attention.slice(0, ATTENTION_PREVIEW) : attention;
+
+  function collapse() {
+    setShowAll(false);
+    const top = sectionRef.current?.getBoundingClientRect().top;
+    if (top !== undefined && top < 0) sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function saveGrace(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -483,9 +501,14 @@ function BillingOverview({
   }
 
   return (
-    <section className="space-y-2 rounded-2xl border border-line bg-white/70 p-4">
+    <section ref={sectionRef} className="scroll-mt-4 space-y-2 rounded-2xl border border-line bg-white/70 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-base font-bold text-ink">Mensalidades</h3>
+        <h3 className="font-display text-base font-bold text-ink">
+          Mensalidades
+          {attention.length > 0 && (
+            <span className="ml-2 font-sans text-xs font-semibold text-danger">{attention.length} em atraso</span>
+          )}
+        </h3>
         {canEdit && !editingGrace && (
           <button type="button" className="text-xs font-semibold text-muted underline" onClick={() => setEditingGrace(true)}>
             Tolerância: {graceDays} {graceDays === 1 ? "dia" : "dias"}
@@ -515,23 +538,35 @@ function BillingOverview({
       {attention.length === 0 ? (
         <p className="text-sm text-muted">Nenhuma mensalidade em atraso.</p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white/80">
-          {attention.map((s) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                onClick={() => onOpenClass(s.classId)}
-                className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-lime-soft/40"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-ink">{s.name}</span>
-                  <span className="block text-xs text-muted">{s.className}</span>
-                </span>
-                <StudentStatusBadge status={s.status} nextDueDate={s.nextDueDate} today={today} />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-hidden rounded-xl border border-line bg-white/80">
+          <ul className="divide-y divide-line">
+            {visible.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenClass(s.classId)}
+                  className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-lime-soft/40"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-ink">{s.name}</span>
+                    <span className="block text-xs text-muted">{s.className}</span>
+                  </span>
+                  <StudentStatusBadge status={s.status} nextDueDate={s.nextDueDate} today={today} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {collapsible && (
+            <button
+              type="button"
+              aria-expanded={showAll}
+              onClick={() => (showAll ? collapse() : setShowAll(true))}
+              className="w-full border-t border-line px-3 py-2 text-center text-sm font-semibold text-turf transition hover:bg-lime-soft/40"
+            >
+              {showAll ? "Mostrar menos" : `Ver mais ${attention.length - ATTENTION_PREVIEW}`}
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
