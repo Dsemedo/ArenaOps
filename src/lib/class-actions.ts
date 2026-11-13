@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "./db";
 import { requireVenueAccess } from "./auth";
 import { CLASS_CHANGE_CANCEL, ensureClassBookingsForDate } from "./classes";
+import {
+  findClassSlotConflicts,
+  hasConflicts,
+  type ClassSlotConflictDTO,
+  type ClassSwapOffer,
+} from "./class-conflicts";
 import { isVenueModuleEnabled } from "./venue-modules";
 import {
   classEnrollmentSchema,
@@ -163,7 +169,7 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
 
   const venue = await prisma.venue.findUnique({
     where: { id: gate.access.venueId },
-    include: { fields: { select: { id: true, active: true } } },
+    include: { fields: { select: { id: true, active: true, name: true } } },
   });
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
 
@@ -177,6 +183,23 @@ export async function createClassGroupAction(slug: string, formData: FormData) {
   if (!coach.ok) return coach;
 
   const today = todayISO();
+  if (formData.get("confirmConflicts") !== "true") {
+    const conflicts = await findClassSlotConflicts({
+      venueId: venue.id,
+      fieldId: data.fieldId,
+      weekdays: data.weekdays,
+      startMinute: data.startMinute,
+      endMinute: data.endMinute,
+      excludeClassIds: [],
+      today,
+    });
+    if (hasConflicts(conflicts)) {
+      const fieldName = venue.fields.find((f) => f.id === data.fieldId)?.name ?? "Campo";
+      const conflict: ClassSlotConflictDTO = { fieldName, fromFieldName: null, ...conflicts, swap: null };
+      return { ok: false as const, error: `${fieldName} já está ocupada em alguns desses horários.`, conflict };
+    }
+  }
+
   await prisma.classGroup.create({
     data: {
       venueId: venue.id,
@@ -241,7 +264,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
 
   const venue = await prisma.venue.findUnique({
     where: { id: gate.access.venueId },
-    include: { fields: { select: { id: true, active: true } } },
+    include: { fields: { select: { id: true, active: true, name: true } } },
   });
   if (!venue) return { ok: false as const, error: "Arena não encontrada" };
 
@@ -256,6 +279,68 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   const coachPhone = coach.coach?.phone ?? null;
 
   const today = todayISO();
+  const slotChanged =
+    data.fieldId !== group.fieldId ||
+    data.startMinute !== group.startMinute ||
+    data.endMinute !== group.endMinute ||
+    data.weekdays.slice().sort().join() !== group.weekdays.slice().sort().join();
+
+  // Espaço ocupado nos dias da turma: avisa antes; com outra turma no caminho, oferece trocar as duas de espaço.
+  let swapClassId: string | null = null;
+  if (slotChanged && formData.get("confirmConflicts") !== "true") {
+    const conflicts = await findClassSlotConflicts({
+      venueId: venue.id,
+      fieldId: data.fieldId,
+      weekdays: data.weekdays,
+      startMinute: data.startMinute,
+      endMinute: data.endMinute,
+      excludeClassIds: [group.id],
+      today,
+    });
+    if (hasConflicts(conflicts)) {
+      const fieldName = (id: string) => venue.fields.find((f) => f.id === id)?.name ?? "Campo";
+      const other = conflicts.classes.length === 1 ? conflicts.classes[0] : null;
+      let swap: ClassSwapOffer | null = null;
+      if (other && data.fieldId !== group.fieldId && conflicts.series.length === 0 && conflicts.bookings.length === 0) {
+        const otherGroup = await prisma.classGroup.findUnique({
+          where: { id: other.id },
+          select: { id: true, weekdays: true, startMinute: true, endMinute: true },
+        });
+        const back = otherGroup
+          ? await findClassSlotConflicts({
+              venueId: venue.id,
+              fieldId: group.fieldId,
+              weekdays: otherGroup.weekdays,
+              startMinute: otherGroup.startMinute,
+              endMinute: otherGroup.endMinute,
+              excludeClassIds: [group.id, otherGroup.id],
+              today,
+            })
+          : null;
+        swap = {
+          classId: other.id,
+          className: other.name,
+          toFieldName: fieldName(group.fieldId),
+          blockedBy: back && hasConflicts(back)
+            ? [...back.classes, ...back.series, ...back.bookings].map((c) => c.name).slice(0, 3)
+            : null,
+        };
+      }
+      const wantsSwap = formData.get("swapWith");
+      if (swap && !swap.blockedBy && wantsSwap === swap.classId) {
+        swapClassId = swap.classId;
+      } else {
+        const conflict: ClassSlotConflictDTO = {
+          fieldName: fieldName(data.fieldId),
+          fromFieldName: fieldName(group.fieldId),
+          ...conflicts,
+          swap,
+        };
+        return { ok: false as const, error: `${conflict.fieldName} já está ocupada em alguns desses horários.`, conflict };
+      }
+    }
+  }
+
   const scheduleChanged =
     data.fieldId !== group.fieldId ||
     data.startMinute !== group.startMinute ||
@@ -264,7 +349,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
     data.name.trim() !== group.name ||
     coachPhone !== group.coachPhone;
 
-  await prisma.classGroup.update({
+  const updateGroup = prisma.classGroup.update({
     where: { id: group.id },
     data: {
       fieldId: data.fieldId,
@@ -283,14 +368,23 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       billing: parseBilling(formData),
     },
   });
+  if (swapClassId) {
+    await prisma.$transaction([
+      updateGroup,
+      prisma.classGroup.update({ where: { id: swapClassId }, data: { fieldId: group.fieldId } }),
+    ]);
+  } else {
+    await updateGroup;
+  }
   if (parseBilling(formData) === "venue" && group.billing !== "venue") {
     await linkClassStudents(group.id, group.venueId);
   }
 
-  if (scheduleChanged) {
+  if (scheduleChanged || swapClassId) {
+    // As aulas já criadas voltam no espaço/horário novos ao abrir cada dia (as duas turmas, na troca).
     await prisma.booking.updateMany({
       where: {
-        classId: group.id,
+        classId: { in: swapClassId ? [group.id, swapClassId] : [group.id] },
         date: { gte: today },
         status: "confirmed",
       },
@@ -306,7 +400,7 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   }
 
   revalidatePath(`/a/${slug}/admin`);
-  return { ok: true as const };
+  return { ok: true as const, swappedWith: swapClassId };
 }
 
 export async function endClassGroupAction(slug: string, classId: string) {

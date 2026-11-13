@@ -27,6 +27,7 @@ import { CustomerFields } from "./customer-fields";
 import { Sheet } from "./admin-panels";
 import type { FieldDTO, VenueDTO } from "./admin-panels";
 import { ClassStudents, classStudentActions } from "./class-students";
+import type { ClassSlotConflictDTO } from "@/lib/class-conflicts";
 import {
   StudentStatusBadge,
   billingSummary,
@@ -66,6 +67,76 @@ export type ClassGroupDTO = {
   billing: ClassBilling;
   students: ClassStudentDTO[];
 };
+
+type PendingConflict = { data: ClassSlotConflictDTO; fd: FormData };
+
+/** Espaço ocupado nos horários da turma: mostra o que está lá e o que dá para fazer. */
+function ConflictPanel({
+  conflict,
+  className,
+  pending,
+  onSwap,
+  onSaveAnyway,
+  onBack,
+}: {
+  conflict: ClassSlotConflictDTO;
+  className: string;
+  pending: boolean;
+  onSwap: () => void;
+  onSaveAnyway: () => void;
+  onBack: () => void;
+}) {
+  const { swap } = conflict;
+  const canSwap = swap && !swap.blockedBy;
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">
+      <p className="font-semibold">{conflict.fieldName} já está ocupada em horários desta turma:</p>
+      <ul className="list-disc space-y-0.5 pl-5">
+        {conflict.classes.map((c) => (
+          <li key={c.id}>
+            Turma <span className="font-semibold">{c.name}</span> · {c.label}
+          </li>
+        ))}
+        {conflict.series.map((s, i) => (
+          <li key={`s${i}`}>
+            <span className="font-semibold">{s.name}</span> · {s.label}
+          </li>
+        ))}
+        {conflict.bookings.map((b, i) => (
+          <li key={`b${i}`}>
+            <span className="font-semibold">{b.name}</span> · {b.label}
+          </li>
+        ))}
+        {conflict.moreBookings > 0 && <li>e mais {conflict.moreBookings} reserva(s) nas próximas semanas</li>}
+      </ul>
+      {swap && canSwap && (
+        <p>
+          Dá para trocar: <span className="font-semibold">{className || "esta turma"}</span> vai para {conflict.fieldName}{" "}
+          e <span className="font-semibold">{swap.className}</span> vai para {swap.toFieldName}.
+        </p>
+      )}
+      {swap?.blockedBy && (
+        <p>
+          Não dá para trocar: em {swap.toFieldName}, {swap.className} bateria com {swap.blockedBy.join(", ")}.
+        </p>
+      )}
+      <p className="text-xs">Se salvar mesmo assim, a turma não entra na Agenda nos dias em que o espaço estiver ocupado.</p>
+      <div className="flex flex-wrap gap-2">
+        {canSwap && (
+          <Button type="button" disabled={pending} onClick={onSwap}>
+            {pending ? "Trocando…" : "Trocar as quadras"}
+          </Button>
+        )}
+        <Button type="button" variant="secondary" disabled={pending} onClick={onSaveAnyway}>
+          Salvar mesmo assim
+        </Button>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onBack}>
+          Escolher outro horário ou espaço
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 function modalityLabel(value: string) {
   return CLASS_MODALITY_LABEL[value as keyof typeof CLASS_MODALITY_LABEL] ?? value;
@@ -485,6 +556,8 @@ export function AdminClassesPanel({
   canEdit?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<PendingConflict | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -523,19 +596,41 @@ export function AdminClassesPanel({
     fd.delete("endTime");
   }
 
+  /** Envia a turma; com espaço ocupado, guarda o formulário para trocar ou salvar mesmo assim. */
+  function submitClass(fd: FormData, mode: "create" | "edit") {
+    setError(null);
+    startTransition(async () => {
+      const result = mode === "create" ? await createClassGroupAction(slug, fd) : await updateClassGroupAction(slug, fd);
+      if (!result.ok) {
+        const slotConflict = "conflict" in result ? (result.conflict as ClassSlotConflictDTO | undefined) : undefined;
+        if (slotConflict) {
+          setConflict({ data: slotConflict, fd });
+          return;
+        }
+        setConflict(null);
+        setError(result.error);
+        return;
+      }
+      setConflict(null);
+      if (mode === "create") setCreating(false);
+      else setEditingId(null);
+      if ("swappedWith" in result && result.swappedWith) setNotice("Quadras trocadas entre as duas turmas.");
+    });
+  }
+
+  function resolveConflict(mode: "create" | "edit", extra: Record<string, string>) {
+    if (!conflict) return;
+    const fd = new FormData();
+    conflict.fd.forEach((value, key) => fd.append(key, value));
+    for (const [key, value] of Object.entries(extra)) fd.set(key, value);
+    submitClass(fd, mode);
+  }
+
   function createClass(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     withMinutes(fd);
-    setError(null);
-    startTransition(async () => {
-      const result = await createClassGroupAction(slug, fd);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setCreating(false);
-    });
+    submitClass(fd, "create");
   }
 
   function saveClass(e: FormEvent<HTMLFormElement>) {
@@ -544,15 +639,7 @@ export function AdminClassesPanel({
     const fd = new FormData(e.currentTarget);
     fd.set("classId", editing.id);
     withMinutes(fd);
-    setError(null);
-    startTransition(async () => {
-      const result = await updateClassGroupAction(slug, fd);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setEditingId(null);
-    });
+    submitClass(fd, "edit");
   }
 
   function endClass(classId: string) {
@@ -622,6 +709,8 @@ export function AdminClassesPanel({
               disabled={pending || activeFields.length === 0}
               onClick={() => {
                 setError(null);
+                setConflict(null);
+                setNotice(null);
                 setCreating(true);
               }}
             >
@@ -634,6 +723,11 @@ export function AdminClassesPanel({
       {error && (
         <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p className="rounded-xl bg-lime-soft/70 px-3 py-2 text-sm text-ink" role="status">
+          {notice}
         </p>
       )}
 
@@ -742,6 +836,8 @@ export function AdminClassesPanel({
                     disabled={pending}
                     onClick={() => {
                       setError(null);
+                      setConflict(null);
+                      setNotice(null);
                       setEditingId(c.id);
                     }}
                   >
@@ -763,8 +859,15 @@ export function AdminClassesPanel({
       )}
 
       {canEdit && creating && (
-        <Sheet onClose={() => !pending && setCreating(false)} title="Nova turma">
-          <form onSubmit={createClass} className="space-y-2.5">
+        <Sheet
+          onClose={() => {
+            if (pending) return;
+            setCreating(false);
+            setConflict(null);
+          }}
+          title="Nova turma"
+        >
+          <form onSubmit={createClass} className="space-y-2.5" onChange={() => conflict && setConflict(null)}>
             <ClassFormFields
               fields={activeFields}
               coaches={coaches}
@@ -776,16 +879,34 @@ export function AdminClassesPanel({
                 weekdays: [new Date().getDay()],
               }}
             />
-            <Button type="submit" disabled={pending} className="w-full">
-              {pending ? "Salvando…" : "Criar turma"}
-            </Button>
+            {conflict ? (
+              <ConflictPanel
+                conflict={conflict.data}
+                className={String(conflict.fd.get("name") || "")}
+                pending={pending}
+                onSwap={() => undefined}
+                onSaveAnyway={() => resolveConflict("create", { confirmConflicts: "true" })}
+                onBack={() => setConflict(null)}
+              />
+            ) : (
+              <Button type="submit" disabled={pending} className="w-full">
+                {pending ? "Salvando…" : "Criar turma"}
+              </Button>
+            )}
           </form>
         </Sheet>
       )}
 
       {canEdit && editing && (
-        <Sheet onClose={() => !pending && setEditingId(null)} title="Editar turma">
-          <form onSubmit={saveClass} className="space-y-2.5">
+        <Sheet
+          onClose={() => {
+            if (pending) return;
+            setEditingId(null);
+            setConflict(null);
+          }}
+          title="Editar turma"
+        >
+          <form onSubmit={saveClass} className="space-y-2.5" onChange={() => conflict && setConflict(null)}>
             <ClassFormFields
               fields={activeFields}
               coaches={coaches}
@@ -805,9 +926,20 @@ export function AdminClassesPanel({
                 billing: editing.billing,
               }}
             />
-            <Button type="submit" disabled={pending} className="w-full">
-              {pending ? "Salvando…" : "Salvar"}
-            </Button>
+            {conflict ? (
+              <ConflictPanel
+                conflict={conflict.data}
+                className={String(conflict.fd.get("name") || editing.name)}
+                pending={pending}
+                onSwap={() => conflict.data.swap && resolveConflict("edit", { swapWith: conflict.data.swap.classId })}
+                onSaveAnyway={() => resolveConflict("edit", { confirmConflicts: "true" })}
+                onBack={() => setConflict(null)}
+              />
+            ) : (
+              <Button type="submit" disabled={pending} className="w-full">
+                {pending ? "Salvando…" : "Salvar"}
+              </Button>
+            )}
           </form>
         </Sheet>
       )}
