@@ -356,6 +356,7 @@ export function AdminDayBoard({
           venue={venue}
           today={today}
           canEdit={canEditClasses}
+          canRegisterPayments={canCreateBookings}
         />
       )}
       {activeTab === "eventos" && modules.eventos && (

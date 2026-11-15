@@ -580,6 +580,7 @@ export function AdminClassesPanel({
   venue,
   today,
   canEdit = false,
+  canRegisterPayments = false,
 }: {
   classes: ClassGroupDTO[];
   coaches?: CoachDTO[];
@@ -588,7 +589,10 @@ export function AdminClassesPanel({
   venue: VenueDTO;
   /** Data de hoje no fuso da arena (situação das mensalidades) */
   today: string;
+  /** Criar/editar/encerrar turma e matrícula — só o dono. */
   canEdit?: boolean;
+  /** Registrar mensalidade do aluno — dono e gerente. */
+  canRegisterPayments?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<PendingConflict | null>(null);
@@ -989,7 +993,7 @@ export function AdminClassesPanel({
             students={managing.students}
             today={today}
             graceDays={venue.classGraceDays}
-            canRegister={canEdit}
+            canRegister={canRegisterPayments}
             canEdit={canEdit}
             actions={classStudentActions(slug, managing.id)}
           />

@@ -24,10 +24,20 @@ import { nowInArenaTimeZone, todayISO } from "./time";
 import { classHoursError, venueWeekHours } from "./venue-hours";
 import { formatBRL, parseBRLToCents } from "./money";
 import { classLessonPrice } from "./classes";
-import { coveredPeriod, dayOfISO, isClassBilling, isCourtesy, settleClassPayment } from "./class-billing";
+import {
+  buildInstallmentSchedule,
+  CANCEL_FEE_REASON_MAX,
+  coveredPeriod,
+  dayOfISO,
+  isClassBilling,
+  isCourtesy,
+  isStudentPaymentMethod,
+  settleClassPayment,
+} from "./class-billing";
 import { linkCustomer } from "./customer-link";
 import { findCoachByName, resolveClassCoach } from "./coaches";
 import type { VenueRole } from "./auth";
+import type { Prisma } from "@prisma/client";
 
 const CLASS_PRICE_MAX_CENTS = 1_000_000;
 const STUDENT_PRICE_MAX_CENTS = 5_000_000;
@@ -74,6 +84,7 @@ function parseEnrollment(formData: FormData) {
     planMonths: formData.get("planMonths") ?? undefined,
     paymentMethod: formData.get("paymentMethod"),
     nextDueDate: formData.get("nextDueDate") ?? undefined,
+    installmentCount: formData.get("installmentCount") || undefined,
     notes: formData.get("notes") ?? undefined,
   });
   if (!parsed.success) {
@@ -83,16 +94,117 @@ function parseEnrollment(formData: FormData) {
   if (isCourtesy(d.paymentMethod)) {
     return {
       ok: true as const,
-      data: { ...d, planMonths: null, nextDueDate: null, dueDay: null, priceCents: null },
+      data: {
+        ...d,
+        planMonths: null,
+        nextDueDate: null,
+        dueDay: null,
+        priceCents: null,
+        installmentCount: 1 as const,
+        periodStart: null as string | null,
+      },
     };
   }
   const price = parseStudentPrice(formData);
   if (!price.ok) return price;
-  const nextDueDate = d.nextDueDate!;
+  const planMonths = d.planMonths!;
+  const installmentCount = planMonths === 1 ? 1 : d.installmentCount;
+  const periodStart = d.nextDueDate!;
+  const dueDay = dayOfISO(periodStart);
+  // Parcelado: o vencimento da matrícula vira o fim da cobertura; as parcelas têm datas próprias.
+  const nextDueDate =
+    installmentCount > 1 ? coveredPeriod(periodStart, planMonths, dueDay).periodEnd : periodStart;
   return {
     ok: true as const,
-    data: { ...d, planMonths: d.planMonths!, nextDueDate, dueDay: dayOfISO(nextDueDate), priceCents: price.cents },
+    data: {
+      ...d,
+      planMonths,
+      nextDueDate,
+      dueDay,
+      priceCents: price.cents,
+      installmentCount,
+      periodStart: installmentCount > 1 ? periodStart : null,
+    },
   };
+}
+
+type Tx = Prisma.TransactionClient;
+
+async function replaceInstallmentSchedule(
+  tx: Tx,
+  input: {
+    venueId: string;
+    studentId: string;
+    periodStart: string;
+    planMonths: number;
+    dueDay: number;
+    priceCents: number;
+    count: number;
+  },
+) {
+  const open = await tx.classPlanInstallment.count({
+    where: { studentId: input.studentId, status: "expected" },
+  });
+  const received = await tx.classPlanInstallment.count({
+    where: { studentId: input.studentId, status: "received" },
+  });
+  if (open > 0 && received > 0) {
+    return {
+      ok: false as const,
+      error: "Há parcelas em andamento neste plano; conclua ou encerre antes de mudar o parcelamento",
+    };
+  }
+
+  if (input.count <= 1) {
+    // Volta para à vista: cancela o que ainda não caiu.
+    if (open > 0) {
+      await tx.classPlanInstallment.updateMany({
+        where: { studentId: input.studentId, status: "expected" },
+        data: { status: "cancelled", cancelledAt: new Date(), cancelReason: "Matrícula alterada" },
+      });
+    }
+    return { ok: true as const };
+  }
+
+  const receivedSameCycle = await tx.classPlanInstallment.count({
+    where: { studentId: input.studentId, periodStart: input.periodStart, status: "received" },
+  });
+  if (receivedSameCycle > 0) {
+    return {
+      ok: false as const,
+      error: "Já há parcelas recebidas neste ciclo. Para renovar, use a data de início do próximo ciclo.",
+    };
+  }
+
+  // Só esperadas (ainda sem caixa): apaga e recria — soft-cancel conflitaria com o índice único do ciclo.
+  await tx.classPlanInstallment.deleteMany({
+    where: { studentId: input.studentId, status: "expected" },
+  });
+  // Ciclo antigo cancelado/refeito na mesma data: remove sobras canceladas desse periodStart.
+  await tx.classPlanInstallment.deleteMany({
+    where: { studentId: input.studentId, periodStart: input.periodStart, status: "cancelled" },
+  });
+
+  const schedule = buildInstallmentSchedule({
+    periodStart: input.periodStart,
+    planMonths: input.planMonths,
+    dueDay: input.dueDay,
+    priceCents: input.priceCents,
+    count: input.count,
+  });
+  await tx.classPlanInstallment.createMany({
+    data: schedule.installments.map((row) => ({
+      venueId: input.venueId,
+      studentId: input.studentId,
+      periodStart: schedule.periodStart,
+      periodEnd: schedule.periodEnd,
+      sequence: row.sequence,
+      dueOn: row.dueOn,
+      amountCents: row.amountCents,
+      status: "expected",
+    })),
+  });
+  return { ok: true as const };
 }
 
 /** Aluno da arena logada, com a turma; null se não existir ou for de outra arena. */
@@ -454,20 +566,41 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
     const enrollment = parseEnrollment(formData);
     if (!enrollment.ok) return enrollment;
     const e = enrollment.data;
-    await prisma.classStudent.create({
-      data: {
-        classId: group.id,
-        name: e.name,
-        phone: e.phone.trim(),
-        customerId: await linkCustomer(prisma, group.venueId, e.phone, e.name, { detectGeneric: true }),
-        planMonths: e.planMonths,
-        priceCents: e.priceCents,
-        paymentMethod: e.paymentMethod,
-        dueDay: e.dueDay,
-        nextDueDate: e.nextDueDate,
-        notes: e.notes || null,
-      },
-    });
+    const customerId = await linkCustomer(prisma, group.venueId, e.phone, e.name, { detectGeneric: true });
+    try {
+      await prisma.$transaction(async (tx) => {
+        const student = await tx.classStudent.create({
+          data: {
+            classId: group.id,
+            name: e.name,
+            phone: e.phone.trim(),
+            customerId,
+            planMonths: e.planMonths,
+            priceCents: e.priceCents,
+            paymentMethod: e.paymentMethod,
+            dueDay: e.dueDay,
+            nextDueDate: e.nextDueDate,
+            notes: e.notes || null,
+          },
+        });
+        if (e.periodStart && e.planMonths && e.priceCents && e.dueDay && e.installmentCount > 1) {
+          const schedule = await replaceInstallmentSchedule(tx, {
+            venueId: group.venueId,
+            studentId: student.id,
+            periodStart: e.periodStart,
+            planMonths: e.planMonths,
+            dueDay: e.dueDay,
+            priceCents: e.priceCents,
+            count: e.installmentCount,
+          });
+          if (!schedule.ok) throw new Error(schedule.error);
+        }
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Não foi possível matricular";
+      if (message.includes("parcelas")) return { ok: false as const, error: message };
+      throw err;
+    }
   } else {
     await prisma.classStudent.create({
       data: {
@@ -496,42 +629,141 @@ export async function updateClassStudentAction(slug: string, formData: FormData)
   const enrollment = parseEnrollment(formData);
   if (!enrollment.ok) return enrollment;
   const e = enrollment.data;
-  await prisma.classStudent.update({
-    where: { id: student.id },
-    data: {
-      name: e.name,
-      phone: e.phone.trim(),
-      customerId: await linkCustomer(prisma, gate.access.venueId, e.phone, e.name, { detectGeneric: true }),
-      planMonths: e.planMonths,
-      priceCents: e.priceCents,
-      paymentMethod: e.paymentMethod,
-      dueDay: e.dueDay,
-      nextDueDate: e.nextDueDate,
-      notes: e.notes || null,
-    },
-  });
+  const customerId = await linkCustomer(prisma, gate.access.venueId, e.phone, e.name, { detectGeneric: true });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.classStudent.update({
+        where: { id: student.id },
+        data: {
+          name: e.name,
+          phone: e.phone.trim(),
+          customerId,
+          planMonths: e.planMonths,
+          priceCents: e.priceCents,
+          paymentMethod: e.paymentMethod,
+          dueDay: e.dueDay,
+          nextDueDate: e.nextDueDate,
+          notes: e.notes || null,
+        },
+      });
+      if (isCourtesy(e.paymentMethod) || !e.planMonths || !e.priceCents || !e.dueDay) {
+        await tx.classPlanInstallment.updateMany({
+          where: { studentId: student.id, status: "expected" },
+          data: { status: "cancelled", cancelledAt: new Date(), cancelReason: "Matrícula alterada" },
+        });
+        return;
+      }
+      const schedule = await replaceInstallmentSchedule(tx, {
+        venueId: gate.access.venueId,
+        studentId: student.id,
+        periodStart: e.periodStart ?? e.nextDueDate!,
+        planMonths: e.planMonths,
+        dueDay: e.dueDay,
+        priceCents: e.priceCents,
+        count: e.installmentCount,
+      });
+      if (!schedule.ok) throw new Error(schedule.error);
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Não foi possível salvar a matrícula";
+    if (message.includes("parcelas")) return { ok: false as const, error: message };
+    throw err;
+  }
 
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
 }
 
 /** Sem pagamentos: apaga. Com pagamentos: encerra a matrícula e mantém o histórico. */
-export async function removeClassStudentAction(slug: string, studentId: string) {
+export async function removeClassStudentAction(slug: string, studentId: string, formData?: FormData) {
   const gate = await assertTurmas(slug);
   if (!gate.ok) return gate;
 
   const student = await studentOfVenue(studentId, gate.access.venueId);
   if (!student) return { ok: false as const, error: "Aluno não encontrado" };
 
-  const payments = await prisma.classPayment.count({ where: { studentId: student.id } });
-  if (payments === 0) {
-    await prisma.classStudent.delete({ where: { id: student.id } });
-  } else {
-    await prisma.classStudent.update({
-      where: { id: student.id },
-      data: { active: false, endedOn: nowInArenaTimeZone().date },
-    });
+  const openInstallments = await prisma.classPlanInstallment.findMany({
+    where: { studentId: student.id, status: "expected" },
+    orderBy: { sequence: "asc" },
+    select: { id: true, sequence: true, dueOn: true, amountCents: true },
+  });
+
+  let feeCents = 0;
+  let feeReason = "";
+  let feeMethod = student.paymentMethod && !isCourtesy(student.paymentMethod) ? student.paymentMethod : "pix";
+  if (openInstallments.length > 0) {
+    if (!formData || formData.get("confirmCancelInstallments") !== "true") {
+      return {
+        ok: false as const,
+        needsInstallmentSettlement: true as const,
+        openInstallments,
+        error: `Ainda há ${openInstallments.length} ${openInstallments.length === 1 ? "parcela" : "parcelas"} a receber. Confirme o cancelamento${openInstallments.length === 1 ? " dela" : " delas"} para encerrar.`,
+      };
+    }
+    const feeRaw = formData.get("cancelFee");
+    if (feeRaw !== null && typeof feeRaw === "string" && feeRaw.trim() !== "") {
+      const parsedFee = parseBRLToCents(feeRaw);
+      if (typeof parsedFee !== "number" || parsedFee < 0 || parsedFee > STUDENT_PRICE_MAX_CENTS) {
+        return { ok: false as const, error: "Valor da multa inválido — use, por exemplo, 80 ou 80,00" };
+      }
+      feeCents = parsedFee;
+    }
+    feeReason = typeof formData.get("cancelFeeReason") === "string" ? String(formData.get("cancelFeeReason")).trim() : "";
+    if (feeCents > 0 && feeReason.length < 3) {
+      return { ok: false as const, error: "Informe o motivo da multa (ex.: cancelamento antecipado)" };
+    }
+    if (feeReason.length > CANCEL_FEE_REASON_MAX) {
+      return { ok: false as const, error: `Motivo da multa: até ${CANCEL_FEE_REASON_MAX} caracteres` };
+    }
+    const methodRaw = formData.get("cancelFeeMethod");
+    if (typeof methodRaw === "string" && methodRaw) {
+      if (!isStudentPaymentMethod(methodRaw)) {
+        return { ok: false as const, error: "Escolha a forma de pagamento da multa" };
+      }
+      feeMethod = methodRaw;
+    }
   }
+
+  const payments = await prisma.classPayment.count({ where: { studentId: student.id } });
+  const today = nowInArenaTimeZone().date;
+  await prisma.$transaction(async (tx) => {
+    if (openInstallments.length > 0) {
+      await tx.classPlanInstallment.updateMany({
+        where: { studentId: student.id, status: "expected" },
+        data: {
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelReason: feeReason || "Matrícula encerrada",
+        },
+      });
+    }
+    if (feeCents > 0) {
+      await tx.classPayment.create({
+        data: {
+          venueId: gate.access.venueId,
+          studentId: student.id,
+          paidOn: today,
+          amountCents: feeCents,
+          method: feeMethod,
+          periodStart: today,
+          periodEnd: today,
+          partial: true,
+          kind: "fee",
+          discountReason: feeReason || null,
+          createdById: gate.access.userId,
+        },
+      });
+    }
+    if (payments === 0 && feeCents === 0) {
+      // Sem caixa lançado: apaga a matrícula (parcelas canceladas saem no cascade).
+      await tx.classStudent.delete({ where: { id: student.id } });
+    } else {
+      await tx.classStudent.update({
+        where: { id: student.id },
+        data: { active: false, endedOn: today },
+      });
+    }
+  });
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
 }
@@ -601,6 +833,67 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
 
   const priceCents = student.priceCents;
   const currentDue = student.nextDueDate;
+  const installmentIdRaw = formData.get("installmentId");
+  const installmentId =
+    typeof installmentIdRaw === "string" && installmentIdRaw.length > 0 && installmentIdRaw.length <= 64
+      ? installmentIdRaw
+      : null;
+
+  const nextExpected = await prisma.classPlanInstallment.findFirst({
+    where: {
+      studentId: student.id,
+      status: "expected",
+      ...(installmentId ? { id: installmentId } : {}),
+    },
+    orderBy: [{ sequence: "asc" }],
+  });
+
+  // Plano parcelado: registra a parcela sem mexer na cobertura (nextDueDate).
+  if (nextExpected || installmentId) {
+    if (!nextExpected) {
+      return { ok: false as const, error: "Parcela não encontrada ou já registrada" };
+    }
+    if (discount.cents > 0 && amount.cents + discount.cents > nextExpected.amountCents) {
+      return { ok: false as const, error: "O desconto passa do valor da parcela" };
+    }
+    try {
+      await prisma.$transaction(async (tx) => {
+        const locked = await tx.classPlanInstallment.updateMany({
+          where: { id: nextExpected.id, status: "expected" },
+          data: { status: "expected" },
+        });
+        if (locked.count === 0) throw new Error("stale");
+        const payment = await tx.classPayment.create({
+          data: {
+            venueId: gate.access.venueId,
+            studentId: student.id,
+            paidOn: parsed.data.paidOn,
+            amountCents: amount.cents,
+            method: parsed.data.paymentMethod,
+            periodStart: nextExpected.periodStart,
+            periodEnd: nextExpected.periodEnd,
+            partial: false,
+            kind: "tuition",
+            discountCents: discount.cents,
+            discountReason: discount.cents > 0 ? discountReason : null,
+            createdById: gate.access.userId,
+          },
+        });
+        await tx.classPlanInstallment.update({
+          where: { id: nextExpected.id },
+          data: { status: "received", paymentId: payment.id },
+        });
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === "stale") {
+        return { ok: false as const, error: "Esta parcela já foi registrada. Atualize a página." };
+      }
+      throw err;
+    }
+    revalidatePath(`/a/${slug}/admin`);
+    return { ok: true as const, nextDueDate: currentDue, partial: false, installment: true as const };
+  }
+
   const period = coveredPeriod(currentDue, student.planMonths, student.dueDay ?? dayOfISO(currentDue));
 
   type Outcome =
@@ -618,7 +911,7 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
     if (locked.count === 0) return { kind: "stale" };
 
     const previous = await tx.classPayment.aggregate({
-      where: { studentId: student.id, partial: true, voidedAt: null, periodStart: currentDue },
+      where: { studentId: student.id, partial: true, voidedAt: null, periodStart: currentDue, kind: "tuition" },
       _sum: { amountCents: true, discountCents: true },
     });
     const previousCents = (previous._sum.amountCents ?? 0) + (previous._sum.discountCents ?? 0);
@@ -646,6 +939,7 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
         periodStart: period.periodStart,
         periodEnd: settle.complete ? period.periodEnd : period.periodStart,
         partial: !settle.complete,
+        kind: "tuition",
         discountCents: discount.cents,
         discountReason: discount.cents > 0 ? discountReason : null,
         createdById: gate.access.userId,
@@ -694,19 +988,36 @@ export async function voidClassPaymentAction(slug: string, paymentId: string) {
 
   const dueRestored = await prisma.$transaction(async (tx) => {
     await tx.classPayment.update({ where: { id: payment.id }, data: { voidedAt: new Date() } });
-    if (payment.partial) return true;
+    const linked = await tx.classPlanInstallment.findFirst({
+      where: { paymentId: payment.id },
+      select: { id: true },
+    });
+    if (linked) {
+      await tx.classPlanInstallment.update({
+        where: { id: linked.id },
+        data: { status: "expected", paymentId: null },
+      });
+      // Parcela: a cobertura do ciclo não volta atrás.
+      return "installment" as const;
+    }
+    if (payment.partial || payment.kind === "fee") return "noop" as const;
     // Se o vencimento foi ajustado à mão depois, não mexe nele.
     const back = await tx.classStudent.updateMany({
       where: { id: payment.studentId, nextDueDate: payment.periodEnd },
       data: { nextDueDate: payment.periodStart },
     });
-    return back.count > 0;
+    return back.count > 0 ? ("restored" as const) : ("kept" as const);
   });
 
   revalidatePath(`/a/${slug}/admin`);
   return {
     ok: true as const,
-    notice: dueRestored ? undefined : "Pagamento desfeito. O vencimento foi ajustado à mão e não mudou.",
+    notice:
+      dueRestored === "kept"
+        ? "Pagamento desfeito. O vencimento foi ajustado à mão e não mudou."
+        : dueRestored === "installment"
+          ? "Pagamento desfeito. A parcela voltou para a receber."
+          : undefined,
   };
 }
 

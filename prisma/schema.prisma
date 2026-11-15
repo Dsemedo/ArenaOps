@@ -153,6 +153,7 @@ model Venue {
   saleItems    SaleItem[]
   comandas     Comanda[]
   classPayments ClassPayment[]
+  classPlanInstallments ClassPlanInstallment[]
   customers    Customer[]
   subscriptionPayments SubscriptionPayment[]
 }
@@ -528,9 +529,38 @@ model ClassStudent {
   class     ClassGroup @relation(fields: [classId], references: [id], onDelete: Cascade)
   customer  Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
   payments  ClassPayment[]
+  installments ClassPlanInstallment[]
 
   @@index([classId])
   @@index([customerId])
+}
+
+/// Parcela esperada de um ciclo do plano (ex.: trimestral em 3× no cartão).
+model ClassPlanInstallment {
+  id           String    @id @default(cuid())
+  venueId      String
+  studentId    String
+  /// Ciclo do plano: [periodStart, periodEnd)
+  periodStart  String
+  periodEnd    String
+  /// 1..N dentro do ciclo
+  sequence     Int
+  /// Quando a parcela deve cair (yyyy-MM-dd)
+  dueOn        String
+  amountCents  Int
+  /// expected | received | cancelled
+  status       String    @default("expected")
+  paymentId    String?   @unique
+  cancelledAt  DateTime?
+  cancelReason String?
+  createdAt    DateTime  @default(now())
+  venue        Venue         @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  student      ClassStudent  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  payment      ClassPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, periodStart, sequence])
+  @@index([studentId, status])
+  @@index([venueId])
 }
 
 /// Pagamento de mensalidade de um aluno (turma cobrada pela arena).
@@ -551,6 +581,8 @@ model ClassPayment {
   /// Desconto dado pelo dono (centavos); não entra no faturamento, mas completa o plano
   discountCents  Int     @default(0)
   discountReason String?
+  /// tuition (mensalidade/parcela) | fee (multa / residual no encerramento)
+  kind        String    @default("tuition")
   createdById String?
   createdAt   DateTime  @default(now())
   /// Lançamento desfeito pelo dono (continua no histórico)
@@ -558,6 +590,7 @@ model ClassPayment {
   venue       Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
   student     ClassStudent @relation(fields: [studentId], references: [id], onDelete: Cascade)
   createdBy   User?        @relation("ClassPaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  planInstallment ClassPlanInstallment?
 
   @@index([studentId, createdAt])
   @@index([venueId, paidOn])

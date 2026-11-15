@@ -133,8 +133,22 @@ export default async function AdminPage({
                       partial: true,
                       discountCents: true,
                       discountReason: true,
+                      kind: true,
                       voidedAt: true,
                       createdBy: { select: { name: true } },
+                    },
+                  },
+                  installments: {
+                    orderBy: [{ periodStart: "desc" }, { sequence: "asc" }],
+                    take: 24,
+                    select: {
+                      id: true,
+                      sequence: true,
+                      dueOn: true,
+                      amountCents: true,
+                      status: true,
+                      periodStart: true,
+                      periodEnd: true,
                     },
                   },
                 },
@@ -437,9 +451,21 @@ export default async function AdminPage({
         partial: p.partial,
         discountCents: p.discountCents,
         discountReason: p.discountReason,
+        kind: p.kind,
         voided: p.voidedAt !== null,
         createdByName: p.createdBy?.name ?? null,
       })),
+      installments: s.installments
+        .filter((i) => i.status === "expected" || i.status === "received" || i.status === "cancelled")
+        .map((i) => ({
+          id: i.id,
+          sequence: i.sequence,
+          dueOn: i.dueOn,
+          amountCents: i.amountCents,
+          status: i.status as "expected" | "received" | "cancelled",
+          periodStart: i.periodStart,
+          periodEnd: i.periodEnd,
+        })),
     })),
   }));
 
