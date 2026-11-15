@@ -2,7 +2,15 @@
  * Regras da matrícula de turma cobrada pela arena (cortesia, observação, situação do aluno).
  * Só funções puras, sem banco. Rodar: npx tsx scripts/test-class-billing.ts
  */
-import { partialCentsForDue, settleClassPayment, studentPaymentMethodLabel, studentStatus } from "../src/lib/class-billing";
+import {
+  buildInstallmentSchedule,
+  partialCentsForDue,
+  settleClassPayment,
+  splitInstallmentAmounts,
+  studentPaymentMethodLabel,
+  studentStatus,
+  studentStatusLabel,
+} from "../src/lib/class-billing";
 import { classEnrollmentSchema, classPaymentSchema } from "../src/lib/validators";
 import { buildPerformance } from "../src/lib/performance";
 import { buildClassReport, monthlyValueCents } from "../src/lib/class-report";
@@ -223,6 +231,56 @@ const payWith = (reason: unknown) =>
 eq("motivo aparado", payWith("  chuva  ").success && payWith("  chuva  ").data?.discountReason, "chuva");
 eq("motivo acima do limite recusado", payWith("x".repeat(121)).success, false);
 eq("sem motivo vira vazio", payWith(undefined).success && payWith(undefined).data?.discountReason, "");
+
+console.log("\n== parcelamento ==");
+eq("divide 795 em 3", splitInstallmentAmounts(79500, 3), [26500, 26500, 26500]);
+eq("resto na última", splitInstallmentAmounts(10000, 3), [3333, 3333, 3334]);
+eq(
+  "agenda trimestral",
+  buildInstallmentSchedule({
+    periodStart: "2026-09-02",
+    planMonths: 3,
+    dueDay: 2,
+    priceCents: 79500,
+    count: 3,
+  }),
+  {
+    periodStart: "2026-09-02",
+    periodEnd: "2026-12-02",
+    installments: [
+      { sequence: 1, dueOn: "2026-09-02", amountCents: 26500 },
+      { sequence: 2, dueOn: "2026-10-02", amountCents: 26500 },
+      { sequence: 3, dueOn: "2026-11-02", amountCents: 26500 },
+    ],
+  },
+);
+eq(
+  "matrícula 3x aceita",
+  classEnrollmentSchema.safeParse({
+    name: "Ana",
+    planMonths: "3",
+    paymentMethod: "card",
+    nextDueDate: "2026-09-02",
+    installmentCount: "3",
+  }).success,
+  true,
+);
+eq(
+  "matrícula 2x no trimestral recusada",
+  classEnrollmentSchema.safeParse({
+    name: "Ana",
+    planMonths: "3",
+    paymentMethod: "card",
+    nextDueDate: "2026-09-02",
+    installmentCount: "2",
+  }).success,
+  false,
+);
+eq(
+  "rótulo com cobertura",
+  studentStatusLabel("ok", "2026-12-02", "2026-10-01", { coverageMode: true }),
+  "Em dia · coberto até 02/12",
+);
 
 console.log(`\n${passed} ok, ${failed} falha(s)`);
 if (failed > 0) process.exit(1);

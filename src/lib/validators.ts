@@ -164,6 +164,8 @@ export const classEnrollmentSchema = z
     planMonths: z.coerce.number().int().refine(isPlanMonths, "Escolha o plano").optional(),
     paymentMethod: z.string().refine(isEnrollmentPaymentMethod, "Escolha a forma de pagamento"),
     nextDueDate: isoDateSchema("Data de vencimento inválida").optional(),
+    /// 1 = à vista; igual a planMonths = parcelado no cartão (ex.: 3 no trimestral).
+    installmentCount: z.coerce.number().int().min(1).max(12).optional().default(1),
     notes: z.string().trim().max(200, "Observação: até 200 caracteres").optional().default(""),
   })
   .superRefine((d, ctx) => {
@@ -171,6 +173,13 @@ export const classEnrollmentSchema = z
     if (d.planMonths === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["planMonths"], message: "Escolha o plano" });
     if (d.nextDueDate === undefined) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nextDueDate"], message: "Data de vencimento inválida" });
+    }
+    if (d.planMonths !== undefined && d.installmentCount !== 1 && d.installmentCount !== d.planMonths) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["installmentCount"],
+        message: "Parcelamento: à vista ou em tantas vezes quanto os meses do plano",
+      });
     }
   });
 

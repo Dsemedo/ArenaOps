@@ -108,7 +108,55 @@ export function coveredPeriod(nextDueDate: string, planMonths: number, dueDay: n
   return { periodStart: nextDueDate, periodEnd: addMonthsOnDueDay(nextDueDate, planMonths, dueDay) };
 }
 
+export const INSTALLMENT_STATUSES = ["expected", "received", "cancelled"] as const;
+export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
+
+export function isInstallmentStatus(value: unknown): value is InstallmentStatus {
+  return INSTALLMENT_STATUSES.some((s) => s === value);
+}
+
+/** Divide o valor do plano em N parcelas; o resto dos centavos vai na última. */
+export function splitInstallmentAmounts(totalCents: number, count: number): number[] {
+  if (!Number.isInteger(count) || count < 1) return [];
+  if (count === 1) return [totalCents];
+  const base = Math.floor(totalCents / count);
+  const amounts = Array.from({ length: count }, () => base);
+  amounts[count - 1] += totalCents - base * count;
+  return amounts;
+}
+
+/**
+ * Agenda de parcelas de um ciclo: cobertura [periodStart, periodEnd) e N vencimentos mensais.
+ * Só faz sentido com count === planMonths (ex.: trimestral em 3×).
+ */
+export function buildInstallmentSchedule(input: {
+  periodStart: string;
+  planMonths: number;
+  dueDay: number;
+  priceCents: number;
+  count: number;
+}) {
+  const periodEnd = addMonthsOnDueDay(input.periodStart, input.planMonths, input.dueDay);
+  const amounts = splitInstallmentAmounts(input.priceCents, input.count);
+  return {
+    periodStart: input.periodStart,
+    periodEnd,
+    installments: amounts.map((amountCents, i) => ({
+      sequence: i + 1,
+      dueOn: addMonthsOnDueDay(input.periodStart, i, input.dueDay),
+      amountCents,
+    })),
+  };
+}
+
+/** Plano com mais de 1 mês pode ser à vista (1) ou em N parcelas iguais aos meses. */
+export function allowedInstallmentCounts(planMonths: number): number[] {
+  if (planMonths <= 1) return [1];
+  return [1, planMonths];
+}
+
 export const DISCOUNT_REASON_MAX = 120;
+export const CANCEL_FEE_REASON_MAX = 120;
 
 /** Parciais ainda valendo para o vencimento atual: somam com o próximo lançamento. */
 export function partialCentsForDue(
@@ -169,19 +217,30 @@ function shortDate(dateISO: string) {
   return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
-export function studentStatusLabel(status: StudentStatus, nextDueDate: string | null, today: string): string {
+export function studentStatusLabel(
+  status: StudentStatus,
+  nextDueDate: string | null,
+  today: string,
+  opts?: { coverageMode?: boolean },
+): string {
   if (status === "courtesy") return "Cortesia";
   if (status === "no_plan" || !nextDueDate) return "Sem plano";
   const untilDue = daysBetweenISO(today, nextDueDate);
+  const coverage = opts?.coverageMode === true;
   switch (status) {
     case "ok":
-      return `Em dia · vence ${shortDate(nextDueDate)}`;
+      return coverage ? `Em dia · coberto até ${shortDate(nextDueDate)}` : `Em dia · vence ${shortDate(nextDueDate)}`;
     case "due_soon":
+      if (coverage) {
+        return untilDue === 0 ? "Cobertura acaba hoje" : `Cobertura acaba em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(nextDueDate)})`;
+      }
       return untilDue === 0 ? "Vence hoje" : `Vence em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(nextDueDate)})`;
     case "late":
-      return `Atrasado desde ${shortDate(nextDueDate)}`;
+      return coverage ? `Cobertura encerrou em ${shortDate(nextDueDate)}` : `Atrasado desde ${shortDate(nextDueDate)}`;
     case "blocked":
-      return `Bloqueado · não pagou desde ${shortDate(nextDueDate)}`;
+      return coverage
+        ? `Bloqueado · cobertura encerrou em ${shortDate(nextDueDate)}`
+        : `Bloqueado · não pagou desde ${shortDate(nextDueDate)}`;
   }
 }
 

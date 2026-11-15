@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ENROLLMENT_PAYMENT_METHODS,
   PLAN_OPTIONS,
   STATUS_SEVERITY,
+  allowedInstallmentCounts,
   isCourtesy,
   studentStatus,
   studentStatusLabel,
+  type InstallmentStatus,
   type StudentStatus,
 } from "@/lib/class-billing";
 import { centsToInput } from "@/lib/money";
@@ -25,8 +27,19 @@ export type ClassPaymentDTO = {
   partial: boolean;
   discountCents: number;
   discountReason: string | null;
+  kind: string;
   voided: boolean;
   createdByName: string | null;
+};
+
+export type ClassInstallmentDTO = {
+  id: string;
+  sequence: number;
+  dueOn: string;
+  amountCents: number;
+  status: InstallmentStatus;
+  periodStart: string;
+  periodEnd: string;
 };
 
 export type BillingStudentDTO = {
@@ -39,7 +52,27 @@ export type BillingStudentDTO = {
   nextDueDate: string | null;
   notes: string | null;
   payments: ClassPaymentDTO[];
+  installments: ClassInstallmentDTO[];
 };
+
+/** Parcelas do ciclo atual (cobertura = nextDueDate) ou do ciclo mais recente. */
+export function currentCycleInstallments(
+  installments: ClassInstallmentDTO[] | undefined,
+  nextDueDate: string | null,
+): ClassInstallmentDTO[] {
+  const rows = installments ?? [];
+  if (rows.length === 0) return [];
+  if (nextDueDate) {
+    const forDue = rows.filter((i) => i.periodEnd === nextDueDate);
+    if (forDue.length > 0) return forDue;
+  }
+  const latestStart = [...rows].sort((a, b) => b.periodStart.localeCompare(a.periodStart))[0]?.periodStart;
+  return rows.filter((i) => i.periodStart === latestStart);
+}
+
+export function studentCoverageMode(s: Pick<BillingStudentDTO, "installments" | "nextDueDate">): boolean {
+  return currentCycleInstallments(s.installments, s.nextDueDate).some((i) => i.status === "expected" || i.status === "received");
+}
 
 const STATUS_TONE: Record<StudentStatus, "default" | "lime" | "muted" | "danger" | "warning"> = {
   ok: "lime",
@@ -73,14 +106,37 @@ export function billingSummary(students: BillingStudentDTO[], today: string, gra
   return { text, urgent: count.blocked + count.late > 0 };
 }
 
-export function StudentStatusBadge({ status, nextDueDate, today }: { status: StudentStatus; nextDueDate: string | null; today: string }) {
-  return <Badge tone={STATUS_TONE[status]}>{studentStatusLabel(status, nextDueDate, today)}</Badge>;
+export function StudentStatusBadge({
+  status,
+  nextDueDate,
+  today,
+  coverageMode = false,
+}: {
+  status: StudentStatus;
+  nextDueDate: string | null;
+  today: string;
+  coverageMode?: boolean;
+}) {
+  return <Badge tone={STATUS_TONE[status]}>{studentStatusLabel(status, nextDueDate, today, { coverageMode })}</Badge>;
 }
 
 export function EnrollmentFields({ slug, initial, today }: { slug: string; initial?: BillingStudentDTO; today: string }) {
+  const cycle = useMemo(
+    () => (initial ? currentCycleInstallments(initial.installments, initial.nextDueDate) : []),
+    [initial],
+  );
+  const initialPlan = initial?.planMonths ?? 1;
+  const initialCount = cycle.length > 1 ? cycle.length : 1;
+  const initialDue = cycle[0]?.periodStart ?? initial?.nextDueDate ?? today;
+
   const [method, setMethod] = useState(initial?.paymentMethod ?? "pix");
-  const [dueDate, setDueDate] = useState(initial?.nextDueDate ?? today);
+  const [planMonths, setPlanMonths] = useState(initialPlan);
+  const [installmentCount, setInstallmentCount] = useState(initialCount);
+  const [dueDate, setDueDate] = useState(initialDue);
   const courtesy = isCourtesy(method);
+  const counts = allowedInstallmentCounts(planMonths);
+  const showInstallments = !courtesy && planMonths > 1;
+
   return (
     <>
       <CustomerFields
@@ -109,7 +165,17 @@ export function EnrollmentFields({ slug, initial, today }: { slug: string; initi
       {!courtesy && (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <Select label="Plano" name="planMonths" defaultValue={String(initial?.planMonths ?? 1)}>
+            <Select
+              label="Plano"
+              name="planMonths"
+              value={String(planMonths)}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setPlanMonths(next);
+                const allowed = allowedInstallmentCounts(next);
+                if (!allowed.includes(installmentCount)) setInstallmentCount(1);
+              }}
+            >
               {PLAN_OPTIONS.map((p) => (
                 <option key={p.months} value={p.months}>
                   {p.label}
@@ -124,13 +190,52 @@ export function EnrollmentFields({ slug, initial, today }: { slug: string; initi
               defaultValue={initial ? centsToInput(initial.priceCents) : ""}
             />
           </div>
+          {showInstallments && (
+            <fieldset className="space-y-2 rounded-xl border border-line bg-sand/40 px-3 py-2.5">
+              <legend className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Como o valor entra</legend>
+              <input type="hidden" name="installmentCount" value={installmentCount} />
+              {counts.map((n) => (
+                <label key={n} className="flex cursor-pointer items-start gap-2 text-sm text-ink">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={installmentCount === n}
+                    onChange={() => setInstallmentCount(n)}
+                  />
+                  <span>
+                    {n === 1
+                      ? "À vista (valor total de uma vez)"
+                      : `Em ${n}× no cartão (uma parcela por mês)`}
+                  </span>
+                </label>
+              ))}
+              {installmentCount > 1 && (
+                <p className="text-xs text-muted">
+                  O aluno fica coberto pelo plano; o caixa marca cada parcela quando cair.
+                </p>
+              )}
+            </fieldset>
+          )}
+          {!showInstallments && <input type="hidden" name="installmentCount" value={1} />}
           <DateField
-            label={initial?.nextDueDate ? "Próximo vencimento" : "Primeiro vencimento"}
+            label={
+              installmentCount > 1
+                ? "Início do ciclo"
+                : initial?.nextDueDate
+                  ? "Próximo vencimento"
+                  : "Primeiro vencimento"
+            }
             name="nextDueDate"
             value={dueDate}
             today={today}
             onChange={setDueDate}
-            hint={initial?.nextDueDate ? "Ajuste à mão se precisar." : "Os próximos vencem no mesmo dia."}
+            hint={
+              installmentCount > 1
+                ? "Data da 1ª parcela; a cobertura vai até o fim do plano."
+                : initial?.nextDueDate
+                  ? "Ajuste à mão se precisar."
+                  : "Os próximos vencem no mesmo dia."
+            }
           />
         </>
       )}

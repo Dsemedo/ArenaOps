@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import {
+  CANCEL_FEE_REASON_MAX,
   DISCOUNT_REASON_MAX,
   STUDENT_PAYMENT_METHODS,
   addMonthsOnDueDay,
@@ -27,16 +28,30 @@ import { whatsappHref } from "@/lib/whatsapp";
 import { Button, Input, Select } from "./ui";
 import { DateField } from "./date-field";
 import { WhatsAppIcon } from "./whatsapp-icon";
-import { EnrollmentFields, withStatus, type BillingStudentDTO } from "./class-billing";
+import {
+  EnrollmentFields,
+  currentCycleInstallments,
+  studentCoverageMode,
+  withStatus,
+  type BillingStudentDTO,
+} from "./class-billing";
 
-type Fail = { ok: false; error: string; needsConfirm?: boolean };
+type Fail = {
+  ok: false;
+  error: string;
+  needsConfirm?: boolean;
+  needsInstallmentSettlement?: boolean;
+  openInstallments?: { id: string; sequence: number; dueOn: string; amountCents: number }[];
+};
 
 /** Ações da tela; no painel, as server actions da turma. */
 export type ClassStudentActions = {
-  registerPayment: (fd: FormData) => Promise<{ ok: true; partial: boolean; nextDueDate: string } | Fail>;
+  registerPayment: (
+    fd: FormData,
+  ) => Promise<{ ok: true; partial: boolean; nextDueDate: string; installment?: boolean } | Fail>;
   voidPayment: (paymentId: string) => Promise<{ ok: true; notice?: string } | Fail>;
   updateStudent: (fd: FormData) => Promise<{ ok: true } | Fail>;
-  endStudent: (studentId: string) => Promise<{ ok: true } | Fail>;
+  endStudent: (studentId: string, fd?: FormData) => Promise<{ ok: true } | Fail>;
   addStudent: (fd: FormData) => Promise<{ ok: true } | Fail>;
 };
 
@@ -46,7 +61,7 @@ export function classStudentActions(slug: string, classId: string): ClassStudent
     registerPayment: (fd) => registerClassPaymentAction(slug, fd),
     voidPayment: (paymentId) => voidClassPaymentAction(slug, paymentId),
     updateStudent: (fd) => updateClassStudentAction(slug, fd),
-    endStudent: (studentId) => removeClassStudentAction(slug, studentId),
+    endStudent: (studentId, fd) => removeClassStudentAction(slug, studentId, fd),
     addStudent: (fd) => {
       fd.set("classId", classId);
       return addClassStudentAction(slug, fd);
@@ -132,18 +147,32 @@ function Avatar({ name, status, size = "md" }: { name: string; status: StudentSt
 /** Linha de baixo na lista: o fato que importa para cada situação. */
 function rowDetail(s: Row, today: string): string {
   const plan = `${planLabel(s.planMonths)}${s.priceCents !== null ? ` · ${money(s.priceCents)}` : ""}`;
+  const coverage = studentCoverageMode(s);
   if (s.status === "courtesy") return "Sem mensalidade";
   if (s.status === "no_plan" || !s.nextDueDate) return "Matrícula sem plano";
   const d = daysBetweenISO(today, s.nextDueDate);
   const value = s.priceCents !== null ? ` · ${money(s.priceCents)}` : "";
+  const open = currentCycleInstallments(s.installments, s.nextDueDate).filter((i) => i.status === "expected");
   switch (s.status) {
     case "blocked":
     case "late":
-      return `Sem pagar desde ${formatShortDate(s.nextDueDate)}${value}`;
+      return coverage
+        ? `Cobertura encerrou em ${formatShortDate(s.nextDueDate)}${value}`
+        : `Sem pagar desde ${formatShortDate(s.nextDueDate)}${value}`;
     case "due_soon":
+      if (coverage) {
+        return d === 0
+          ? `Cobertura acaba hoje${value}`
+          : `Cobertura acaba em ${days(d)} · ${formatShortDate(s.nextDueDate)}${value}`;
+      }
       return d === 0 ? `Vence hoje${value}` : `Vence em ${days(d)} · ${formatShortDate(s.nextDueDate)}${value}`;
     default:
-      return `${plan} · vence ${formatShortDate(s.nextDueDate)}`;
+      if (coverage && open.length > 0) {
+        return `${plan} · ${open.length} ${open.length === 1 ? "parcela" : "parcelas"} a receber`;
+      }
+      return coverage
+        ? `${plan} · coberto até ${formatShortDate(s.nextDueDate)}`
+        : `${plan} · vence ${formatShortDate(s.nextDueDate)}`;
   }
 }
 
@@ -449,6 +478,20 @@ function StudentProfile({
   const chat = s.phone.trim() ? whatsappHref(s.phone) : null;
   const billable = s.status !== "courtesy" && s.status !== "no_plan";
   const untilDue = s.nextDueDate ? daysBetweenISO(today, s.nextDueDate) : null;
+  const coverage = studentCoverageMode(s);
+  const cycle = currentCycleInstallments(s.installments, s.nextDueDate).sort((a, b) => a.sequence - b.sequence);
+  const nextInstallment = cycle.find((i) => i.status === "expected");
+  const receivedCents = cycle.filter((i) => i.status === "received").reduce((n, i) => n + i.amountCents, 0);
+  const plannedCents = cycle.reduce((n, i) => n + i.amountCents, 0);
+  const dueLabel =
+    s.status === "blocked" || s.status === "late"
+      ? coverage
+        ? "Cobertura encerrou"
+        : "Venceu em"
+      : coverage
+        ? "Coberto até"
+        : "Próximo vencimento";
+  const formLabel = nextInstallment ? "Registrar parcela" : "Registrar pagamento";
 
   return (
     <div className="space-y-4">
@@ -480,9 +523,17 @@ function StudentProfile({
       <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-white">
         <Fact label="Plano" value={s.status === "courtesy" ? "Cortesia" : planLabel(s.planMonths)} />
         <Fact label="Valor" value={s.priceCents !== null && s.status !== "courtesy" ? money(s.priceCents) : "—"} left />
-        <Fact label="Forma" value={studentPaymentMethodLabel(s.paymentMethod)} top />
         <Fact
-          label={s.status === "blocked" || s.status === "late" ? "Venceu em" : "Próximo vencimento"}
+          label="Forma"
+          value={
+            coverage && cycle.length > 1
+              ? `${studentPaymentMethodLabel(s.paymentMethod)} · ${cycle.length}×`
+              : studentPaymentMethodLabel(s.paymentMethod)
+          }
+          top
+        />
+        <Fact
+          label={dueLabel}
           value={s.nextDueDate && billable ? fullDate(s.nextDueDate) : "—"}
           hint={
             untilDue === null || !billable
@@ -500,10 +551,53 @@ function StudentProfile({
       </dl>
       {s.notes && <p className="-mt-2 px-1 text-xs text-muted">{s.notes}</p>}
 
+      {cycle.length > 0 && (
+        <section className="space-y-1.5 rounded-2xl border border-line bg-white p-4">
+          <h4 className="text-sm font-bold text-ink">Parcelas deste plano</h4>
+          <ul className="divide-y divide-line">
+            {cycle.map((i) => {
+              const late = i.status === "expected" && i.dueOn < today;
+              return (
+                <li key={i.id} className="flex items-baseline justify-between gap-2 py-2 text-sm">
+                  <span className="text-ink">
+                    {i.sequence}ª · {formatShortDate(i.dueOn)}
+                  </span>
+                  <span
+                    className={
+                      i.status === "received"
+                        ? "font-semibold text-turf"
+                        : i.status === "cancelled"
+                          ? "font-semibold text-muted"
+                          : late
+                            ? "font-semibold text-amber-900"
+                            : "font-semibold text-muted"
+                    }
+                  >
+                    {i.status === "received"
+                      ? `Recebida · ${money(i.amountCents)}`
+                      : i.status === "cancelled"
+                        ? `Cancelada · ${money(i.amountCents)}`
+                        : late
+                          ? `Atrasada · ${money(i.amountCents)}`
+                          : `A receber · ${money(i.amountCents)}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {plannedCents > 0 && (
+            <p className="text-xs text-muted">
+              Recebido {money(receivedCents)} de {money(plannedCents)} previsto
+              {nextInstallment ? ` · próxima: ${formatShortDate(nextInstallment.dueOn)}` : ""}.
+            </p>
+          )}
+        </section>
+      )}
+
       {billable && canRegister && !paying && (
         <div className="flex gap-2">
           <Button type="button" className="flex-1" disabled={awaiting} onClick={() => setPaying(true)}>
-            {awaiting ? "Atualizando…" : "Registrar pagamento"}
+            {awaiting ? "Atualizando…" : formLabel}
           </Button>
           {charge && (
             <a
@@ -524,6 +618,7 @@ function StudentProfile({
           student={s}
           today={today}
           canDiscount={canEdit}
+          installment={nextInstallment}
           actions={actions}
           onCancel={() => setPaying(false)}
           onDone={(text) => {
@@ -588,6 +683,7 @@ function PaymentForm({
   student: s,
   today,
   canDiscount,
+  installment,
   actions,
   onCancel,
   onDone,
@@ -596,6 +692,7 @@ function PaymentForm({
   today: string;
   /** Só o dono dá desconto (o servidor confere de novo). */
   canDiscount: boolean;
+  installment?: { id: string; sequence: number; dueOn: string; amountCents: number } | undefined;
   actions: ClassStudentActions;
   onCancel: () => void;
   onDone: (text: string) => void;
@@ -604,15 +701,17 @@ function PaymentForm({
   const [error, setError] = useState<string | null>(null);
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [paidOn, setPaidOn] = useState(today);
-  const previousCents = s.nextDueDate ? partialCentsForDue(s.payments, s.nextDueDate) : 0;
-  const owedCents = Math.max(0, (s.priceCents ?? 0) - previousCents);
+  const previousCents = !installment && s.nextDueDate ? partialCentsForDue(s.payments, s.nextDueDate) : 0;
+  const owedCents = installment
+    ? installment.amountCents
+    : Math.max(0, (s.priceCents ?? 0) - previousCents);
   const [amount, setAmount] = useState(centsToInput(owedCents || s.priceCents));
   const [discount, setDiscount] = useState("");
   const [showDiscount, setShowDiscount] = useState(false);
   const cents = parseBRLToCents(amount);
   const discountCents = parseBRLToCents(discount);
   const settle =
-    typeof cents === "number" && s.priceCents !== null
+    !installment && typeof cents === "number" && s.priceCents !== null
       ? settleClassPayment({
           priceCents: s.priceCents,
           previousCents,
@@ -623,11 +722,14 @@ function PaymentForm({
   const partial = settle !== null && !settle.complete;
   const nextDue =
     s.nextDueDate && s.planMonths ? addMonthsOnDueDay(s.nextDueDate, s.planMonths, dayOfISO(s.nextDueDate)) : null;
+  const cycle = currentCycleInstallments(s.installments, s.nextDueDate);
+  const cycleTotal = cycle.length;
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set("studentId", s.id);
+    if (installment) fd.set("installmentId", installment.id);
     if (needsConfirm) fd.set("confirmPartial", "true");
     setError(null);
     startTransition(async () => {
@@ -635,6 +737,10 @@ function PaymentForm({
       if (!result.ok) {
         setError(result.error);
         setNeedsConfirm(result.needsConfirm === true);
+        return;
+      }
+      if (result.installment || installment) {
+        onDone(`Parcela registrada. Cobertura até ${formatShortDate(result.nextDueDate)}.`);
         return;
       }
       onDone(
@@ -647,9 +753,21 @@ function PaymentForm({
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl border border-turf/25 bg-lime-soft/30 p-4">
-      <p className="text-sm font-bold text-ink">Registrar pagamento</p>
+      <p className="text-sm font-bold text-ink">{installment ? "Registrar parcela" : "Registrar pagamento"}</p>
+      {installment && (
+        <p className="text-xs text-muted">
+          {installment.sequence}ª de {cycleTotal || "?"} · vencimento {formatShortDate(installment.dueOn)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2.5">
-        <DateField label="Pagou em" name="paidOn" value={paidOn} today={today} maxDate={today} onChange={setPaidOn} />
+        <DateField
+          label={installment ? "Caiu em" : "Pagou em"}
+          name="paidOn"
+          value={paidOn}
+          today={today}
+          maxDate={today}
+          onChange={setPaidOn}
+        />
         <Input
           label="Valor (R$)"
           name="amount"
@@ -699,19 +817,21 @@ function PaymentForm({
             + Dar desconto
           </button>
         ))}
-      {previousCents > 0 && (
+      {!installment && previousCents > 0 && (
         <p className="text-xs text-muted">
           Já pago neste vencimento: {money(previousCents)} (parcial). Falta {money(owedCents)}.
         </p>
       )}
       <p className={`text-xs ${partial || settle?.discountError ? "font-semibold text-amber-900" : "text-muted"}`}>
-        {settle?.discountError
-          ? `${settle.discountError} (${money(owedCents)}).`
-          : partial
-            ? `Faltam ${money(settle?.missingCents ?? 0)} para fechar o plano (${money(s.priceCents ?? 0)}): fica como parcial e o vencimento não muda.`
-            : s.nextDueDate && nextDue
-              ? `Cobre de ${formatShortDate(s.nextDueDate)} a ${formatShortDate(nextDue)}. Próximo vencimento: ${formatShortDate(nextDue)}.`
-              : null}
+        {installment
+          ? `Marca a ${installment.sequence}ª como recebida. A cobertura do plano não muda.`
+          : settle?.discountError
+            ? `${settle.discountError} (${money(owedCents)}).`
+            : partial
+              ? `Faltam ${money(settle?.missingCents ?? 0)} para fechar o plano (${money(s.priceCents ?? 0)}): fica como parcial e o vencimento não muda.`
+              : s.nextDueDate && nextDue
+                ? `Cobre de ${formatShortDate(s.nextDueDate)} a ${formatShortDate(nextDue)}. Próximo vencimento: ${formatShortDate(nextDue)}.`
+                : null}
       </p>
       {error && (
         <p className={`rounded-lg px-2.5 py-2 text-sm ${needsConfirm ? "bg-amber-50 text-amber-950" : "bg-danger/10 text-danger"}`}>
@@ -760,7 +880,10 @@ function PaymentList({
           <div className="flex items-baseline justify-between gap-3">
             <p className={`text-sm font-semibold tabular-nums text-ink ${p.voided ? "line-through" : ""}`}>
               {money(p.amountCents)}
-              {p.partial && <span className="ml-2 text-[11px] font-semibold text-amber-800">parcial</span>}
+              {p.kind === "fee" && <span className="ml-2 text-[11px] font-semibold text-amber-800">multa</span>}
+              {p.partial && p.kind !== "fee" && (
+                <span className="ml-2 text-[11px] font-semibold text-amber-800">parcial</span>
+              )}
               {p.voided && <span className="ml-2 text-[11px] font-semibold text-muted">desfeito</span>}
             </p>
             <p className="shrink-0 text-xs text-muted">
@@ -773,15 +896,22 @@ function PaymentList({
               {p.discountReason ? ` · ${p.discountReason}` : ""}
             </p>
           )}
+          {p.kind === "fee" && p.discountReason && (
+            <p className="mt-0.5 text-xs text-ink">{p.discountReason}</p>
+          )}
           <p className="mt-0.5 text-xs text-muted">
-            {p.partial ? "Não mudou o vencimento" : `Cobre ${formatShortDate(p.periodStart)} a ${formatShortDate(p.periodEnd)}`}
+            {p.kind === "fee"
+              ? "Multa / residual no encerramento"
+              : p.partial
+                ? "Não mudou o vencimento"
+                : `Cobre ${formatShortDate(p.periodStart)} a ${formatShortDate(p.periodEnd)}`}
             {p.createdByName ? ` · por ${p.createdByName}` : ""}
           </p>
           {canVoid && latestActive?.id === p.id && (
             <div className="mt-1.5 text-xs">
               {confirmId === p.id ? (
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-ink">Desfazer este pagamento? O vencimento volta ao que era.</span>
+                  <span className="text-ink">Desfazer este pagamento?</span>
                   <button
                     type="button"
                     disabled={pending}
@@ -836,6 +966,8 @@ function EditEnrollment({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [cancelFee, setCancelFee] = useState("");
+  const openExpected = currentCycleInstallments(s.installments, s.nextDueDate).filter((i) => i.status === "expected");
   const name = s.name.trim() || "aluno";
 
   function save(e: FormEvent<HTMLFormElement>) {
@@ -850,13 +982,16 @@ function EditEnrollment({
     });
   }
 
-  function end() {
+  function end(e?: FormEvent<HTMLFormElement>) {
+    e?.preventDefault();
+    const fd = e ? new FormData(e.currentTarget) : new FormData();
+    if (openExpected.length > 0) fd.set("confirmCancelInstallments", "true");
     setError(null);
     startTransition(async () => {
-      const result = await actions.endStudent(s.id);
+      const result = await actions.endStudent(s.id, fd);
       if (!result.ok) {
         setError(result.error);
-        setConfirmEnd(false);
+        setConfirmEnd(true);
       } else onEnded();
     });
   }
@@ -873,7 +1008,7 @@ function EditEnrollment({
         <div className="space-y-2.5 rounded-2xl border border-line bg-white p-4">
           <EnrollmentFields slug={slug} initial={s} today={today} />
         </div>
-        {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+        {error && !confirmEnd && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
         <div className="flex gap-2">
           <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={onBack}>
             Cancelar
@@ -886,20 +1021,72 @@ function EditEnrollment({
 
       <div className="border-t border-line pt-4">
         {confirmEnd ? (
-          <div className="space-y-3 rounded-2xl border border-danger/25 bg-danger/5 p-4">
+          <form onSubmit={end} className="space-y-3 rounded-2xl border border-danger/25 bg-danger/5 p-4">
             <p className="text-sm text-ink">
               Encerrar a matrícula de <span className="font-semibold">{name}</span>? Ele sai da turma; os pagamentos
               continuam no histórico.
             </p>
+            {openExpected.length > 0 && (
+              <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                <p className="font-semibold">
+                  Ainda há {openExpected.length}{" "}
+                  {openExpected.length === 1 ? "parcela a receber" : "parcelas a receber"}. Elas saem do previsto de
+                  caixa.
+                </p>
+                <ul className="space-y-1 text-xs">
+                  {openExpected.map((i) => (
+                    <li key={i.id}>
+                      {i.sequence}ª · {formatShortDate(i.dueOn)} · {money(i.amountCents)}
+                    </li>
+                  ))}
+                </ul>
+                <Input
+                  label="Ainda vai entrar (multa / residual)"
+                  name="cancelFee"
+                  inputMode="decimal"
+                  value={cancelFee}
+                  onChange={(e) => setCancelFee(e.target.value)}
+                  placeholder="0,00"
+                />
+                {cancelFee.trim() !== "" && parseBRLToCents(cancelFee) !== 0 && (
+                  <>
+                    <Input
+                      label="Motivo"
+                      name="cancelFeeReason"
+                      maxLength={CANCEL_FEE_REASON_MAX}
+                      required
+                      placeholder="Ex.: cancelamento antecipado · multa do contrato"
+                    />
+                    <Select label="Forma" name="cancelFeeMethod" defaultValue={s.paymentMethod ?? "pix"}>
+                      {STUDENT_PAYMENT_METHODS.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </>
+                )}
+              </div>
+            )}
+            {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
             <div className="flex gap-2">
-              <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={() => setConfirmEnd(false)}>
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                disabled={pending}
+                onClick={() => {
+                  setConfirmEnd(false);
+                  setError(null);
+                }}
+              >
                 Voltar
               </Button>
-              <Button type="button" variant="danger" className="flex-1" disabled={pending} onClick={end}>
-                {pending ? "Encerrando…" : "Encerrar matrícula"}
+              <Button type="submit" variant="danger" className="flex-1" disabled={pending}>
+                {pending ? "Encerrando…" : openExpected.length > 0 ? "Encerrar e ajustar caixa" : "Encerrar matrícula"}
               </Button>
             </div>
-          </div>
+          </form>
         ) : (
           <button
             type="button"
