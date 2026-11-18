@@ -282,6 +282,7 @@ export function AdminDayBoard({
         <DateNav
           slug={slug}
           date={date}
+          today={today}
           tab={null}
           startDateTransition={startDateTransition}
         />

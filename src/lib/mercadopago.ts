@@ -97,8 +97,11 @@ function phoneParts(phone: string): { area_code: string; number: string } | unde
   return { area_code: local.slice(0, 2), number: local.slice(2) };
 }
 
+/** Minutos para o cliente concluir o pagamento no Mercado Pago antes de liberar o horário. */
+export const MP_CHECKOUT_EXPIRE_MINUTES = 30;
+
 /**
- * Cria preferência Checkout Pro (Pix + cartão, conforme a conta da arena).
+ * Cria preferência Checkout Pro (Pix + cartão, conforme a conta da arena; sem boleto).
  * O dinheiro cai na conta dona do Access Token.
  */
 export async function createCheckoutPreference(
@@ -113,6 +116,8 @@ export async function createCheckoutPreference(
   const publicHttps = base.startsWith("https://");
   const returnBase = `${base}/a/${encodeURIComponent(input.slug)}/reservar/pagamento`;
   const qs = `booking=${encodeURIComponent(input.bookingId)}&token=${encodeURIComponent(input.statusToken)}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + MP_CHECKOUT_EXPIRE_MINUTES * 60_000);
 
   const body = {
     items: [
@@ -130,6 +135,12 @@ export async function createCheckoutPreference(
       name: input.payerName.slice(0, 80),
       phone: phoneParts(input.payerPhone),
     },
+    payment_methods: {
+      excluded_payment_types: [{ id: "ticket" }],
+    },
+    expires: true,
+    expiration_date_from: now.toISOString(),
+    expiration_date_to: expiresAt.toISOString(),
     external_reference: input.bookingId,
     // slug na query: no multi-tenant sabemos qual Access Token usar para validar o pagamento.
     ...(publicHttps && {

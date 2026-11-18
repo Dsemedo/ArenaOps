@@ -8,6 +8,7 @@ import { requireVenueAccess, type VenueRole } from "./auth";
 import { isVenueModuleEnabled } from "./venue-modules";
 import { parseBRLToCents } from "./money";
 import {
+  COMANDA_LINE_MAX_QUANTITY,
   COMANDA_MAX_QUANTITY,
   COMANDA_NAME_MAX,
   COMANDA_PAYMENT_METHODS,
@@ -248,9 +249,12 @@ export async function addComandaItemAction(slug: string, comandaId: unknown, sal
         where: { comandaId, saleItemId: item.id, unitPriceCents: item.priceCents },
       });
       if (sameLine) {
+        if (sameLine.quantity + quantity > COMANDA_LINE_MAX_QUANTITY) {
+          throw new Error("MAX_QTY");
+        }
         await tx.comandaItem.update({
           where: { id: sameLine.id },
-          data: { quantity: Math.min(COMANDA_MAX_QUANTITY, sameLine.quantity + quantity) },
+          data: { quantity: sameLine.quantity + quantity },
         });
       } else {
         await tx.comandaItem.create({
@@ -259,6 +263,9 @@ export async function addComandaItemAction(slug: string, comandaId: unknown, sal
       }
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "MAX_QTY") {
+      return { ok: false as const, error: `Limite de ${COMANDA_LINE_MAX_QUANTITY} unidades por item na comanda.` };
+    }
     return txFailure(err);
   }
   return comandaResult(slug, venueId, comandaId);
@@ -270,7 +277,12 @@ export async function setComandaLineQuantityAction(slug: string, lineId: unknown
   if (!g.ok) return g;
   const venueId = g.access.venueId;
   if (!validId(lineId)) return { ok: false as const, error: "Pedido inválido" };
-  if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > COMANDA_MAX_QUANTITY) {
+  if (
+    typeof quantity !== "number" ||
+    !Number.isInteger(quantity) ||
+    quantity < 0 ||
+    quantity > COMANDA_LINE_MAX_QUANTITY
+  ) {
     return { ok: false as const, error: "Quantidade inválida" };
   }
 
@@ -290,6 +302,30 @@ export async function setComandaLineQuantityAction(slug: string, lineId: unknown
     return txFailure(err);
   }
   return comandaResult(slug, venueId, line.comandaId);
+}
+
+/** Exclui uma comanda aberta que esteja sem nenhum item (aberta por engano ou desistência). */
+export async function cancelEmptyComandaAction(slug: string, comandaId: unknown) {
+  const g = await gate(slug, "manager");
+  if (!g.ok) return g;
+  const venueId = g.access.venueId;
+  if (!validId(comandaId)) return { ok: false as const, error: "Comanda não encontrada" };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockOpenComanda(tx, venueId, comandaId);
+      const count = await tx.comandaItem.count({ where: { comandaId } });
+      if (count > 0) throw new Error("NOT_EMPTY");
+      await tx.comanda.delete({ where: { id: comandaId } });
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "NOT_EMPTY") {
+      return { ok: false as const, error: "Remova os itens da comanda antes de cancelar." };
+    }
+    return txFailure(err);
+  }
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
 }
 
 /** Fecha com a forma de pagamento; depois disso a comanda não muda. */

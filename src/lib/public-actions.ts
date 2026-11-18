@@ -9,7 +9,7 @@ import { createBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { publicBookingSchema } from "./validators";
-import { formatNotice, nowInArenaTimeZone } from "./time";
+import { formatNotice, hasEnded, nowInArenaTimeZone } from "./time";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
 import { isFeatureEnabled } from "./features";
 import { bookingPrice, parsePriceTable, venuePricing } from "./pricing";
@@ -25,6 +25,7 @@ import {
   bookingCheckoutTitle,
   createCheckoutPreference,
 } from "./mercadopago";
+import { expireStaleMpBookingsForVenue } from "./mp-payment";
 import {
   PUBLIC_MAX_ATTEMPTS_PER_IP,
   PUBLIC_MAX_UPCOMING_PER_PHONE,
@@ -371,6 +372,9 @@ export async function getPublicBookingStatusesAction(
   ).slice(0, MAX_STATUS_TOKENS);
   if (valid.length === 0) return {};
 
+  const venue = await prisma.venue.findUnique({ where: { slug }, select: { id: true } });
+  if (venue) await expireStaleMpBookingsForVenue(venue.id);
+
   const byHash = new Map(valid.map((t) => [hashStatusToken(t), t]));
   const rows = await prisma.booking.findMany({
     where: {
@@ -432,6 +436,7 @@ export async function recreatePublicCheckoutAction(
     select: {
       id: true,
       status: true,
+      notRealizedAt: true,
       paymentStatus: true,
       paymentMethod: true,
       priceCents: true,
@@ -445,6 +450,7 @@ export async function recreatePublicCheckoutAction(
           name: true,
           venue: {
             select: {
+              id: true,
               name: true,
               publicChargeMode: true,
               mpAccessTokenEnc: true,
@@ -455,11 +461,15 @@ export async function recreatePublicCheckoutAction(
     },
   });
 
-  if (!booking || booking.status === "cancelled") {
+  if (!booking || booking.status === "cancelled" || booking.notRealizedAt !== null) {
     return { ok: false, error: "Reserva não encontrada." };
   }
   if (booking.paymentStatus === "paid") {
     return { ok: false, error: "Esta reserva já está paga." };
+  }
+  const now = nowInArenaTimeZone();
+  if (hasEnded(booking.date, booking.endMinute, now)) {
+    return { ok: false, error: "O horário desta reserva já passou." };
   }
   if (
     publicChargeModeOf(booking.field.venue.publicChargeMode) !== "mercadopago" ||
@@ -469,6 +479,14 @@ export async function recreatePublicCheckoutAction(
   }
   if (booking.priceCents === null || booking.priceCents <= 0) {
     return { ok: false, error: "Valor da reserva indisponível." };
+  }
+
+  const ip = clientIp(await headers());
+  if (ip && (await registerThrottledAction(`mp-retry-ip:${ip}`, PUBLIC_MAX_ATTEMPTS_PER_IP)).throttled) {
+    return {
+      ok: false,
+      error: "Muitas tentativas de pagamento em pouco tempo. Aguarde alguns minutos.",
+    };
   }
 
   let accessToken: string;

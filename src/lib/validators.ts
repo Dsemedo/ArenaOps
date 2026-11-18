@@ -92,7 +92,7 @@ export const bookingSchema = z.object({
   responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
   customerPhone: panelPhone,
   notes: z.string().max(500).optional(),
-  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
+  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer", "mercadopago"]).default("unpaid"),
   mensalista: z.coerce.boolean().optional().default(false),
 });
 
@@ -112,7 +112,7 @@ export const updateWeeklySeriesSchema = z.object({
   responsibleName: z.string().min(2, "Responsável obrigatório").max(120),
   customerPhone: panelPhone,
   notes: z.string().max(500).optional(),
-  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
+  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer", "mercadopago"]).default("unpaid"),
 });
 
 export const createWeeklySeriesSchema = updateWeeklySeriesSchema.omit({ seriesId: true });

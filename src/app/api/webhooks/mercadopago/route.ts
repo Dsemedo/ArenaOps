@@ -47,9 +47,9 @@ export async function POST(req: NextRequest) {
 
     const venue = await prisma.venue.findUnique({
       where: { slug },
-      select: { publicChargeMode: true, mpAccessTokenEnc: true },
+      select: { mpAccessTokenEnc: true },
     });
-    if (!venue?.mpAccessTokenEnc || publicChargeModeOf(venue.publicChargeMode) !== "mercadopago") {
+    if (!venue?.mpAccessTokenEnc) {
       return NextResponse.json({ ok: true, ignored: "venue_mp" });
     }
 
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     const payment = await fetchMpPayment(accessToken, paymentId);
     if (!payment.ok) {
       console.error("MP webhook: falha ao buscar payment", payment.error);
-      return NextResponse.json({ ok: false }, { status: 200 });
+      return NextResponse.json({ ok: false }, { status: 502 });
     }
 
     const bookingId = payment.data.external_reference?.trim();
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, bookingId, changed: applied.changed });
   } catch (err) {
     console.error("Mercado Pago webhook error:", err);
-    return NextResponse.json({ ok: false }, { status: 200 });
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
 

@@ -142,22 +142,59 @@ async function replaceInstallmentSchedule(
     count: number;
   },
 ) {
-  const open = await tx.classPlanInstallment.count({
+  const existingCycle = await tx.classPlanInstallment.findMany({
+    where: {
+      studentId: input.studentId,
+      periodStart: input.periodStart,
+      status: { in: ["expected", "received"] },
+    },
+    orderBy: { sequence: "asc" },
+  });
+
+  if (input.count > 1 && existingCycle.length === input.count) {
+    const schedule = buildInstallmentSchedule({
+      periodStart: input.periodStart,
+      planMonths: input.planMonths,
+      dueDay: input.dueDay,
+      priceCents: input.priceCents,
+      count: input.count,
+    });
+    const sameTerms =
+      existingCycle[0]?.periodEnd === schedule.periodEnd &&
+      existingCycle.every(
+        (row, idx) =>
+          row.sequence === schedule.installments[idx]?.sequence &&
+          row.dueOn === schedule.installments[idx]?.dueOn &&
+          row.amountCents === schedule.installments[idx]?.amountCents,
+      );
+    // Só nome, telefone, forma de pagamento ou observação mudaram: mantém o cronograma intacto.
+    if (sameTerms) return { ok: true as const };
+  }
+
+  const openAny = await tx.classPlanInstallment.findMany({
     where: { studentId: input.studentId, status: "expected" },
+    select: { periodStart: true },
   });
-  const received = await tx.classPlanInstallment.count({
-    where: { studentId: input.studentId, status: "received" },
-  });
-  if (open > 0 && received > 0) {
-    return {
-      ok: false as const,
-      error: "Há parcelas em andamento neste plano; conclua ou encerre antes de mudar o parcelamento",
-    };
+  if (openAny.length > 0) {
+    const openCycleStarts = [...new Set(openAny.map((i) => i.periodStart))];
+    const receivedInOpenCycles = await tx.classPlanInstallment.count({
+      where: {
+        studentId: input.studentId,
+        periodStart: { in: openCycleStarts },
+        status: "received",
+      },
+    });
+    if (receivedInOpenCycles > 0) {
+      return {
+        ok: false as const,
+        error: "Há parcelas em andamento neste plano; conclua ou encerre antes de mudar o parcelamento",
+      };
+    }
   }
 
   if (input.count <= 1) {
     // Volta para à vista: cancela o que ainda não caiu.
-    if (open > 0) {
+    if (openAny.length > 0) {
       await tx.classPlanInstallment.updateMany({
         where: { studentId: input.studentId, status: "expected" },
         data: { status: "cancelled", cancelledAt: new Date(), cancelReason: "Matrícula alterada" },
@@ -461,6 +498,21 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
     data.name.trim() !== group.name ||
     coachPhone !== group.coachPhone;
 
+  const billing = parseBilling(formData);
+  const activeStudentsCount =
+    billing === "venue"
+      ? await prisma.classStudent.count({ where: { classId: group.id, active: true } })
+      : data.filledSpots;
+  if (data.capacity != null && activeStudentsCount > data.capacity) {
+    return {
+      ok: false as const,
+      error:
+        billing === "venue"
+          ? `A turma já tem ${activeStudentsCount} ${activeStudentsCount === 1 ? "aluno matriculado" : "alunos matriculados"} (maior que a capacidade informada)`
+          : "Vagas preenchidas não pode passar da capacidade",
+    };
+  }
+
   const updateGroup = prisma.classGroup.update({
     where: { id: group.id },
     data: {
@@ -471,13 +523,13 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
       coachName: coach.coach?.name ?? null,
       coachPhone,
       capacity: data.capacity ?? null,
-      filledSpots: data.filledSpots,
+      filledSpots: billing === "venue" ? activeStudentsCount : data.filledSpots,
       weekdays: data.weekdays,
       startMinute: data.startMinute,
       endMinute: data.endMinute,
       notes: data.notes?.trim() || null,
       hourlyPriceCents: price.cents,
-      billing: parseBilling(formData),
+      billing,
     },
   });
   if (swapClassId) {
@@ -488,25 +540,34 @@ export async function updateClassGroupAction(slug: string, formData: FormData) {
   } else {
     await updateGroup;
   }
-  if (parseBilling(formData) === "venue" && group.billing !== "venue") {
+  if (billing === "venue" && group.billing !== "venue") {
     await linkClassStudents(group.id, group.venueId);
   }
 
+  const now = nowInArenaTimeZone();
+  const upcomingFilter = {
+    status: "confirmed",
+    paymentStatus: { not: "paid" },
+    OR: [
+      { date: { gt: now.date } },
+      { date: now.date, endMinute: { gt: now.minute } },
+    ],
+  };
+
   if (scheduleChanged || swapClassId) {
-    // As aulas já criadas voltam no espaço/horário novos ao abrir cada dia (as duas turmas, na troca).
+    // As aulas futuras voltam no espaço/horário novos ao abrir cada dia; aulas já concluídas ou pagas hoje são preservadas.
     await prisma.booking.updateMany({
       where: {
         classId: { in: swapClassId ? [group.id, swapClassId] : [group.id] },
-        date: { gte: today },
-        status: "confirmed",
+        ...upcomingFilter,
       },
       data: { status: "cancelled", cancelledBy: CLASS_CHANGE_CANCEL },
     });
-    await ensureClassBookingsForDate(venue.id, today);
+    await ensureClassBookingsForDate(venue.id, now.date);
   } else if (price.cents !== group.hourlyPriceCents) {
     // Só o valor mudou: as aulas futuras já criadas passam a valer o novo; as passadas ficam como foram.
     await prisma.booking.updateMany({
-      where: { classId: group.id, date: { gte: today }, status: "confirmed" },
+      where: { classId: group.id, ...upcomingFilter },
       data: { priceCents: classLessonPrice(price.cents, data.startMinute, data.endMinute) },
     });
   }
@@ -528,15 +589,34 @@ export async function endClassGroupAction(slug: string, classId: string) {
     return { ok: false as const, error: "Turma não encontrada" };
   }
 
-  const today = todayISO();
-  await prisma.classGroup.update({
-    where: { id: classId },
-    data: { active: false, endDate: today },
-  });
-  await prisma.booking.updateMany({
-    where: { classId, date: { gte: today }, status: "confirmed" },
-    data: { status: "cancelled" },
-  });
+  const now = nowInArenaTimeZone();
+  const today = now.date;
+  await prisma.$transaction([
+    prisma.classGroup.update({
+      where: { id: classId },
+      data: { active: false, endDate: today },
+    }),
+    prisma.classPlanInstallment.updateMany({
+      where: { student: { classId }, status: "expected" },
+      data: { status: "cancelled", cancelledAt: new Date(), cancelReason: "Turma encerrada" },
+    }),
+    prisma.classStudent.updateMany({
+      where: { classId, active: true },
+      data: { active: false, endedOn: today },
+    }),
+    prisma.booking.updateMany({
+      where: {
+        classId,
+        status: "confirmed",
+        paymentStatus: { not: "paid" },
+        OR: [
+          { date: { gt: today } },
+          { date: today, endMinute: { gt: now.minute } },
+        ],
+      },
+      data: { status: "cancelled" },
+    }),
+  ]);
 
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
@@ -560,6 +640,18 @@ export async function addClassStudentAction(slug: string, formData: FormData) {
   });
   if (!group || !group.active || group.venueId !== gate.access.venueId) {
     return { ok: false as const, error: "Turma não encontrada" };
+  }
+
+  if (group.capacity !== null) {
+    const enrolledCount = await prisma.classStudent.count({
+      where: { classId: group.id, active: true },
+    });
+    if (enrolledCount >= group.capacity) {
+      return {
+        ok: false as const,
+        error: `Esta turma já atingiu a capacidade máxima (${group.capacity} ${group.capacity === 1 ? "vaga" : "vagas"})`,
+      };
+    }
   }
 
   if (group.billing === "venue") {
@@ -855,6 +947,12 @@ export async function registerClassPaymentAction(slug: string, formData: FormDat
     }
     if (discount.cents > 0 && amount.cents + discount.cents > nextExpected.amountCents) {
       return { ok: false as const, error: "O desconto passa do valor da parcela" };
+    }
+    if (amount.cents + discount.cents < nextExpected.amountCents) {
+      return {
+        ok: false as const,
+        error: "O valor pago (mais eventual desconto) precisa cobrir o valor da parcela",
+      };
     }
     try {
       await prisma.$transaction(async (tx) => {

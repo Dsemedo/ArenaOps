@@ -1512,6 +1512,20 @@ export async function deleteFieldAction(slug: string, fieldId: string) {
     return { ok: false as const, error: "Não é possível excluir o último campo" };
   }
 
+  const [bookingsCount, seriesCount, classesCount] = await Promise.all([
+    prisma.booking.count({ where: { fieldId } }),
+    prisma.weeklySeries.count({ where: { fieldId } }),
+    prisma.classGroup.count({ where: { fieldId } }),
+  ]);
+
+  if (bookingsCount > 0 || seriesCount > 0 || classesCount > 0) {
+    return {
+      ok: false as const,
+      error:
+        "Este espaço já possui histórico de reservas, mensalistas ou turmas. Mantenha-o desativado para preservar o histórico financeiro.",
+    };
+  }
+
   await prisma.field.delete({ where: { id: fieldId } });
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };

@@ -1,24 +1,26 @@
 import { format, parseISO, addDays, getDay } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
-export function todayISO(): string {
-  return format(new Date(), "yyyy-MM-dd");
+export const DEFAULT_ARENA_TIME_ZONE = "America/Sao_Paulo";
+
+export function normalizeArenaTimeZone(tz?: string | null): string {
+  const candidate = tz?.trim();
+  if (!candidate) return DEFAULT_ARENA_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return DEFAULT_ARENA_TIME_ZONE;
+  }
 }
 
-/** "yyyy-MM-dd" que existe no calendário (recusa 2026-02-31, 2026-13-01 etc.). */
-export function isISODate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
-
-const ARENA_TIME_ZONE = "America/Sao_Paulo";
-
-/** Data e minuto do dia no fuso das arenas — o servidor (Vercel) roda em UTC. */
-export function nowInArenaTimeZone(now: Date = new Date()): { date: string; minute: number } {
+/** Data e minuto do dia no fuso da arena — o servidor (Vercel) roda em UTC. */
+export function nowInArenaTimeZone(
+  now: Date = new Date(),
+  timeZone?: string | null,
+): { date: string; minute: number } {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: ARENA_TIME_ZONE,
+    timeZone: normalizeArenaTimeZone(timeZone),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -34,11 +36,37 @@ export function nowInArenaTimeZone(now: Date = new Date()): { date: string; minu
   };
 }
 
+export function todayISO(
+  nowOrTimeZone?: Date | string | null,
+  timeZone?: string | null,
+): string {
+  if (nowOrTimeZone instanceof Date) {
+    return nowInArenaTimeZone(nowOrTimeZone, timeZone).date;
+  }
+  return nowInArenaTimeZone(new Date(), nowOrTimeZone ?? timeZone).date;
+}
+
+/** "yyyy-MM-dd" que existe no calendário (recusa 2026-02-31, 2026-13-01 etc.). */
+export function isISODate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 export type ArenaNow = { date: string; minute: number };
 
-/** Meia-noite do dia no fuso das arenas (America/Sao_Paulo não tem horário de verão desde 2019). */
-export function arenaDayStart(dateISO: string): Date {
-  return new Date(`${dateISO}T00:00:00-03:00`);
+/** Meia-noite do dia no fuso da arena. */
+export function arenaDayStart(dateISO: string, timeZone?: string | null): Date {
+  const tz = normalizeArenaTimeZone(timeZone);
+  if (tz === DEFAULT_ARENA_TIME_ZONE) {
+    return new Date(`${dateISO}T00:00:00-03:00`);
+  }
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const local = nowInArenaTimeZone(probe, tz);
+  const offsetMinutes = (local.date > dateISO ? 1440 : local.date < dateISO ? -1440 : 0) + local.minute - 720;
+  return new Date(Date.UTC(y, m - 1, d, 0, 0, 0) - offsetMinutes * 60_000);
 }
 
 /** O jogo já terminou? (data/hora no fuso da arena) */

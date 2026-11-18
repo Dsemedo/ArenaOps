@@ -9,6 +9,7 @@ import {
   billingMessage,
   dayOfISO,
   daysBetweenISO,
+  effectiveDueDate,
   partialCentsForDue,
   planLabel,
   settleClassPayment,
@@ -149,23 +150,25 @@ function rowDetail(s: Row, today: string): string {
   const plan = `${planLabel(s.planMonths)}${s.priceCents !== null ? ` · ${money(s.priceCents)}` : ""}`;
   const coverage = studentCoverageMode(s);
   if (s.status === "courtesy") return "Sem mensalidade";
-  if (s.status === "no_plan" || !s.nextDueDate) return "Matrícula sem plano";
-  const d = daysBetweenISO(today, s.nextDueDate);
+  const effDue = effectiveDueDate(s);
+  if (s.status === "no_plan" || !s.nextDueDate || !effDue) return "Matrícula sem plano";
+  const d = daysBetweenISO(today, effDue);
   const value = s.priceCents !== null ? ` · ${money(s.priceCents)}` : "";
   const open = currentCycleInstallments(s.installments, s.nextDueDate).filter((i) => i.status === "expected");
+  const hasOpenInstallmentDue = effDue !== s.nextDueDate;
   switch (s.status) {
     case "blocked":
     case "late":
-      return coverage
+      return coverage && !hasOpenInstallmentDue
         ? `Cobertura encerrou em ${formatShortDate(s.nextDueDate)}${value}`
-        : `Sem pagar desde ${formatShortDate(s.nextDueDate)}${value}`;
+        : `Sem pagar desde ${formatShortDate(effDue)}${value}`;
     case "due_soon":
-      if (coverage) {
+      if (coverage && !hasOpenInstallmentDue) {
         return d === 0
           ? `Cobertura acaba hoje${value}`
           : `Cobertura acaba em ${days(d)} · ${formatShortDate(s.nextDueDate)}${value}`;
       }
-      return d === 0 ? `Vence hoje${value}` : `Vence em ${days(d)} · ${formatShortDate(s.nextDueDate)}${value}`;
+      return d === 0 ? `Vence hoje${value}` : `Vence em ${days(d)} · ${formatShortDate(effDue)}${value}`;
     default:
       if (coverage && open.length > 0) {
         return `${plan} · ${open.length} ${open.length === 1 ? "parcela" : "parcelas"} a receber`;
@@ -178,6 +181,9 @@ function rowDetail(s: Row, today: string): string {
 
 function chargeHref(s: Row, className: string, venueName: string) {
   if (!ATTENTION.includes(s.status) || !s.phone.trim()) return null;
+  const effDue = effectiveDueDate(s) ?? s.nextDueDate;
+  const openFirst = currentCycleInstallments(s.installments, s.nextDueDate).find((i) => i.status === "expected");
+  const amountCents = openFirst ? openFirst.amountCents : s.priceCents;
   return whatsappHref(
     s.phone,
     billingMessage({
@@ -185,8 +191,8 @@ function chargeHref(s: Row, className: string, venueName: string) {
       className,
       venueName,
       status: s.status,
-      nextDueDate: s.nextDueDate,
-      amountLabel: s.priceCents !== null ? formatBRL(s.priceCents) : null,
+      nextDueDate: effDue,
+      amountLabel: amountCents !== null ? formatBRL(amountCents) : null,
     }),
   );
 }

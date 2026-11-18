@@ -41,7 +41,6 @@ export default async function AdminPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const date = sp.date && isISODate(sp.date) ? sp.date : todayISO();
   const tab = sp.tab || null;
 
   const venue = await prisma.venue.findUnique({
@@ -60,7 +59,12 @@ export default async function AdminPage({
   const access = await getVenueAccess(slug);
   if (!access) redirect(`/entrar?redirectTo=/a/${slug}/admin`);
 
+  const arenaNow = nowInArenaTimeZone();
+  const date = sp.date && isISODate(sp.date) ? sp.date : arenaNow.date;
+
   const modules = await getVenueModulesMap(venue.id);
+  const { expireStaleMpBookingsForVenue } = await import("@/lib/mp-payment");
+  await expireStaleMpBookingsForVenue(venue.id);
   // Materializa mesmo com o módulo desligado, para não liberar horário de turma ativa.
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
@@ -68,8 +72,6 @@ export default async function AdminPage({
   const fieldIds = venue.fields.map((f) => f.id);
   const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
   const isOwner = access.role === "owner";
-
-  const arenaNow = nowInArenaTimeZone();
 
   const [
     bookings,
@@ -215,18 +217,23 @@ export default async function AdminPage({
           })
         : Promise.resolve([]),
       modules.comandas
-        ? prisma.comanda.findMany({
-            where: {
-              venueId: venue.id,
-              OR: [
-                { status: "open" },
-                { closedAt: { gte: new Date(Date.now() - COMANDAS_CLOSED_DAYS * 86_400_000) } },
-              ],
-            },
-            include: COMANDA_INCLUDE,
-            orderBy: { updatedAt: "desc" },
-            take: 150,
-          })
+        ? Promise.all([
+            prisma.comanda.findMany({
+              where: { venueId: venue.id, status: "open" },
+              include: COMANDA_INCLUDE,
+              orderBy: { updatedAt: "desc" },
+            }),
+            prisma.comanda.findMany({
+              where: {
+                venueId: venue.id,
+                status: "closed",
+                closedAt: { gte: new Date(Date.now() - COMANDAS_CLOSED_DAYS * 86_400_000) },
+              },
+              include: COMANDA_INCLUDE,
+              orderBy: { updatedAt: "desc" },
+              take: 150,
+            }),
+          ]).then(([openRows, closedRows]) => [...openRows, ...closedRows])
         : Promise.resolve([]),
     ]);
 

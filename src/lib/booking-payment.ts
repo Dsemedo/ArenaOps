@@ -26,7 +26,10 @@ export function bookingPayState(
 ): BookingPayState {
   if (b.paymentStatus === "paid") return "paid";
   if (b.notRealized) return "missed";
-  if (b.paymentStatus === "awaiting_payment") return "awaiting_online";
+  if (b.paymentStatus === "awaiting_payment") {
+    const ended = b.date < now.date || (b.date === now.date && b.startMinute <= now.minute);
+    return ended ? "due" : "awaiting_online";
+  }
   if (b.chargedElsewhere || b.date < trackingSince) return "none";
   const started = b.date < now.date || (b.date === now.date && b.startMinute <= now.minute);
   return started ? "due" : "none";

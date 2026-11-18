@@ -20,7 +20,7 @@ const eventSchema = z.object({
   date: z.string().refine(isISODate, "Data inválida"),
   startMinute: z.coerce.number().int().min(0).max(24 * 60),
   endMinute: z.coerce.number().int().min(0).max(24 * 60),
-  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer"]).default("unpaid"),
+  paymentMethod: z.enum(["unpaid", "pix", "cash", "card", "transfer", "mercadopago"]).default("unpaid"),
   notes: z.string().trim().max(500, "Observações muito longas").optional(),
 });
 

@@ -16,6 +16,7 @@ export function saleCategoryOf(value: string): SaleCategory {
 /** Fechar comanda exige saber como foi pago; "a combinar" não vale. */
 export const COMANDA_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m.value !== "unpaid");
 export const COMANDA_MAX_QUANTITY = 99;
+export const COMANDA_LINE_MAX_QUANTITY = 9_999;
 export const SALE_ITEM_NAME_MAX = 60;
 export const COMANDA_NAME_MAX = 60;
 /** Limites de estoque e de cada entrada. */

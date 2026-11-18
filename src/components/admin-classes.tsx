@@ -307,7 +307,7 @@ function ClassFormFields({
           />
         ) : (
           <>
-            <input type="hidden" name="filledSpots" value={initial?.filledSpots ?? "0"} />
+            <input type="hidden" name="filledSpots" value="0" />
             <p className="self-end pb-2 text-xs text-muted">Vagas contadas pelos alunos matriculados.</p>
           </>
         )}
