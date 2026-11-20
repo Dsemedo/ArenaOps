@@ -34,6 +34,7 @@ import {
   sanitizePixText,
 } from "./pix";
 import { ensureWeeklyBookingsForDate } from "./weekly";
+import { dayUseOverlapError, ensureDayUseBookingsForDate } from "./day-use";
 import { LOGO_MAX_UPLOAD_BYTES, venueLogoUrl } from "./venue-logo";
 import { processVenueLogo, suggestColorFromLogo } from "./venue-logo-server";
 import { normalizeBrandColor } from "./brand-color";
@@ -179,6 +180,24 @@ export async function createBookingAction(slug: string, formData: FormData) {
     return { ok: false as const, error: outsideHoursMessage(day) };
   }
 
+  await ensureWeeklyBookingsForDate(venue.id, data.date);
+  const { ensureClassBookingsForDate } = await import("./classes");
+  await ensureClassBookingsForDate(venue.id, data.date);
+  await ensureDayUseBookingsForDate(venue.id, data.date);
+  if (data.mensalista) {
+    const { getDay } = await import("date-fns");
+    const { parseISO } = await import("date-fns");
+    const overlap = await dayUseOverlapError({
+      venueId: venue.id,
+      fieldId: data.fieldId,
+      weekdays: [getDay(parseISO(data.date))],
+      startMinute: data.startMinute,
+      endMinute: data.endMinute,
+      fromDate: data.date,
+    });
+    if (overlap) return { ok: false as const, error: overlap };
+  }
+
   try {
     if (data.mensalista) {
       const { getDay, parseISO } = await import("date-fns");
@@ -277,6 +296,9 @@ export async function updateBookingAction(slug: string, formData: FormData) {
   });
   if (!booking || booking.status !== "confirmed") {
     return { ok: false as const, error: "Reserva não encontrada" };
+  }
+  if (booking.recurrence === "dayuse" || booking.dayUseSessionId) {
+    return { ok: false as const, error: "Este horário é day use. Quem pagou entra na aba Day use." };
   }
 
   const venue = await prisma.venue.findUnique({
@@ -392,6 +414,9 @@ export async function cancelBookingAction(
   if (booking.eventId) {
     return { ok: false as const, error: "Esta marcação é de um evento. Cancele pela aba Eventos." };
   }
+  if (booking.recurrence === "dayuse" || booking.dayUseSessionId) {
+    return { ok: false as const, error: "Este horário é day use. Encerre o período na aba Day use." };
+  }
 
   if (mode === "this" || !booking.seriesId) {
     await prisma.booking.update({
@@ -462,6 +487,8 @@ export async function setBookingNotRealizedAction(
       endMinute: true,
       status: true,
       paymentStatus: true,
+      recurrence: true,
+      dayUseSessionId: true,
       field: { select: { venue: { select: { slug: true } } } },
     },
   });
@@ -470,6 +497,9 @@ export async function setBookingNotRealizedAction(
   }
   if (booking.status !== "confirmed") {
     return { ok: false as const, error: "Esta marcação foi cancelada" };
+  }
+  if (booking.recurrence === "dayuse" || booking.dayUseSessionId) {
+    return { ok: false as const, error: "Este horário é day use. O pagamento fica na aba Day use." };
   }
   if (notRealized && !hasEnded(booking.date, booking.endMinute)) {
     return { ok: false as const, error: "Só dá para marcar depois do horário do jogo" };
@@ -501,13 +531,22 @@ export async function markBookingPaidAction(slug: string, bookingId: unknown, me
   }
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
-    select: { status: true, paymentStatus: true, field: { select: { venueId: true } } },
+    select: {
+      status: true,
+      paymentStatus: true,
+      recurrence: true,
+      dayUseSessionId: true,
+      field: { select: { venueId: true } },
+    },
   });
   if (!booking || booking.field.venueId !== access.venueId) {
     return { ok: false as const, error: "Reserva não encontrada" };
   }
   if (booking.status !== "confirmed") {
     return { ok: false as const, error: "Esta marcação foi cancelada" };
+  }
+  if (booking.recurrence === "dayuse" || booking.dayUseSessionId) {
+    return { ok: false as const, error: "Este horário é day use. O pagamento fica na aba Day use." };
   }
   if (booking.paymentStatus === "paid") {
     return { ok: false as const, error: "Esta marcação já está paga" };
@@ -644,6 +683,15 @@ export async function createWeeklySeriesAction(slug: string, formData: FormData)
 
   const { todayISO } = await import("./time");
   const today = todayISO();
+  const overlap = await dayUseOverlapError({
+    venueId: venue.id,
+    fieldId: data.fieldId,
+    weekdays: [data.weekday],
+    startMinute: data.startMinute,
+    endMinute: data.endMinute,
+    fromDate: today,
+  });
+  if (overlap) return { ok: false as const, error: overlap };
 
   await prisma.weeklySeries.create({
     data: {
@@ -731,6 +779,15 @@ export async function updateWeeklySeriesAction(slug: string, formData: FormData)
 
   const { todayISO } = await import("./time");
   const today = todayISO();
+  const overlap = await dayUseOverlapError({
+    venueId: venue.id,
+    fieldId: data.fieldId,
+    weekdays: [data.weekday],
+    startMinute: data.startMinute,
+    endMinute: data.endMinute,
+    fromDate: today,
+  });
+  if (overlap) return { ok: false as const, error: overlap };
   const weekdayChanged = data.weekday !== series.weekday;
 
   try {
@@ -1591,5 +1648,6 @@ export async function ensureDayAction(slug: string, date: string) {
   await ensureWeeklyBookingsForDate(venue.id, date);
   const { ensureClassBookingsForDate } = await import("./classes");
   await ensureClassBookingsForDate(venue.id, date);
+  await ensureDayUseBookingsForDate(venue.id, date);
   return { ok: true as const };
 }

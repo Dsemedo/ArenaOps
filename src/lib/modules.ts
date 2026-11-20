@@ -8,6 +8,7 @@ export const VENUE_MODULES = [
   "desempenho",
   "turmas",
   "eventos",
+  "dayuse",
   "comandas",
   "clientes",
   "precos",
@@ -46,6 +47,13 @@ export const VENUE_MODULE_DEFS: VenueModuleDef[] = [
     id: "eventos",
     label: "Eventos",
     description: "Aba para locações combinadas (aniversário, confraternização) em um ou mais espaços, com valor fechado.",
+    defaultEnabled: false,
+  },
+  {
+    id: "dayuse",
+    label: "Day use",
+    description:
+      "Período recorrente em quadras de areia: a quadra sai da locação por hora e o balcão lança quem pagou a entrada.",
     defaultEnabled: false,
   },
   {

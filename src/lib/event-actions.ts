@@ -8,6 +8,7 @@ import { isVenueModuleEnabled } from "./venue-modules";
 import { saveEventAtomic, SlotError, type EventInput } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
+import { ensureDayUseBookingsForDate } from "./day-use";
 import { parseBRLToCents } from "./money";
 import { requiredValidPhone } from "./validators";
 import { isISODate, nowInArenaTimeZone } from "./time";
@@ -131,6 +132,7 @@ export async function createEventAction(slug: string, formData: FormData) {
   // Mensalistas e turmas do dia entram antes, para o evento não "roubar" o horário fixo.
   await ensureWeeklyBookingsForDate(gate.access.venueId, parsed.event.date);
   await ensureClassBookingsForDate(gate.access.venueId, parsed.event.date);
+  await ensureDayUseBookingsForDate(gate.access.venueId, parsed.event.date);
 
   try {
     await saveEventAtomic({ venueId: gate.access.venueId, event: parsed.event, fieldIds: parsed.fieldIds });
@@ -155,6 +157,7 @@ export async function updateEventAction(slug: string, formData: FormData) {
 
   await ensureWeeklyBookingsForDate(gate.access.venueId, parsed.event.date);
   await ensureClassBookingsForDate(gate.access.venueId, parsed.event.date);
+  await ensureDayUseBookingsForDate(gate.access.venueId, parsed.event.date);
 
   try {
     await saveEventAtomic({

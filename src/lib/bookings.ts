@@ -14,10 +14,11 @@ export type BookingFields = {
   customerPhone: string;
   notes?: string | null;
   paymentMethod?: string;
-  recurrence?: "none" | "weekly" | "class" | "event";
+  recurrence?: "none" | "weekly" | "class" | "event" | "dayuse";
   seriesId?: string | null;
   classId?: string | null;
   eventId?: string | null;
+  dayUseSessionId?: string | null;
   status?: string;
 };
 
@@ -107,6 +108,12 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
     });
     if (dup) return dup;
   }
+  if (input.dayUseSessionId) {
+    const dup = await tx.booking.findFirst({
+      where: { dayUseSessionId: input.dayUseSessionId, fieldId: input.fieldId, date: input.date },
+    });
+    if (dup) return dup;
+  }
 
   return tx.booking.create({
     data: {
@@ -124,6 +131,7 @@ async function createBookingInTx(tx: Prisma.TransactionClient, input: CreateBook
       seriesId: input.seriesId || null,
       classId: input.classId || null,
       eventId: input.eventId || null,
+      dayUseSessionId: input.dayUseSessionId || null,
       status: input.status || "confirmed",
       source: input.source || "panel",
       priceCents: input.priceCents ?? null,

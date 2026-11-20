@@ -28,6 +28,7 @@ model User {
   classPaymentsCreated ClassPayment[] @relation("ClassPaymentCreatedBy")
   bookingsPaid    Booking[]      @relation("BookingPaidBy")
   subscriptionPaymentsCreated SubscriptionPayment[] @relation("SubscriptionPaymentCreatedBy")
+  dayUseCheckInsCreated DayUseCheckIn[] @relation("DayUseCheckInCreatedBy")
 }
 
 /// Tentativas de login recentes, para limitar força bruta. `key` = "email:<sha256>" ou "ip:<endereço>".
@@ -156,6 +157,8 @@ model Venue {
   classPlanInstallments ClassPlanInstallment[]
   customers    Customer[]
   subscriptionPayments SubscriptionPayment[]
+  dayUseSessions DayUseSession[]
+  dayUseCheckIns DayUseCheckIn[]
 }
 
 /// Pagamento da assinatura ArenaOps registrado à mão pelo admin do sistema.
@@ -364,6 +367,7 @@ model Field {
   bookings     Booking[]
   weeklySeries WeeklySeries[]
   classGroups  ClassGroup[]
+  dayUseSessions DayUseSessionField[]
   photo        FieldPhoto?
 
   @@index([venueId])
@@ -425,10 +429,13 @@ model Booking {
   classId         String?
   /// Evento que ocupa este espaço (recurrence = "event"); customerName guarda o nome do evento
   eventId         String?
+  /// Day use que ocupa este espaço (recurrence = "dayuse")
+  dayUseSessionId String?
   createdAt       DateTime @default(now())
   field           Field   @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   classGroup      ClassGroup? @relation(fields: [classId], references: [id], onDelete: SetNull)
   event           VenueEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  dayUseSession   DayUseSession? @relation(fields: [dayUseSessionId], references: [id], onDelete: SetNull)
   createdBy       User?       @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   paidBy          User?       @relation("BookingPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
   customer        Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -436,10 +443,12 @@ model Booking {
 
   @@unique([seriesId, date])
   @@unique([classId, date])
+  @@unique([dayUseSessionId, fieldId, date])
   @@index([fieldId, date])
   @@index([seriesId])
   @@index([classId])
   @@index([eventId])
+  @@index([dayUseSessionId])
   @@index([source, createdAt])
   @@index([mpPreferenceId])
   @@index([mpPaymentId])
@@ -626,4 +635,65 @@ model WeeklySeries {
 
   @@index([fieldId, weekday, active])
   @@index([customerId])
+}
+
+/// Período recorrente de day use. A entrada é por pessoa (DayUseCheckIn); a quadra sai da locação.
+model DayUseSession {
+  id                 String   @id @default(cuid())
+  venueId            String
+  /// 0=dom … 6=sáb
+  weekdays           Int[]
+  startMinute        Int
+  endMinute          Int
+  /// volei | beach_tenis | futevolei; null = qualquer esporte da areia
+  sandSport          String?
+  visitorPriceCents  Int
+  studentPriceCents  Int
+  active             Boolean  @default(true)
+  startDate          String
+  /// Último dia em que o período ainda ocupa a agenda (incluso)
+  endDate            String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  fields             DayUseSessionField[]
+  checkIns           DayUseCheckIn[]
+  bookings           Booking[]
+
+  @@index([venueId, active])
+}
+
+model DayUseSessionField {
+  sessionId String
+  fieldId   String
+  session   DayUseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  field     Field         @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, fieldId])
+  @@index([fieldId])
+}
+
+/// Pessoa que pagou (ou entrou de cortesia / passe) num day use.
+model DayUseCheckIn {
+  id            String    @id @default(cuid())
+  venueId       String
+  sessionId     String
+  /// Dia da sessão (yyyy-MM-dd)
+  date          String
+  name          String
+  phone         String?
+  /// visitor | student | courtesy | pass
+  kind          String
+  amountCents   Int
+  /// pix | cash | card | transfer; null quando não houve recebimento
+  paymentMethod String?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  voidedAt      DateTime?
+  venue         Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  session       DayUseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdBy     User?     @relation("DayUseCheckInCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, date])
+  @@index([venueId, date])
 }

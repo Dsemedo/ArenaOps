@@ -8,6 +8,7 @@ import { clientIp, registerThrottledAction } from "./login-throttle";
 import { createBookingAtomic } from "./bookings";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
+import { ensureDayUseBookingsForDate } from "./day-use";
 import { publicBookingSchema } from "./validators";
 import { formatNotice, hasEnded, nowInArenaTimeZone } from "./time";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
@@ -241,6 +242,7 @@ export async function createPublicBookingAction(
   // Mensalistas e turmas do dia precisam existir antes, senão o link "roubaria" o horário fixo.
   await ensureWeeklyBookingsForDate(venue.id, data.date);
   await ensureClassBookingsForDate(venue.id, data.date);
+  await ensureDayUseBookingsForDate(venue.id, data.date);
 
   const statusToken = randomBytes(32).toString("base64url");
   const paymentMethod =

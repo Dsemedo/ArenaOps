@@ -26,6 +26,8 @@ import { AdminPerformancePanel } from "./admin-performance";
 import { AdminClassesPanel, type ClassGroupDTO, type CoachDTO } from "./admin-classes";
 import type { ClosureDTO } from "./closure-sheet";
 import { AdminEventsPanel, type EventDTO } from "./admin-events";
+import { AdminDayUsePanel } from "./admin-day-use";
+import type { DayUseBoard } from "@/lib/day-use";
 import { AdminComandasPanel, BookingComanda } from "./admin-comandas";
 import { AdminCustomersPanel } from "./admin-customers";
 import type { ComandaDTO, ComandaSummary, SaleItemDTO } from "@/lib/comandas";
@@ -36,6 +38,7 @@ type TabId =
   | "mensalistas"
   | "turmas"
   | "eventos"
+  | "dayuse"
   | "comandas"
   | "clientes"
   | "config";
@@ -49,6 +52,7 @@ const TABS: { id: TabId; label: string; shortLabel: string; module?: VenueModule
   { id: "mensalistas", label: "Mensalistas", shortLabel: "Mensalistas", module: "mensalistas" },
   { id: "turmas", label: "Turmas", shortLabel: "Turmas", module: "turmas" },
   { id: "eventos", label: "Eventos", shortLabel: "Eventos", module: "eventos" },
+  { id: "dayuse", label: "Day use", shortLabel: "Day use", module: "dayuse" },
   { id: "comandas", label: "Comandas", shortLabel: "Comandas", module: "comandas" },
   { id: "clientes", label: "Clientes", shortLabel: "Clientes", module: "clientes" },
   { id: "config", label: "Configurações", shortLabel: "Ajustes" },
@@ -60,6 +64,7 @@ function normalizeTab(tab: string | null): TabId {
     tab === "mensalistas" ||
     tab === "turmas" ||
     tab === "eventos" ||
+    tab === "dayuse" ||
     tab === "comandas" ||
     tab === "clientes" ||
     tab === "config"
@@ -159,6 +164,7 @@ export function AdminDayBoard({
   canEditClasses = false,
   events = [],
   canEditEvents = false,
+  dayUse = null,
   saleItems = [],
   comandas = [],
   comandaSummaries = {},
@@ -194,6 +200,7 @@ export function AdminDayBoard({
   canEditClasses?: boolean;
   events?: EventDTO[];
   canEditEvents?: boolean;
+  dayUse?: DayUseBoard | null;
   saleItems?: SaleItemDTO[];
   comandas?: ComandaDTO[];
   comandaSummaries?: Record<string, ComandaSummary>;
@@ -369,6 +376,16 @@ export function AdminDayBoard({
           today={today}
           canEdit={canEditEvents}
           focusEventId={focusEventId}
+        />
+      )}
+      {activeTab === "dayuse" && modules.dayuse && dayUse && (
+        <AdminDayUsePanel
+          slug={slug}
+          date={date}
+          fields={fields}
+          board={dayUse}
+          canEdit={canConfigure}
+          canCheckIn={canCreateBookings}
         />
       )}
       {activeTab === "comandas" && comandasOn && (

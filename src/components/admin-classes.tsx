@@ -110,6 +110,11 @@ function ConflictPanel({
             <span className="font-semibold">{b.name}</span> · {b.label}
           </li>
         ))}
+        {conflict.dayUses.map((d, i) => (
+          <li key={`d${i}`}>
+            <span className="font-semibold">{d.name}</span> · {d.label}
+          </li>
+        ))}
         {conflict.moreBookings > 0 && <li>e mais {conflict.moreBookings} reserva(s) nas próximas semanas</li>}
       </ul>
       {swap && canSwap && (

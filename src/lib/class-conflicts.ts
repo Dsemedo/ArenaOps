@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { dayUseConflictLabels } from "./day-use";
 import { addDaysISO, minuteToTime, rangesOverlap, weekdayOf } from "./time";
 
 /** Até onde olhar reservas avulsas e de eventos ao conferir o espaço de uma turma. */
@@ -13,6 +14,7 @@ export type SlotConflicts = {
   bookings: { name: string; label: string }[];
   /** Reservas além das listadas */
   moreBookings: number;
+  dayUses: { name: string; label: string }[];
 };
 
 /** Outra turma no espaço escolhido: trocar as duas de espaço (ela vai para o espaço antigo desta). */
@@ -32,7 +34,7 @@ export type ClassSlotConflictDTO = SlotConflicts & {
 };
 
 export function hasConflicts(c: SlotConflicts) {
-  return c.classes.length + c.series.length + c.bookings.length > 0;
+  return c.classes.length + c.series.length + c.bookings.length + c.dayUses.length > 0;
 }
 
 function range(startMinute: number, endMinute: number) {
@@ -111,10 +113,20 @@ export async function findClassSlotConflicts(input: {
       return { name: b.customerName || b.responsibleName, label: `${d}/${m} · ${range(b.startMinute, b.endMinute)}` };
     });
 
+  const dayUses = await dayUseConflictLabels({
+    venueId: input.venueId,
+    fieldId,
+    weekdays,
+    startMinute,
+    endMinute,
+    today,
+  });
+
   return {
     classes: classHits,
     series: seriesHits,
     bookings: bookingHits.slice(0, MAX_BOOKINGS_LISTED),
     moreBookings: Math.max(0, bookingHits.length - MAX_BOOKINGS_LISTED),
+    dayUses,
   };
 }
