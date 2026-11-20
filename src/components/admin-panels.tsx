@@ -1272,9 +1272,18 @@ function PriceInput({
   initialCents?: number | null;
   label?: string;
 }) {
-  const [typed, setTyped] = useState<string | null>(
-    initialCents != null ? centsToInput(initialCents) : null,
-  );
+  const [typed, setTyped] = useState<string | null>(() => {
+    if (initialCents == null) return null;
+    if (suggestedCents !== null && initialCents === suggestedCents) return null;
+    return centsToInput(initialCents);
+  });
+  const prevSuggested = useMemo(() => ({ current: suggestedCents }), []);
+  if (prevSuggested.current !== suggestedCents) {
+    prevSuggested.current = suggestedCents;
+    if (typed !== null && suggestedCents !== null) {
+      setTyped(null);
+    }
+  }
   return (
     <Input
       label={label}
@@ -1287,7 +1296,7 @@ function PriceInput({
   );
 }
 
-/** Modalidade da areia e, se o dono oferece, a bola daquela modalidade. */
+/** Modalidade da areia e, se o dono oferece, a bola daquela modalidade (areia ou futebol). */
 function CourtExtrasFields({
   category,
   balls,
@@ -1306,30 +1315,37 @@ function CourtExtrasFields({
 }) {
   const [sport, setSport] = useState(initialSport ?? "");
   const [wantsBall, setWantsBall] = useState(initialWantsBall);
-  if (category !== "areia") return null;
-  const offer = ballOfferFor(toVenueBallSettings(balls), "areia", normalizeSandSport(sport));
+  if (category !== "areia" && category !== "futebol") return null;
+  const offer = ballOfferFor(
+    toVenueBallSettings(balls),
+    category,
+    category === "areia" ? normalizeSandSport(sport) : null,
+  );
+  if (category === "futebol" && !offer) return null;
 
   return (
     <>
-      <Select
-        label="Modalidade"
-        name="sandSport"
-        value={sport}
-        required
-        onChange={(e) => {
-          setSport(e.target.value);
-          setWantsBall(false);
-          onBallCents(0);
-          onSport?.(e.target.value || null);
-        }}
-      >
-        <option value="">Selecione</option>
-        {SAND_SPORTS.map((option) => (
-          <option key={option} value={option}>
-            {SAND_SPORT_LABEL[option]}
-          </option>
-        ))}
-      </Select>
+      {category === "areia" && (
+        <Select
+          label="Modalidade"
+          name="sandSport"
+          value={sport}
+          required
+          onChange={(e) => {
+            setSport(e.target.value);
+            setWantsBall(false);
+            onBallCents(0);
+            onSport?.(e.target.value || null);
+          }}
+        >
+          <option value="">Selecione</option>
+          {SAND_SPORTS.map((option) => (
+            <option key={option} value={option}>
+              {SAND_SPORT_LABEL[option]}
+            </option>
+          ))}
+        </Select>
+      )}
       {offer && (
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-white/80 px-3 py-2.5">
           <input
@@ -2233,14 +2249,20 @@ function SeriesScheduleFields({
   const [fieldId, setFieldId] = useState(initial.fieldId);
   const [startStr, setStartStr] = useState(initial.start);
   const [endStr, setEndStr] = useState(initial.end);
-  const [ballExtra, setBallExtra] = useState(() =>
-    initial.wantsBall
-      ? (ballOfferFor(toVenueBallSettings(balls), "areia", normalizeSandSport(initial.sandSport))?.cents ?? 0)
-      : 0,
-  );
+  const selectedField = fields.find((f) => f.id === fieldId);
+  const [ballExtra, setBallExtra] = useState(() => {
+    if (!initial.wantsBall) return 0;
+    const cat = fields.find((f) => f.id === initial.fieldId)?.category ?? "areia";
+    return (
+      ballOfferFor(
+        toVenueBallSettings(balls),
+        cat,
+        cat === "areia" ? normalizeSandSport(initial.sandSport) : null,
+      )?.cents ?? 0
+    );
+  });
   const [sport, setSport] = useState<string | null>(initial.sandSport);
   const [weekday, setWeekday] = useState(Number(initial.weekday));
-  const selectedField = fields.find((f) => f.id === fieldId);
   // Valor por jogo do mensalista: faixa do início, dia da semana (sábado/domingo = fim de semana).
   const fieldPrice = selectedField
     ? bookingPrice(selectedField, pricing, {

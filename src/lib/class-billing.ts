@@ -189,14 +189,47 @@ export function settleClassPayment(input: {
 
 export type StudentStatus = "courtesy" | "no_plan" | "ok" | "due_soon" | "late" | "blocked";
 
+export type StudentInstallmentRef = {
+  dueOn: string;
+  status: string;
+  periodStart?: string;
+  periodEnd?: string;
+};
+
+/** Data de vencimento efetiva para alerta: a parcela aberta mais antiga ou o fim da cobertura. */
+export function effectiveDueDate(s: {
+  nextDueDate: string | null;
+  installments?: StudentInstallmentRef[] | null;
+}): string | null {
+  if (!s.nextDueDate) return null;
+  const rows = s.installments ?? [];
+  if (rows.length === 0) return s.nextDueDate;
+  const forCycle = rows.filter((i) => !i.periodEnd || i.periodEnd === s.nextDueDate);
+  const pool = forCycle.length > 0 ? forCycle : rows;
+  const open = pool
+    .filter((i) => i.status === "expected")
+    .map((i) => i.dueOn)
+    .sort();
+  if (open.length > 0 && open[0] < s.nextDueDate) {
+    return open[0];
+  }
+  return s.nextDueDate;
+}
+
 export function studentStatus(
-  s: { planMonths: number | null; nextDueDate: string | null; paymentMethod: string | null },
+  s: {
+    planMonths: number | null;
+    nextDueDate: string | null;
+    paymentMethod: string | null;
+    installments?: StudentInstallmentRef[] | null;
+  },
   today: string,
   graceDays: number,
 ): StudentStatus {
   if (isCourtesy(s.paymentMethod)) return "courtesy";
-  if (!s.planMonths || !s.nextDueDate) return "no_plan";
-  const untilDue = daysBetweenISO(today, s.nextDueDate);
+  const due = effectiveDueDate(s);
+  if (!s.planMonths || !due) return "no_plan";
+  const untilDue = daysBetweenISO(today, due);
   if (untilDue > DUE_SOON_DAYS) return "ok";
   if (untilDue >= 0) return "due_soon";
   return -untilDue > graceDays ? "blocked" : "late";
@@ -221,26 +254,31 @@ export function studentStatusLabel(
   status: StudentStatus,
   nextDueDate: string | null,
   today: string,
-  opts?: { coverageMode?: boolean },
+  opts?: { coverageMode?: boolean; installmentDueOn?: string | null },
 ): string {
   if (status === "courtesy") return "Cortesia";
-  if (status === "no_plan" || !nextDueDate) return "Sem plano";
-  const untilDue = daysBetweenISO(today, nextDueDate);
-  const coverage = opts?.coverageMode === true;
+  const refDate = opts?.installmentDueOn ?? nextDueDate;
+  if (status === "no_plan" || !refDate) return "Sem plano";
+  const untilDue = daysBetweenISO(today, refDate);
+  const coverage = opts?.coverageMode === true && !opts?.installmentDueOn;
   switch (status) {
     case "ok":
-      return coverage ? `Em dia · coberto até ${shortDate(nextDueDate)}` : `Em dia · vence ${shortDate(nextDueDate)}`;
+      return opts?.coverageMode && nextDueDate
+        ? `Em dia · coberto até ${shortDate(nextDueDate)}`
+        : `Em dia · vence ${shortDate(refDate)}`;
     case "due_soon":
       if (coverage) {
-        return untilDue === 0 ? "Cobertura acaba hoje" : `Cobertura acaba em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(nextDueDate)})`;
+        return untilDue === 0
+          ? "Cobertura acaba hoje"
+          : `Cobertura acaba em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(refDate)})`;
       }
-      return untilDue === 0 ? "Vence hoje" : `Vence em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(nextDueDate)})`;
+      return untilDue === 0 ? "Vence hoje" : `Vence em ${untilDue} ${untilDue === 1 ? "dia" : "dias"} (${shortDate(refDate)})`;
     case "late":
-      return coverage ? `Cobertura encerrou em ${shortDate(nextDueDate)}` : `Atrasado desde ${shortDate(nextDueDate)}`;
+      return coverage ? `Cobertura encerrou em ${shortDate(refDate)}` : `Atrasado desde ${shortDate(refDate)}`;
     case "blocked":
       return coverage
-        ? `Bloqueado · cobertura encerrou em ${shortDate(nextDueDate)}`
-        : `Bloqueado · não pagou desde ${shortDate(nextDueDate)}`;
+        ? `Bloqueado · cobertura encerrou em ${shortDate(refDate)}`
+        : `Bloqueado · não pagou desde ${shortDate(refDate)}`;
   }
 }
 

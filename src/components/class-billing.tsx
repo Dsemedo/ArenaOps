@@ -127,7 +127,13 @@ export function EnrollmentFields({ slug, initial, today }: { slug: string; initi
   );
   const initialPlan = initial?.planMonths ?? 1;
   const initialCount = cycle.length > 1 ? cycle.length : 1;
-  const initialDue = cycle[0]?.periodStart ?? initial?.nextDueDate ?? today;
+  const hasOpenInCycle = cycle.some((i) => i.status === "expected");
+  const initialDue =
+    cycle.length > 1
+      ? hasOpenInCycle
+        ? cycle[0].periodStart
+        : (initial?.nextDueDate ?? cycle[0].periodEnd ?? today)
+      : (initial?.nextDueDate ?? today);
 
   const [method, setMethod] = useState(initial?.paymentMethod ?? "pix");
   const [planMonths, setPlanMonths] = useState(initialPlan);

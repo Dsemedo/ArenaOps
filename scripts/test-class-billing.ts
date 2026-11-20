@@ -4,6 +4,7 @@
  */
 import {
   buildInstallmentSchedule,
+  effectiveDueDate,
   partialCentsForDue,
   settleClassPayment,
   splitInstallmentAmounts,
@@ -16,6 +17,8 @@ import { buildPerformance } from "../src/lib/performance";
 import { buildClassReport, monthlyValueCents } from "../src/lib/class-report";
 import { csvCell, toCsv } from "../src/lib/csv";
 import { searchTerm } from "../src/lib/customer-search";
+import { bookingPayState } from "../src/lib/booking-payment";
+import { todayISO } from "../src/lib/time";
 
 let passed = 0;
 let failed = 0;
@@ -281,6 +284,57 @@ eq(
   studentStatusLabel("ok", "2026-12-02", "2026-10-01", { coverageMode: true }),
   "Em dia · coberto até 02/12",
 );
+const parceladoComParcelaVencida = {
+  planMonths: 3,
+  nextDueDate: "2026-12-02",
+  paymentMethod: "pix",
+  installments: [
+    { sequence: 1, dueOn: "2026-09-02", amountCents: 26500, status: "received" },
+    { sequence: 2, dueOn: "2026-10-02", amountCents: 26500, status: "expected" },
+    { sequence: 3, dueOn: "2026-11-02", amountCents: 26500, status: "expected" },
+  ],
+};
+eq("effectiveDueDate pega primeira parcela em aberto", effectiveDueDate(parceladoComParcelaVencida), "2026-10-02");
+eq("parcelado com 2ª parcela vencida há >5 dias fica bloqueado", studentStatus(parceladoComParcelaVencida, "2026-10-10", 5), "blocked");
+eq("parcelado com 2ª parcela vencida há 2 dias fica atrasado", studentStatus(parceladoComParcelaVencida, "2026-10-04", 5), "late");
+
+console.log("\n== fuso e pagamento online ==");
+eq(
+  "todayISO às 21:30 BRT (00:30 UTC do dia seguinte) mantém a data da arena",
+  todayISO(new Date("2026-11-18T00:30:00Z")),
+  "2026-11-17",
+);
+eq(
+  "reserva awaiting_payment futura continua aguardando pagamento",
+  bookingPayState(
+    {
+      date: "2026-11-18",
+      startMinute: 1200,
+      paymentStatus: "awaiting_payment",
+      notRealized: false,
+      chargedElsewhere: false,
+    },
+    { date: "2026-11-18", minute: 1100 },
+    "2026-11-01",
+  ),
+  "awaiting_online",
+);
+eq(
+  "reserva awaiting_payment cujo horário já começou vira a receber (due)",
+  bookingPayState(
+    {
+      date: "2026-11-18",
+      startMinute: 1200,
+      paymentStatus: "awaiting_payment",
+      notRealized: false,
+      chargedElsewhere: false,
+    },
+    { date: "2026-11-18", minute: 1205 },
+    "2026-11-01",
+  ),
+  "due",
+);
 
 console.log(`\n${passed} ok, ${failed} falha(s)`);
 if (failed > 0) process.exit(1);
+

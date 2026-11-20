@@ -81,7 +81,7 @@ export default async function PublicPaymentReturnPage({
     null;
 
   // Reconcilia com a API (fonte da verdade); o ?status= da URL não decide sozinho.
-  if (booking.status !== "cancelled" && booking.paymentStatus !== "paid") {
+  if (booking.paymentStatus !== "paid") {
     await syncBookingPaymentFromMp(booking.id, paymentId);
   }
 

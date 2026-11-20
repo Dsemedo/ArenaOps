@@ -7,6 +7,7 @@ import { CustomerFields } from "./customer-fields";
 import {
   addComandaItemAction,
   adjustStockAction,
+  cancelEmptyComandaAction,
   closeComandaAction,
   createSaleItemAction,
   openAvulsaComandaAction,
@@ -16,6 +17,7 @@ import {
   updateSaleItemAction,
 } from "@/lib/comanda-actions";
 import {
+  COMANDA_LINE_MAX_QUANTITY,
   COMANDA_MAX_QUANTITY,
   COMANDA_NAME_MAX,
   COMANDA_PAYMENT_METHODS,
@@ -153,7 +155,7 @@ export function ComandaSheet({
                     <button
                       type="button"
                       aria-label={`Mais um ${line.name}`}
-                      disabled={pending || line.quantity >= COMANDA_MAX_QUANTITY}
+                      disabled={pending || line.quantity >= COMANDA_LINE_MAX_QUANTITY}
                       onClick={() => run(() => setComandaLineQuantityAction(slug, line.id, line.quantity + 1))}
                       className="h-8 w-8 rounded-lg border border-line text-base font-bold text-ink hover:bg-sand disabled:opacity-40"
                     >
@@ -226,28 +228,55 @@ export function ComandaSheet({
         )}
 
         {open ? (
-          <div className="flex items-end gap-2 border-t border-line pt-3">
-            <Select
-              label="Como foi pago"
-              value={payment}
-              onChange={(e) => setPayment(e.target.value)}
-              className="min-w-0 flex-1"
-              disabled={pending}
-            >
-              <option value="">Escolha</option>
-              {COMANDA_PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
-            <Button
-              type="button"
-              disabled={pending || !payment || comanda.items.length === 0}
-              onClick={() => run(() => closeComandaAction(slug, comanda.id, payment))}
-            >
-              Fechar comanda
-            </Button>
+          <div className="space-y-2 border-t border-line pt-3">
+            <div className="flex items-end gap-2">
+              <Select
+                label="Como foi pago"
+                value={payment}
+                onChange={(e) => setPayment(e.target.value)}
+                className="min-w-0 flex-1"
+                disabled={pending}
+              >
+                <option value="">Escolha</option>
+                {COMANDA_PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                type="button"
+                disabled={pending || !payment || comanda.items.length === 0}
+                onClick={() => run(() => closeComandaAction(slug, comanda.id, payment))}
+              >
+                Fechar comanda
+              </Button>
+            </div>
+            {comanda.items.length === 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full text-danger hover:bg-danger/10"
+                disabled={pending}
+                onClick={() => {
+                  setError(null);
+                  startTransition(async () => {
+                    try {
+                      const res = await cancelEmptyComandaAction(slug, comanda.id);
+                      if (!res.ok) {
+                        setError(res.error);
+                        return;
+                      }
+                      onClose();
+                    } catch {
+                      setError(FAILED);
+                    }
+                  });
+                }}
+              >
+                Cancelar comanda vazia
+              </Button>
+            )}
           </div>
         ) : (
           canReopen && (

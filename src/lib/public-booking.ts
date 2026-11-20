@@ -3,6 +3,7 @@ import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
 import { ensureDayUseBookingsForDate } from "./day-use";
+import { expireStaleMpBookingsForVenue } from "./mp-payment";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
 import { closedRangesFor } from "./closures";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
@@ -163,6 +164,7 @@ export async function getPublicAvailability(
   if (activeFields.length === 0) return [];
   const day = hoursOnDate(venueWeekHours(venue), date);
 
+  await expireStaleMpBookingsForVenue(venue.id);
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
   await ensureDayUseBookingsForDate(venue.id, date);

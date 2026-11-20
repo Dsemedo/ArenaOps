@@ -24,11 +24,13 @@ const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
 export function DateNav({
   slug,
   date,
+  today: serverToday,
   tab,
   startDateTransition,
 }: {
   slug: string;
   date: string;
+  today?: string;
   tab?: string | null;
   startDateTransition?: (fn: () => void) => void;
 }) {
@@ -39,7 +41,7 @@ export function DateNav({
   const popoverRef = useRef<HTMLDivElement>(null);
   const prev = addDaysISO(date, -1);
   const next = addDaysISO(date, 1);
-  const today = todayISO();
+  const today = serverToday ?? todayISO();
   const holiday = nationalHoliday(date);
 
   function href(d: string) {

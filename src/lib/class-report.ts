@@ -1,7 +1,15 @@
 import { prisma } from "./db";
 import type { ArenaNow } from "./time";
 import { CLASS_MODALITY_LABEL, normalizeClassModality } from "./class-modality";
-import { isCourtesy, planLabel, studentStatus, studentStatusLabel, type StudentStatus } from "./class-billing";
+import {
+  effectiveDueDate,
+  isCourtesy,
+  planLabel,
+  studentStatus,
+  studentStatusLabel,
+  type StudentInstallmentRef,
+  type StudentStatus,
+} from "./class-billing";
 import { performanceRange, type PerformancePeriod } from "./performance";
 
 /** Semanas por mês, para levar as horas semanais de uma turma ao mês. */
@@ -63,6 +71,7 @@ type ClassRow = {
     priceCents: number | null;
     paymentMethod: string | null;
     nextDueDate: string | null;
+    installments?: StudentInstallmentRef[];
   }[];
 };
 
@@ -106,15 +115,18 @@ export function buildClassReport(input: {
       const studentRows = c.students
         .map((s) => {
           const status = studentStatus(s, today, graceDays);
+          const effDue = effectiveDueDate(s);
           return {
             id: s.id,
             name: s.name,
             plan: isCourtesy(s.paymentMethod) ? "Cortesia" : planLabel(s.planMonths),
             priceCents: s.priceCents,
             monthlyCents: monthlyValueCents(s),
-            nextDueDate: s.nextDueDate,
+            nextDueDate: effDue ?? s.nextDueDate,
             status,
-            statusLabel: studentStatusLabel(status, s.nextDueDate, today),
+            statusLabel: studentStatusLabel(status, s.nextDueDate, today, {
+              installmentDueOn: effDue !== s.nextDueDate ? effDue : null,
+            }),
             receivedCents: byStudent.get(s.id) ?? 0,
           };
         })
@@ -173,6 +185,10 @@ export async function getClassReport(
             priceCents: true,
             paymentMethod: true,
             nextDueDate: true,
+            installments: {
+              where: { status: "expected" },
+              select: { dueOn: true, status: true, periodStart: true, periodEnd: true },
+            },
           },
         },
       },
