@@ -230,21 +230,23 @@ function monthName(dateISO: string) {
 }
 
 /** Faturamento realizado: reservas que já aconteceram mais as mensalidades recebidas. */
-const realizedWithFees = (t: PerformanceTotals) => t.realizedCents + t.classFeesCents;
+const realizedWithFees = (t: PerformanceTotals) => t.realizedCents + t.classFeesCents + t.dayUseCents;
 
 function RevenueHero({ data }: { data: VenuePerformance }) {
   const c = data.current;
   const isWeek = data.period === "week";
   const notStarted = data.start > data.today;
   const previousClosed =
-    data.previousEnd < data.today && (data.previous.bookings > 0 || data.previous.classFeesCents > 0);
+    data.previousEnd < data.today &&
+    (data.previous.bookings > 0 || data.previous.classFeesCents > 0 || data.previous.dayUseCents > 0);
   const prevMonth = monthName(data.previousStart);
   const cmp = comparison(data);
   const upcomingCents = Math.max(0, c.revenueCents - c.realizedCents - c.notRealizedCents);
-  const totalCents = c.revenueCents + c.classFeesCents;
+  const totalCents = c.revenueCents + c.classFeesCents + c.dayUseCents;
   const segments = [
     { key: "realized", value: c.realizedCents, color: "bg-turf" },
     { key: "fees", value: c.classFeesCents, color: "bg-amber-300" },
+    { key: "dayuse", value: c.dayUseCents, color: "bg-lime" },
     { key: "missed", value: c.notRealizedCents, color: "bg-danger" },
     { key: "upcoming", value: upcomingCents, color: "bg-turf/30" },
   ];
@@ -296,13 +298,20 @@ function RevenueHero({ data }: { data: VenuePerformance }) {
             {c.realizedCents > 0 && (
               <li className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-sm bg-turf" />
-                {c.classFeesCents > 0 ? `Reservas realizadas · ${formatBRLShort(c.realizedCents)}` : "Realizado"}
+                {c.classFeesCents > 0 || c.dayUseCents > 0
+                  ? `Reservas realizadas · ${formatBRLShort(c.realizedCents)}`
+                  : "Realizado"}
               </li>
             )}
             {c.classFeesCents > 0 && (
               <li className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-sm bg-amber-300" /> Mensalidades de turmas ·{" "}
                 {formatBRLShort(c.classFeesCents)}
+              </li>
+            )}
+            {c.dayUseCents > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-lime" /> Day use · {formatBRLShort(c.dayUseCents)}
               </li>
             )}
             {c.notRealized > 0 && (

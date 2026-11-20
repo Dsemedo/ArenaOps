@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { addDaysISO, isISODate } from "./time";
 import { ensureWeeklyBookingsForDate } from "./weekly";
 import { ensureClassBookingsForDate } from "./classes";
+import { ensureDayUseBookingsForDate } from "./day-use";
 import { fieldCategoryOf, hasFlexibleDuration, type FieldCategory } from "./field-category";
 import { closedRangesFor } from "./closures";
 import { hoursOnDate, venueWeekHours } from "./venue-hours";
@@ -164,6 +165,7 @@ export async function getPublicAvailability(
 
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
+  await ensureDayUseBookingsForDate(venue.id, date);
 
   const [bookings, closures] = await Promise.all([
     prisma.booking.findMany({

@@ -11,6 +11,7 @@ import {
   ensureClassBookingsForDate,
   getBlockedClassesForDate,
 } from "@/lib/classes";
+import { ensureDayUseBookingsForDate, getDayUseBoard } from "@/lib/day-use";
 import { getVenueModulesMap } from "@/lib/venue-modules";
 import { addDaysISO, hasEnded, isISODate, nowInArenaTimeZone, todayISO } from "@/lib/time";
 
@@ -64,6 +65,7 @@ export default async function AdminPage({
   // Materializa mesmo com o módulo desligado, para não liberar horário de turma ativa.
   await ensureWeeklyBookingsForDate(venue.id, date);
   await ensureClassBookingsForDate(venue.id, date);
+  await ensureDayUseBookingsForDate(venue.id, date);
 
   const fieldIds = venue.fields.map((f) => f.id);
   const fieldNameById = new Map(venue.fields.map((f) => [f.id, f.name]));
@@ -523,6 +525,7 @@ export default async function AdminPage({
       canEditClasses={canEditClasses}
       events={eventsDTO}
       canEditEvents={canEditEvents}
+      dayUse={modules.dayuse ? await getDayUseBoard(venue.id, date) : null}
       saleItems={saleItemsDTO}
       comandas={comandasDTO}
       comandaSummaries={comandaSummaries}

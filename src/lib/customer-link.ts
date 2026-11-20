@@ -81,5 +81,6 @@ async function markGeneric(db: Db, customerId: string) {
 
 /** Avulsas e mensalistas têm cliente; turma e evento, não. */
 export function bookingHasCustomer(b: { recurrence?: string | null; eventId?: string | null; classId?: string | null }) {
-  return (b.recurrence ?? "none") !== "class" && (b.recurrence ?? "none") !== "event" && !b.eventId && !b.classId;
+  const recurrence = b.recurrence ?? "none";
+  return recurrence !== "class" && recurrence !== "event" && recurrence !== "dayuse" && !b.eventId && !b.classId;
 }

@@ -354,6 +354,10 @@ function EventTag() {
   return <Badge tone="lime">Evento</Badge>;
 }
 
+function DayUseTag() {
+  return <Badge tone="lime">Day use</Badge>;
+}
+
 /** Evento usa uma comanda só para todos os espaços. */
 function comandaKey(b: BookingDTO) {
   return b.eventId ? `evento:${b.eventId}` : b.id;
@@ -623,7 +627,8 @@ export function AdminSchedule({
         startMinute: b.startMinute,
         paymentStatus: b.paymentStatus,
         notRealized: b.notRealized,
-        chargedElsewhere: !!b.eventId || (!!b.classId && venueBilledClassIds.has(b.classId)),
+        chargedElsewhere:
+          !!b.eventId || b.recurrence === "dayuse" || (!!b.classId && venueBilledClassIds.has(b.classId)),
       },
       { date: today ?? date, minute: nowMinute },
       venue.paymentTrackingSince,
@@ -997,7 +1002,11 @@ export function AdminSchedule({
           classGroup={selected.classId ? classGroups?.find((c) => c.id === selected.classId) : undefined}
           today={today}
           payState={payStateOf(selected)}
-          chargeable={!selected.eventId && !(selected.classId && venueBilledClassIds.has(selected.classId))}
+          chargeable={
+            !selected.eventId &&
+            selected.recurrence !== "dayuse" &&
+            !(selected.classId && venueBilledClassIds.has(selected.classId))
+          }
           canRegisterClassPayments={canCreateBookings}
           onClose={() => setSelected(null)}
         />
@@ -1129,6 +1138,7 @@ function Timeline({
                   <BookingTitle b={b} />
                   {b.recurrence === "weekly" && <MensalistaTag />}
                   {b.recurrence === "class" && <TurmaTag />}
+                  {b.recurrence === "dayuse" && <DayUseTag />}
                   {b.eventId && <EventTag />}
                   {comandaSummaries?.[comandaKey(b)] && <ComandaTag summary={comandaSummaries[comandaKey(b)]} />}
                   {b.awaitingConfirmation && <AwaitingConfirmationTag />}
@@ -1189,7 +1199,16 @@ function GridBookingCard({
 }) {
   const time = `${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
   const payLabel = payStateLabel(b, state);
-  const tag = b.recurrence === "class" ? "Turma" : b.recurrence === "weekly" ? "Mensalista" : b.eventId ? "Evento" : null;
+  const tag =
+    b.recurrence === "class"
+      ? "Turma"
+      : b.recurrence === "dayuse"
+        ? "Day use"
+        : b.recurrence === "weekly"
+          ? "Mensalista"
+          : b.eventId
+            ? "Evento"
+            : null;
   const compact = heightPx < 44;
   const who = b.eventId && b.customerName ? b.customerName : b.responsibleName;
   return (
@@ -1826,6 +1845,7 @@ function BookingDetailSheet({
             </p>
             {isWeekly && <MensalistaTag />}
             {booking.recurrence === "class" && <TurmaTag />}
+            {booking.recurrence === "dayuse" && <DayUseTag />}
             {booking.eventId && <EventTag />}
             {booking.source === "public" && <PublicLinkTag />}
             {sportLabel && <Badge tone="lime">{sportLabel}</Badge>}
@@ -1848,14 +1868,18 @@ function BookingDetailSheet({
                 <dd className="font-medium text-ink">{booking.responsibleName}</dd>
               </div>
             )}
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted">Telefone</dt>
-              <dd className="font-medium text-ink">{booking.customerPhone}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted">Pagamento</dt>
-              <dd className="font-medium text-ink">{paymentMethodLabel(booking.paymentMethod)}</dd>
-            </div>
+            {booking.recurrence !== "dayuse" && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Telefone</dt>
+                <dd className="font-medium text-ink">{booking.customerPhone}</dd>
+              </div>
+            )}
+            {booking.recurrence !== "dayuse" && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Pagamento</dt>
+                <dd className="font-medium text-ink">{paymentMethodLabel(booking.paymentMethod)}</dd>
+              </div>
+            )}
             {booking.priceCents !== null && (
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Valor</dt>
@@ -2013,7 +2037,7 @@ function BookingDetailSheet({
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-turf-deep transition hover:brightness-95"
         />
 
-        {onOpenComanda && (comanda || booking.status === "confirmed") && (
+        {onOpenComanda && booking.recurrence !== "dayuse" && (comanda || booking.status === "confirmed") && (
           <Button
             type="button"
             variant="secondary"
@@ -2029,7 +2053,11 @@ function BookingDetailSheet({
           </Button>
         )}
 
-        {booking.eventId ? (
+        {booking.recurrence === "dayuse" ? (
+          <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
+            Este horário está separado para day use. Quem pagou entra na aba Day use.
+          </p>
+        ) : booking.eventId ? (
           onOpenEvent && (
             <Button
               type="button"
