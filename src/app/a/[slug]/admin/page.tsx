@@ -33,6 +33,7 @@ import { customerFlagsFor } from "@/lib/customer-flags";
 import { venueWeekHours } from "@/lib/venue-hours";
 import { parsePriceTable, venuePricing } from "@/lib/pricing";
 import { publicChargeModeOf } from "@/lib/public-charge";
+import { ensureOnboardingSchema } from "@/lib/onboarding-schema";
 
 export default async function AdminPage({
   params,
@@ -44,6 +45,8 @@ export default async function AdminPage({
   const { slug } = await params;
   const sp = await searchParams;
   const tab = sp.tab || null;
+
+  await ensureOnboardingSchema();
 
   const venue = await prisma.venue.findUnique({
     where: { slug },

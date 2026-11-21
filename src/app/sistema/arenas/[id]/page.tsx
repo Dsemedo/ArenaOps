@@ -8,6 +8,7 @@ import { SystemVenueDetail } from "@/components/system-venue-detail";
 import { getVenueModulesStatus } from "@/lib/venue-modules";
 import { nowInArenaTimeZone } from "@/lib/time";
 import { venueDeletionSummary } from "@/lib/venue-deletion";
+import { ensureOnboardingSchema } from "@/lib/onboarding-schema";
 
 export default async function SistemaArenaDetailPage({
   params,
@@ -17,6 +18,8 @@ export default async function SistemaArenaDetailPage({
   const user = await getCurrentUser();
   if (!user) redirect("/entrar?redirectTo=/sistema");
   if (!user.isSystemAdmin) redirect("/minhas-arenas");
+
+  await ensureOnboardingSchema();
 
   const { id } = await params;
 

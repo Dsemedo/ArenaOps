@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "./db";
 import { getVenueAccess, isVenueRole, requireSystemAdmin, requireVenueAccess } from "./auth";
+import { ensureOnboardingSchema } from "./onboarding-schema";
 
 type Ok = { ok: true };
 type Err = { ok: false; error: string };
@@ -13,6 +14,7 @@ export async function completeFounderOnboardingAction(
   completed: boolean,
 ): Promise<Ok | Err> {
   await requireSystemAdmin();
+  await ensureOnboardingSchema();
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true } });
   if (!venue) return { ok: false, error: "Arena não encontrada" };
 
@@ -28,6 +30,7 @@ export async function completeFounderOnboardingAction(
 
 /** Dono ou gerente conclui o onboarding desta arena. */
 export async function completeMemberOnboardingAction(slug: string): Promise<Ok | Err> {
+  await ensureOnboardingSchema();
   const access = await requireVenueAccess(slug, "manager");
   if (access.isSystemAdmin) return { ok: true };
 
@@ -52,6 +55,7 @@ export async function completeMemberOnboardingAction(slug: string): Promise<Ok |
 /** Fundador reabre o onboarding de um vínculo (dono/gerente). */
 export async function resetMemberOnboardingAction(memberId: string): Promise<Ok | Err> {
   await requireSystemAdmin();
+  await ensureOnboardingSchema();
   const member = await prisma.venueMember.findUnique({
     where: { id: memberId },
     select: { id: true, venueId: true, venue: { select: { slug: true } } },

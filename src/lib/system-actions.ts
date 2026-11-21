@@ -61,6 +61,8 @@ export async function systemCreateUserAction(formData: FormData) {
 
 export async function systemCreateVenueAction(formData: FormData) {
   await requireSystemAdmin();
+  const { ensureOnboardingSchema } = await import("./onboarding-schema");
+  await ensureOnboardingSchema();
 
   const passwordRaw = String(formData.get("ownerPassword") || "");
   const parsed = systemCreateVenueSchema.safeParse({

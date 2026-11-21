@@ -9,11 +9,14 @@ import { ChangePasswordButton } from "@/components/change-password";
 import { SystemOverview } from "@/components/system-overview";
 import { nowInArenaTimeZone } from "@/lib/time";
 import { buildSubscriptionOverview } from "@/lib/subscription-overview";
+import { ensureOnboardingSchema } from "@/lib/onboarding-schema";
 
 export default async function SistemaPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar?redirectTo=/sistema");
   if (!user.isSystemAdmin) redirect("/minhas-arenas");
+
+  await ensureOnboardingSchema();
 
   const [venues, payments, recentRows] = await Promise.all([
     prisma.venue.findMany({
