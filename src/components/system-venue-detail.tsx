@@ -13,18 +13,15 @@ import {
   systemUpdateMemberRoleAction,
   systemUpdateUserAction,
 } from "@/lib/system-actions";
-import { resetMemberOnboardingAction } from "@/lib/onboarding-actions";
 import type { VenueModuleId } from "@/lib/modules";
 import { VENUE_ROLES } from "@/lib/roles";
 import type { SubscriptionFields } from "@/lib/subscription";
 import { SystemSubscription, type SubscriptionPaymentDTO } from "./system-subscription";
-import { FounderOnboardingPanel } from "./onboarding/founder-onboarding";
 
 type MemberDTO = {
   id: string;
   role: string;
   roleLabel: string;
-  onboardedAt: string | null;
   user: { id: string; name: string; email: string };
 };
 
@@ -44,7 +41,6 @@ export type SystemVenueDetailDTO = {
   openHour: number;
   closeHour: number;
   fieldsCount: number;
-  founderOnboardingCompletedAt: string | null;
   members: MemberDTO[];
   modules: SystemVenueModuleDTO[];
   subscription: SubscriptionFields;
@@ -219,18 +215,6 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [memberNotice, setMemberNotice] = useState<string | null>(null);
 
-  const ownerMember = venue.members.find((m) => m.role === "owner") ?? null;
-
-  function resetOnboarding(memberId: string, label: string) {
-    if (!confirm(`Reabrir o onboarding de ${label}? Na próxima entrada o passo a passo aparece de novo.`)) return;
-    setMemberNotice(null);
-    startTransition(async () => {
-      const result = await resetMemberOnboardingAction(memberId);
-      if (!result.ok) setMemberNotice(result.error);
-      else setMemberNotice(`Onboarding de ${label} reaberto.`);
-    });
-  }
-
   function linkMember(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -278,19 +262,6 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
 
   return (
     <div className="space-y-8">
-      <FounderOnboardingPanel
-        venue={{
-          id: venue.id,
-          name: venue.name,
-          slug: venue.slug,
-          fieldsCount: venue.fieldsCount,
-          founderOnboardingCompletedAt: venue.founderOnboardingCompletedAt,
-          owner: ownerMember
-            ? { name: ownerMember.user.name, email: ownerMember.user.email }
-            : null,
-        }}
-      />
-
       <section className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -445,14 +416,6 @@ export function SystemVenueDetail({ venue }: { venue: SystemVenueDetailDTO }) {
                   onClick={() => remove(m.id)}
                 >
                   Remover
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={pending}
-                  onClick={() => resetOnboarding(m.id, m.user.name)}
-                >
-                  {m.onboardedAt ? "Reabrir onboarding" : "Onboarding pendente"}
                 </Button>
                 {editingUserId === m.user.id && (
                   <EditUserForm
