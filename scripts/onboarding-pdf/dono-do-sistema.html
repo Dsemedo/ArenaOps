@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>ArenaOps — Manual do dono do sistema</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- Capa -->
+<section class="page cover">
+  <div class="cover-top">
+    <span class="brand">
+      <svg viewBox="0 0 32 32"><path d="M5 28 L16 4 L27 28" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="20.5" r="3" fill="#c08a3e"/></svg>
+      arenaops
+    </span>
+  </div>
+  <div class="cover-body">
+    <span class="eyebrow">Manual interno · Dono do sistema</span>
+    <h1>Como abrir e<br/>cuidar de arenas</h1>
+    <p class="lead">Para quem administra o ArenaOps: criar uma arena nova, liberar dono e gerente, configurar módulos e assinatura, e entregar o acesso ao cliente.</p>
+    <div class="cover-meta">
+      <div><strong>Painel</strong>arenaops.com.br/sistema</div>
+      <div><strong>Para quem</strong>Admin do sistema</div>
+      <div><strong>Uso</strong>a cada arena fechada</div>
+    </div>
+  </div>
+  <div class="cover-stripes"></div>
+</section>
+
+<!-- Página 2 -->
+<section class="page">
+  <header class="page-header">
+    <span class="brand"><svg viewBox="0 0 32 32"><path d="M5 28 L16 4 L27 28" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="20.5" r="3" fill="#c08a3e"/></svg>arenaops</span>
+    <span class="doc">Manual do dono do sistema</span>
+  </header>
+
+  <p class="intro">O ArenaOps não tem cadastro aberto: toda arena nasce pelas mãos do admin do sistema. Este manual é o roteiro para fazer isso sempre do mesmo jeito.</p>
+
+  <div class="section">
+    <div class="section-title"><span class="step">1</span><h2>Quem é quem</h2></div>
+    <table>
+      <tr><th style="width:26%">Papel</th><th>O que pode</th></tr>
+      <tr><td><strong>Admin do sistema</strong></td><td>Tudo em <code>/sistema</code>: criar e excluir arenas, criar contas, vincular dono e gerente, trocar papéis, ligar módulos, controlar assinatura. Entra em qualquer arena com poderes de dono.</td></tr>
+      <tr><td><strong>Dono do campo</strong></td><td>Tudo dentro da própria arena: Agenda, mensalistas, preços, horário, Pix, link de reserva, Desempenho, Clientes e Ajustes.</td></tr>
+      <tr><td><strong>Gerente do campo</strong></td><td>Opera a Agenda: marca reservas avulsas, confirma pedidos do link, registra pagamento e falta. Não mexe em Ajustes, preços, mensalistas nem cancela reservas.</td></tr>
+    </table>
+  </div>
+
+  <div class="section">
+    <div class="section-title"><span class="step">2</span><h2>Antes de criar: combine com o cliente</h2></div>
+    <div class="card">
+      <ul class="check">
+        <li>Nome da arena, quantidade de campos e horário de funcionamento</li>
+        <li>Nome, e-mail e WhatsApp do <strong>dono</strong> (e do gerente, se houver)</li>
+        <li>Plano (mensal, trimestral, semestral ou anual) e valor por cobrança</li>
+        <li>Módulos extras combinados (turmas, eventos, day use, comandas, clientes, preços detalhados)</li>
+        <li>Se vai usar <strong>reserva pelo link</strong> e como o cliente paga (nenhum, Pix ou Mercado Pago)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>Senhas</strong>
+    Defina uma senha inicial provisória e mande por mensagem separada do e-mail. Peça ao cliente para trocar no primeiro acesso. Nunca reutilize a sua senha de admin.
+  </div>
+
+  <footer class="page-footer"><span>ArenaOps · Manual do dono do sistema</span><span>2</span></footer>
+</section>
+
+<!-- Página 3 -->
+<section class="page">
+  <header class="page-header">
+    <span class="brand"><svg viewBox="0 0 32 32"><path d="M5 28 L16 4 L27 28" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="20.5" r="3" fill="#c08a3e"/></svg>arenaops</span>
+    <span class="doc">Manual do dono do sistema</span>
+  </header>
+
+  <div class="section">
+    <div class="section-title"><span class="step">3</span><h2>Criar a arena</h2></div>
+    <div class="card">
+      <ol class="flow">
+        <li>Entre em <strong>arenaops.com.br/sistema</strong> com a conta de admin.</li>
+        <li>No card <strong>Nova arena</strong>, preencha o nome (o endereço curto — slug — é gerado sozinho, ou você define).</li>
+        <li>Preencha nome e e-mail do dono. Se o e-mail for novo, informe a senha inicial (mínimo 6 caracteres).</li>
+        <li>Clique em <strong>Criar arena + dono</strong>. A arena nasce com 2 campos e <strong>30 dias de trial</strong>.</li>
+      </ol>
+      <p style="margin-top:2mm;font-size:9.5pt;color:var(--tinta-muted)">Se o e-mail já tiver conta, o sistema avisa: a pessoa entra com o nome e a senha que já usa.</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title"><span class="step">4</span><h2>Configurar a arena</h2></div>
+    <div class="card">
+      <p style="margin-bottom:2mm">Na página da arena em <code>/sistema/arenas/…</code>:</p>
+      <ul class="check">
+        <li><strong>Dados</strong> — nome, telefone, endereço e horário de abertura e fechamento.</li>
+        <li><strong>Módulos</strong> — ligue o que foi combinado. A Agenda está sempre ligada.</li>
+        <li><strong>Usuários vinculados</strong> — confira o dono; em <strong>Vincular usuário</strong>, adicione o gerente com papel “Gerente do campo”.</li>
+        <li><strong>Abrir painel →</strong> entre como admin e acerte os campos (nomes, tipo, ativos) e os preços, ou deixe para o dono.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title"><span class="step">5</span><h2>Assinatura</h2></div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Ao fechar</h3>
+        <p>Defina plano, valor por cobrança e status. O trial de 30 dias já vem preenchido.</p>
+      </div>
+      <div class="card">
+        <h3>A cada pagamento</h3>
+        <p>Use <strong>Registrar pagamento</strong>: renova o vencimento e ativa a assinatura. Errou? <strong>Desfazer</strong> volta ao que era.</p>
+      </div>
+    </div>
+    <p style="margin:2.5mm 0 0;font-size:9pt;color:var(--tinta-muted)">A visão geral do <code>/sistema</code> mostra quem vence em até 7 dias, quem está em carência (3 dias) e quem venceu. Hoje a cobrança é manual: o painel não bloqueia sozinho.</p>
+  </div>
+
+  <footer class="page-footer"><span>ArenaOps · Manual do dono do sistema</span><span>3</span></footer>
+</section>
+
+<!-- Página 4 -->
+<section class="page">
+  <header class="page-header">
+    <span class="brand"><svg viewBox="0 0 32 32"><path d="M5 28 L16 4 L27 28" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="20.5" r="3" fill="#c08a3e"/></svg>arenaops</span>
+    <span class="doc">Manual do dono do sistema</span>
+  </header>
+
+  <div class="section">
+    <div class="section-title"><span class="step">6</span><h2>Entregar o acesso</h2></div>
+    <p style="margin:0 0 3mm;color:var(--tinta-muted)">Mande pelo WhatsApp do dono, junto com o PDF <strong>Guia do dono da arena</strong>:</p>
+    <div class="message">Oi <span class="tag">{nome}</span>! Sua arena <span class="tag">{arena}</span> já está no ArenaOps.
+
+Acesse: arenaops.com.br/entrar
+E-mail: <span class="tag">{e-mail}</span>
+Senha: a que combinamos (troque no primeiro acesso)
+
+Te mandei um guia rápido em PDF. Qualquer dúvida, me chama aqui.</div>
+    <p style="margin:3mm 0 0;font-size:9.5pt;color:var(--tinta-muted)">Para o gerente, mesma mensagem trocando “sua arena” por “a arena onde você é gerente”, e o PDF <strong>Guia do gerente</strong>.</p>
+  </div>
+
+  <div class="section">
+    <div class="section-title"><span class="step">7</span><h2>Checklist de entrega</h2></div>
+    <div class="card">
+      <ul class="check">
+        <li>Arena criada, com horário e campos conferidos</li>
+        <li>Dono vinculado — e gerente, se houver</li>
+        <li>Módulos combinados ligados</li>
+        <li>Assinatura com plano, valor e vencimento</li>
+        <li>Acesso e guias enviados por WhatsApp</li>
+        <li>Dono entrou, trocou a senha e preencheu preços e telefone</li>
+        <li>Uma reserva de teste criada e cancelada na Agenda</li>
+      </ul>
+      <div class="fill">
+        <div>Arena</div>
+        <div>Data do fechamento</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title"><span class="step">!</span><h2>Cuidados</h2></div>
+    <div class="grid-2">
+      <div class="card">
+        <span class="pill gold">Remover vínculo</span>
+        <p>Tira a pessoa da arena, mas a conta continua existindo. Use quando um gerente sai.</p>
+      </div>
+      <div class="card">
+        <span class="pill no">Excluir arena</span>
+        <p>Apaga reservas, clientes e histórico, sem volta. Só com pedido do dono e por escrito.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="page-footer"><span>ArenaOps · Manual do dono do sistema</span><span>4</span></footer>
+</section>
+
+</body>
+</html>
