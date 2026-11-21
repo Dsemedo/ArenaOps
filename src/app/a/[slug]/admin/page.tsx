@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { getVenueAccess, roleLabel } from "@/lib/auth";
+import { getCurrentUser, getVenueAccess, isVenueRole, roleLabel } from "@/lib/auth";
 import { normalizeBrandColor } from "@/lib/brand-color";
 import { fieldCategoryOf } from "@/lib/field-category";
 import {
@@ -20,6 +20,7 @@ const EVENTS_PAST_DAYS = 60;
 /** Comandas fechadas que a aba Comandas lista. */
 const COMANDAS_CLOSED_DAYS = 30;
 import { AdminDayBoard } from "@/components/admin-day-board";
+import { AdminOnboardingGate } from "@/components/onboarding/admin-onboarding-gate";
 import { logoutAction } from "@/lib/actions";
 import { isFeatureEnabled } from "@/lib/features";
 import { venueLogoUrl } from "@/lib/venue-logo";
@@ -505,43 +506,74 @@ export default async function AdminPage({
     redirect("/entrar");
   }
 
+  const currentUser = await getCurrentUser();
+  let needsOnboarding = false;
+  let onboardingRole: "owner" | "manager" | null = null;
+  if (!access.isSystemAdmin && currentUser) {
+    const membership = await prisma.venueMember.findUnique({
+      where: { userId_venueId: { userId: currentUser.id, venueId: venue.id } },
+      select: { role: true, onboardedAt: true },
+    });
+    if (membership && isVenueRole(membership.role) && membership.onboardedAt == null) {
+      needsOnboarding = true;
+      onboardingRole = membership.role;
+    }
+  }
+
+  const activeFields = venue.fields.filter((f) => f.active);
+  const hasPricedFields =
+    activeFields.length > 0 && activeFields.every((f) => f.hourlyPriceCents !== null);
+
   return (
-    <AdminDayBoard
+    <AdminOnboardingGate
+      needsOnboarding={needsOnboarding}
+      role={onboardingRole}
       slug={slug}
-      date={date}
-      tab={tab}
-      venue={venueDTO}
-      fields={fieldsDTO}
-      bookings={bookingsDTO}
-      pendingPublic={pendingPublicDTO}
-      weeklySeries={weeklySeriesDTO}
-      classGroups={classGroupsDTO}
-      coaches={coachesDTO}
-      blockedMensalistas={blockedMensalistas}
-      blockedClasses={blockedClasses}
-      dayClosures={dayClosuresDTO}
-      upcomingClosures={upcomingClosuresDTO}
-      today={arenaNow.date}
-      nowMinute={arenaNow.minute}
-      modules={modules}
-      canConfigure={canConfigure}
-      canCreateBookings={canCreateBookings}
-      canConfirmBookings={canConfirmBookings}
-      canManageBookings={canManageBookings}
-      canEditMensalistas={canEditMensalistas}
-      canEditClasses={canEditClasses}
-      events={eventsDTO}
-      canEditEvents={canEditEvents}
-      dayUse={modules.dayuse ? await getDayUseBoard(venue.id, date) : null}
-      saleItems={saleItemsDTO}
-      comandas={comandasDTO}
-      comandaSummaries={comandaSummaries}
-      isSystemAdmin={access.isSystemAdmin}
       venueName={venue.name}
-      roleLine={`${
-        access.isSystemAdmin ? "Admin do sistema" : roleLabel(access.role)
-      }${venue.address ? ` · ${venue.address}` : ""}`}
-      logoutAction={doLogout}
-    />
+      userName={currentUser?.name || ""}
+      setup={{
+        hasPricedFields,
+        hasPhone: Boolean(venue.phone),
+        fieldsCount: venue.fields.length,
+      }}
+    >
+      <AdminDayBoard
+        slug={slug}
+        date={date}
+        tab={tab}
+        venue={venueDTO}
+        fields={fieldsDTO}
+        bookings={bookingsDTO}
+        pendingPublic={pendingPublicDTO}
+        weeklySeries={weeklySeriesDTO}
+        classGroups={classGroupsDTO}
+        coaches={coachesDTO}
+        blockedMensalistas={blockedMensalistas}
+        blockedClasses={blockedClasses}
+        dayClosures={dayClosuresDTO}
+        upcomingClosures={upcomingClosuresDTO}
+        today={arenaNow.date}
+        nowMinute={arenaNow.minute}
+        modules={modules}
+        canConfigure={canConfigure}
+        canCreateBookings={canCreateBookings}
+        canConfirmBookings={canConfirmBookings}
+        canManageBookings={canManageBookings}
+        canEditMensalistas={canEditMensalistas}
+        canEditClasses={canEditClasses}
+        events={eventsDTO}
+        canEditEvents={canEditEvents}
+        dayUse={modules.dayuse ? await getDayUseBoard(venue.id, date) : null}
+        saleItems={saleItemsDTO}
+        comandas={comandasDTO}
+        comandaSummaries={comandaSummaries}
+        isSystemAdmin={access.isSystemAdmin}
+        venueName={venue.name}
+        roleLine={`${
+          access.isSystemAdmin ? "Admin do sistema" : roleLabel(access.role)
+        }${venue.address ? ` · ${venue.address}` : ""}`}
+        logoutAction={doLogout}
+      />
+    </AdminOnboardingGate>
   );
 }

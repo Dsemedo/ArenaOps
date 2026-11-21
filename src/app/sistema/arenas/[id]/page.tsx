@@ -54,10 +54,14 @@ export default async function SistemaArenaDetailPage({
     openHour: venue.openHour,
     closeHour: venue.closeHour,
     fieldsCount: venue._count.fields,
+    founderOnboardingCompletedAt: venue.founderOnboardingCompletedAt
+      ? venue.founderOnboardingCompletedAt.toISOString()
+      : null,
     members: venue.members.map((m) => ({
       id: m.id,
       role: m.role,
       roleLabel: isVenueRole(m.role) ? roleLabel(m.role as VenueRole) : m.role,
+      onboardedAt: m.onboardedAt ? m.onboardedAt.toISOString() : null,
       user: m.user,
     })),
     modules,

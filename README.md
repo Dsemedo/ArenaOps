@@ -31,6 +31,12 @@ Login em `/entrar`.
 
 No Neon (dados reais): atualize `schema.prisma` **e** um `.sql` idempotente em `prisma/sql/`, depois `pnpm db:push`. Não use `--accept-data-loss`.
 
+### Onboarding (fundador / dono / gerente)
+
+- **Fundador:** ao criar uma arena em `/sistema`, o formulário é em 2 passos; na página da arena aparece o checklist de handoff (WhatsApp + conferir painel).
+- **Dono / gerente:** no primeiro acesso ao painel, um passo a passo aparece até concluir (`VenueMember.onboardedAt`).
+- SQL: `prisma/sql/20261121_onboarding.sql` (aplicado com `pnpm db:push`). Vínculos e arenas antigos são marcados como já onboardados; só os novos entram no fluxo.
+
 ## Produção (Vercel)
 
 App: **https://www.arenaops.com.br** (o antigo `arenaops-projects.vercel.app` redireciona para cá)

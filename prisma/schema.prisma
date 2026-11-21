@@ -72,6 +72,8 @@ model VenueMember {
   userId    String
   venueId   String
   role      String
+  /// Quando o dono/gerente concluiu o onboarding desta arena (null = ainda não).
+  onboardedAt DateTime?
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   venue     Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
@@ -141,6 +143,8 @@ model Venue {
   classGraceDays     Int      @default(5)
   /// "Recebi o pagamento" na Agenda vale a partir deste dia (yyyy-MM-dd); antes, conta como pago
   paymentTrackingSince String @default(dbgenerated("to_char((now() AT TIME ZONE 'America/Sao_Paulo'::text), 'YYYY-MM-DD'::text)"))
+  /// Quando o fundador concluiu o handoff desta arena (acesso enviado, checklist ok).
+  founderOnboardingCompletedAt DateTime?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   fields       Field[]
