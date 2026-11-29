@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { createBookingAtomic, SlotError } from "./bookings";
 import { SAND_SPORT_LABEL, normalizeSandSport } from "./ball-rental";
-import { addDaysISO, minuteToTime, rangesOverlap, weekdayOf } from "./time";
+import { addDaysISO, formatShortDate, minuteToTime, nowInArenaTimeZone, rangesOverlap, weekdayOf } from "./time";
 import { classHoursError, venueWeekHours, type WeekHours } from "./venue-hours";
 
 /** Até onde olhar reservas avulsas ao gravar um período. */
@@ -48,6 +48,26 @@ type SessionWindow = {
   weekdays: number[];
 };
 
+/** Day use avulso (data única) tem startDate === endDate enquanto ativo. */
+export function isSingleDateSession(session: { startDate: string; endDate: string | null }): boolean {
+  return session.endDate !== null && session.startDate === session.endDate;
+}
+
+export function dayUseSingleDateLabel(dateISO: string): string {
+  return `${WEEKDAY_SHORT[weekdayOf(dateISO)]}, ${formatShortDate(dateISO)}`;
+}
+
+function dayUseConflictWhenLabel(
+  session: { startDate: string; endDate: string | null; weekdays: number[] },
+  filterWeekdays?: number[],
+): string {
+  if (isSingleDateSession(session)) {
+    return dayUseSingleDateLabel(session.startDate);
+  }
+  const days = filterWeekdays ? session.weekdays.filter((d) => filterWeekdays.includes(d)) : session.weekdays;
+  return dayUseWeekdaysLabel(days);
+}
+
 /** O período ocupa este dia? Encerrar mantém até o endDate, incluso. */
 export function dayUseRunsOn(session: SessionWindow, dateISO: string): boolean {
   if (dateISO < session.startDate) return false;
@@ -78,6 +98,8 @@ export function dayUseHoursError(
 
 export type DayUseSessionDTO = {
   id: string;
+  /** Data única quando o day use é avulso (yyyy-MM-dd); null quando é recorrente. */
+  singleDate: string | null;
   weekdays: number[];
   weekdaysLabel: string;
   startMinute: number;
@@ -132,10 +154,12 @@ type SessionRow = {
 
 function toSessionDTO(row: SessionRow): DayUseSessionDTO {
   const fields = [...row.fields].sort((a, b) => a.field.name.localeCompare(b.field.name, "pt-BR"));
+  const singleDate = isSingleDateSession(row) ? row.startDate : null;
   return {
     id: row.id,
+    singleDate,
     weekdays: row.weekdays,
-    weekdaysLabel: dayUseWeekdaysLabel(row.weekdays),
+    weekdaysLabel: singleDate ? dayUseSingleDateLabel(singleDate) : dayUseWeekdaysLabel(row.weekdays),
     startMinute: row.startMinute,
     endMinute: row.endMinute,
     sandSport: row.sandSport,
@@ -280,7 +304,11 @@ export async function syncDayUseSession(sessionId: string, today: string) {
       data: { status: "cancelled", cancelledBy: "arena" },
     });
   }
-  const dates = new Set<string>([today, ...placed.map((b) => b.date)]);
+  const dates = new Set<string>([
+    today,
+    ...(isSingleDateSession(session) ? [session.startDate] : []),
+    ...placed.map((b) => b.date),
+  ]);
   for (const date of dates) {
     if (!dayUseRunsOn(session, date)) continue;
     await ensureDayUseBookingsForDate(session.venueId, date);
@@ -307,7 +335,7 @@ export async function dayUseOverlapError(input: {
       fields: { some: { fieldId: input.fieldId } },
       OR: [{ endDate: null }, { endDate: { gte: input.fromDate } }],
     },
-    select: { weekdays: true, startMinute: true, endMinute: true },
+    select: { startDate: true, endDate: true, weekdays: true, startMinute: true, endMinute: true },
   });
   const hit = sessions.find(
     (s) =>
@@ -315,7 +343,7 @@ export async function dayUseOverlapError(input: {
       rangesOverlap(input.startMinute, input.endMinute, s.startMinute, s.endMinute),
   );
   if (!hit) return null;
-  const days = dayUseWeekdaysLabel(hit.weekdays.filter((d) => input.weekdays.includes(d)));
+  const days = dayUseConflictWhenLabel(hit, input.weekdays);
   return `Esse horário é day use (${days} · ${rangeLabel(hit.startMinute, hit.endMinute)}).`;
 }
 
@@ -330,9 +358,11 @@ export async function dayUseSaveConflicts(input: {
   startMinute: number;
   endMinute: number;
   today: string;
+  singleDate?: string | null;
   excludeSessionId?: string;
 }): Promise<string | null> {
-  const horizonEnd = addDaysISO(input.today, HORIZON_DAYS);
+  const windowStart = input.singleDate ?? input.today;
+  const windowEnd = input.singleDate ?? addDaysISO(input.today, HORIZON_DAYS);
   const hits: ConflictHit[] = [];
 
   const [classes, series, bookings, sessions] = await Promise.all([
@@ -342,7 +372,8 @@ export async function dayUseSaveConflicts(input: {
         fieldId: { in: input.fieldIds },
         active: true,
         weekdays: { hasSome: input.weekdays },
-        OR: [{ endDate: null }, { endDate: { gte: input.today } }],
+        startDate: { lte: windowEnd },
+        OR: [{ endDate: null }, { endDate: { gte: windowStart } }],
       },
       select: { name: true, fieldId: true, weekdays: true, startMinute: true, endMinute: true },
     }),
@@ -351,8 +382,8 @@ export async function dayUseSaveConflicts(input: {
         fieldId: { in: input.fieldIds },
         active: true,
         weekday: { in: input.weekdays },
-        startDate: { lte: horizonEnd },
-        OR: [{ endDate: null }, { endDate: { gte: input.today } }],
+        startDate: { lte: windowEnd },
+        OR: [{ endDate: null }, { endDate: { gte: windowStart } }],
       },
       select: { responsibleName: true, fieldId: true, weekday: true, startMinute: true, endMinute: true },
     }),
@@ -360,7 +391,7 @@ export async function dayUseSaveConflicts(input: {
       where: {
         fieldId: { in: input.fieldIds },
         status: "confirmed",
-        date: { gte: input.today, lte: horizonEnd },
+        date: { gte: windowStart, lte: windowEnd },
         classId: null,
         seriesId: null,
         dayUseSessionId: null,
@@ -375,7 +406,8 @@ export async function dayUseSaveConflicts(input: {
         id: input.excludeSessionId ? { not: input.excludeSessionId } : undefined,
         weekdays: { hasSome: input.weekdays },
         fields: { some: { fieldId: { in: input.fieldIds } } },
-        OR: [{ endDate: null }, { endDate: { gte: input.today } }],
+        startDate: { lte: windowEnd },
+        OR: [{ endDate: null }, { endDate: { gte: windowStart } }],
       },
       include: { fields: { select: { fieldId: true } } },
     }),
@@ -407,12 +439,16 @@ export async function dayUseSaveConflicts(input: {
     });
   }
   for (const s of sessions) {
-    if (!s.weekdays.some((d) => input.weekdays.includes(d)) || !overlaps(s.startMinute, s.endMinute)) continue;
+    if (input.singleDate) {
+      if (!dayUseRunsOn(s, input.singleDate) || !overlaps(s.startMinute, s.endMinute)) continue;
+    } else {
+      if (!s.weekdays.some((d) => input.weekdays.includes(d)) || !overlaps(s.startMinute, s.endMinute)) continue;
+    }
     for (const link of s.fields) {
       if (!input.fieldIds.includes(link.fieldId)) continue;
       hits.push({
         where: where(link.fieldId),
-        label: `day use · ${dayUseWeekdaysLabel(s.weekdays.filter((d) => input.weekdays.includes(d)))} · ${rangeLabel(s.startMinute, s.endMinute)}`,
+        label: `day use · ${dayUseConflictWhenLabel(s, input.weekdays)} · ${rangeLabel(s.startMinute, s.endMinute)}`,
       });
     }
   }
@@ -424,11 +460,11 @@ export async function dayUseSaveConflicts(input: {
 }
 
 export async function getDayUseBoard(venueId: string, dateISO: string): Promise<DayUseBoard> {
+  const today = nowInArenaTimeZone().date;
   const [rows, checkIns, placed, dayBookings] = await Promise.all([
     prisma.dayUseSession.findMany({
       where: {
         venueId,
-        startDate: { lte: dateISO },
         OR: [{ active: true }, { endDate: { gte: dateISO } }],
       },
       include: sessionInclude,
@@ -492,7 +528,7 @@ export async function getDayUseBoard(venueId: string, dateISO: string): Promise<
         totalCents: list.reduce((n, c) => n + c.amountCents, 0),
       };
     }),
-    active: rows.filter((s) => s.active).map(toSessionDTO),
+    active: rows.filter((s) => s.active && (!s.endDate || s.endDate >= today)).map(toSessionDTO),
     blocked,
   };
 }
@@ -514,7 +550,7 @@ export async function dayUseConflictLabels(input: {
       fields: { some: { fieldId: input.fieldId } },
       OR: [{ endDate: null }, { endDate: { gte: input.today } }],
     },
-    select: { weekdays: true, startMinute: true, endMinute: true },
+    select: { startDate: true, endDate: true, weekdays: true, startMinute: true, endMinute: true },
   });
   return sessions
     .filter(
@@ -524,7 +560,7 @@ export async function dayUseConflictLabels(input: {
     )
     .map((s) => ({
       name: "Day use",
-      label: `${dayUseWeekdaysLabel(s.weekdays.filter((d) => input.weekdays.includes(d)))} · ${rangeLabel(s.startMinute, s.endMinute)}`,
+      label: `${dayUseConflictWhenLabel(s, input.weekdays)} · ${rangeLabel(s.startMinute, s.endMinute)}`,
     }));
 }
 

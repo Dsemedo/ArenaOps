@@ -382,6 +382,7 @@ export function AdminDayBoard({
         <AdminDayUsePanel
           slug={slug}
           date={date}
+          today={today}
           fields={fields}
           board={dayUse}
           canEdit={canConfigure}

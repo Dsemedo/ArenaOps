@@ -15,7 +15,8 @@ import { PAYMENT_METHODS } from "@/lib/payment";
 import { formatDateLabel, minuteToTime } from "@/lib/time";
 import { WEEK_ORDER } from "@/lib/venue-hours";
 import type { FieldDTO } from "./admin-panels";
-import { Button, Input, Select } from "./ui";
+import { DateField } from "./date-field";
+import { Badge, Button, Input, Select } from "./ui";
 
 const WEEKDAY_LABEL = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const RECEIVED = PAYMENT_METHODS.filter((m) => m.value !== "unpaid" && m.value !== "mercadopago");
@@ -23,6 +24,7 @@ const RECEIVED = PAYMENT_METHODS.filter((m) => m.value !== "unpaid" && m.value !
 export function AdminDayUsePanel({
   slug,
   date,
+  today,
   fields,
   board,
   canEdit,
@@ -30,11 +32,13 @@ export function AdminDayUsePanel({
 }: {
   slug: string;
   date: string;
+  today?: string;
   fields: FieldDTO[];
   board: DayUseBoard;
   canEdit: boolean;
   canCheckIn: boolean;
 }) {
+  const effectiveToday = today ?? date;
   const sand = fields.filter((f) => f.active && f.category === "areia");
   const [editing, setEditing] = useState<DayUseSessionDTO | null>(null);
   const [creating, setCreating] = useState(false);
@@ -92,7 +96,10 @@ export function AdminDayUsePanel({
         )}
         {(creating || editing) && canEdit && (
           <SessionForm
+            key={editing?.id ?? "new"}
             slug={slug}
+            date={date}
+            today={effectiveToday}
             fields={sand}
             session={editing}
             onClose={() => {
@@ -107,9 +114,14 @@ export function AdminDayUsePanel({
           <ul className="space-y-2">
             {board.active.map((session) => (
               <li key={session.id} className="rounded-2xl border border-line bg-white/80 p-3">
-                <p className="font-semibold text-ink">
-                  {session.weekdaysLabel} · {minuteToTime(session.startMinute)}–{minuteToTime(session.endMinute)}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-ink">
+                    {session.weekdaysLabel} · {minuteToTime(session.startMinute)}–{minuteToTime(session.endMinute)}
+                  </p>
+                  <Badge tone={session.singleDate ? "warning" : "lime"}>
+                    {session.singleDate ? "Avulso" : "Recorrente"}
+                  </Badge>
+                </div>
                 <p className="text-sm text-muted">
                   {session.fieldNames.join(", ")} · {session.sportLabel}
                 </p>
@@ -121,7 +133,7 @@ export function AdminDayUsePanel({
                     <Button type="button" variant="secondary" onClick={() => setEditing(session)}>
                       Editar
                     </Button>
-                    <EndButton slug={slug} sessionId={session.id} />
+                    <EndButton slug={slug} sessionId={session.id} isSingleDate={session.singleDate !== null} />
                   </div>
                 )}
               </li>
@@ -265,11 +277,15 @@ function CheckInForm({ slug, date, session }: { slug: string; date: string; sess
 
 function SessionForm({
   slug,
+  date,
+  today,
   fields,
   session,
   onClose,
 }: {
   slug: string;
+  date: string;
+  today: string;
   fields: FieldDTO[];
   session: DayUseSessionDTO | null;
   onClose: () => void;
@@ -277,6 +293,10 @@ function SessionForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"recurring" | "single">(session?.singleDate ? "single" : "recurring");
+  const [singleDate, setSingleDate] = useState<string>(
+    session?.singleDate ?? (date >= today ? date : today),
+  );
   const [days, setDays] = useState<number[]>(session?.weekdays ?? [6]);
   const [fieldIds, setFieldIds] = useState<string[]>(session?.fieldIds ?? []);
 
@@ -287,7 +307,13 @@ function SessionForm({
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
         if (session) fd.set("sessionId", session.id);
-        for (const day of days) fd.append("weekday", String(day));
+        fd.set("mode", mode);
+        if (mode === "single") {
+          fd.set("singleDate", singleDate);
+        } else {
+          fd.delete("singleDate");
+          for (const day of days) fd.append("weekday", String(day));
+        }
         for (const id of fieldIds) fd.append("fieldId", id);
         setError(null);
         startTransition(async () => {
@@ -302,31 +328,65 @@ function SessionForm({
       }}
     >
       <p className="font-semibold text-ink">{session ? "Editar período" : "Novo período"}</p>
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-ink">Dias</legend>
-        <div className="flex flex-wrap gap-2">
-          {WEEK_ORDER.map((day) => (
-            <label
-              key={day}
-              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-sm font-semibold ${
-                days.includes(day) ? "border-turf bg-turf text-on-turf" : "border-line bg-white text-ink"
+      <div className="space-y-1.5">
+        <span className="block text-sm font-medium text-ink">Frequência</span>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { value: "recurring" as const, label: "Recorrente" },
+            { value: "single" as const, label: "Dia específico (avulso)" },
+          ].map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={mode === option.value}
+              onClick={() => setMode(option.value)}
+              className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                mode === option.value
+                  ? "border-turf bg-turf text-on-turf"
+                  : "border-line bg-white text-ink hover:border-turf/40"
               }`}
             >
-              <input
-                type="checkbox"
-                className="sr-only"
-                checked={days.includes(day)}
-                onChange={() =>
-                  setDays((current) =>
-                    current.includes(day) ? current.filter((d) => d !== day) : [...current, day],
-                  )
-                }
-              />
-              {WEEKDAY_LABEL[day]}
-            </label>
+              {option.label}
+            </button>
           ))}
         </div>
-      </fieldset>
+      </div>
+      {mode === "recurring" ? (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-ink">Dias da semana</legend>
+          <div className="flex flex-wrap gap-2">
+            {WEEK_ORDER.map((day) => (
+              <label
+                key={day}
+                className={`cursor-pointer rounded-xl border px-3 py-1.5 text-sm font-semibold ${
+                  days.includes(day) ? "border-turf bg-turf text-on-turf" : "border-line bg-white text-ink"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={days.includes(day)}
+                  onChange={() =>
+                    setDays((current) =>
+                      current.includes(day) ? current.filter((d) => d !== day) : [...current, day],
+                    )
+                  }
+                />
+                {WEEKDAY_LABEL[day]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <DateField
+          label="Data"
+          name="singleDate"
+          value={singleDate}
+          today={today}
+          minDate={today}
+          onChange={setSingleDate}
+        />
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Input
           label="Início"
@@ -391,7 +451,11 @@ function SessionForm({
         <Button type="button" variant="secondary" className="flex-1" disabled={pending} onClick={onClose}>
           Cancelar
         </Button>
-        <Button type="submit" className="flex-1" disabled={pending || days.length === 0 || fieldIds.length === 0}>
+        <Button
+          type="submit"
+          className="flex-1"
+          disabled={pending || (mode === "recurring" ? days.length === 0 : !singleDate) || fieldIds.length === 0}
+        >
           {pending ? "Salvando…" : "Salvar"}
         </Button>
       </div>
@@ -399,7 +463,15 @@ function SessionForm({
   );
 }
 
-function EndButton({ slug, sessionId }: { slug: string; sessionId: string }) {
+function EndButton({
+  slug,
+  sessionId,
+  isSingleDate,
+}: {
+  slug: string;
+  sessionId: string;
+  isSingleDate: boolean;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -411,7 +483,10 @@ function EndButton({ slug, sessionId }: { slug: string; sessionId: string }) {
         className="text-danger"
         disabled={pending}
         onClick={() => {
-          if (!confirm("Encerrar este day use? Ele sai da agenda a partir de amanhã.")) return;
+          const message = isSingleDate
+            ? "Cancelar este day use avulso? As quadras ficam livres nessa data."
+            : "Encerrar este day use? Ele sai da agenda a partir de amanhã.";
+          if (!confirm(message)) return;
           setError(null);
           startTransition(async () => {
             const result = await endDayUseSessionAction(slug, sessionId);

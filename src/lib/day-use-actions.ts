@@ -5,7 +5,7 @@ import { prisma } from "./db";
 import { requireVenueAccess, type VenueRole } from "./auth";
 import { isVenueModuleEnabled } from "./venue-modules";
 import { canonicalPhone, phoneKey } from "./phone";
-import { isISODate, nowInArenaTimeZone, timeToMinute } from "./time";
+import { isISODate, nowInArenaTimeZone, timeToMinute, weekdayOf } from "./time";
 import { linkCustomer } from "./customer-link";
 import { normalizeSandSport } from "./ball-rental";
 import {
@@ -14,6 +14,7 @@ import {
   dayUseRunsOn,
   dayUseSaveConflicts,
   isDayUseKind,
+  isSingleDateSession,
   parseDayUsePrice,
   syncDayUseSession,
   type DayUseKind,
@@ -51,9 +52,32 @@ export async function saveDayUseSessionAction(slug: string, formData: FormData) 
   if (!opened.ok) return opened;
   const { access } = opened;
 
-  const weekdays = parseWeekdays(formData);
+  const today = nowInArenaTimeZone().date;
+  const modeRaw = formData.get("mode");
+  const singleDateRaw = formData.get("singleDate");
+  const isSingleMode =
+    modeRaw === "single" ||
+    (modeRaw !== "recurring" && typeof singleDateRaw === "string" && singleDateRaw.trim() !== "");
+
+  let singleDate: string | null = null;
+  let weekdays: number[] | null = null;
+
+  if (isSingleMode) {
+    const candidate = typeof singleDateRaw === "string" ? singleDateRaw.trim() : "";
+    if (!isISODate(candidate)) {
+      return { ok: false as const, error: "Escolha uma data válida para o day use" };
+    }
+    if (candidate < today) {
+      return { ok: false as const, error: "Escolha uma data de hoje em diante" };
+    }
+    singleDate = candidate;
+    weekdays = [weekdayOf(candidate)];
+  } else {
+    weekdays = parseWeekdays(formData);
+    if (!weekdays) return { ok: false as const, error: "Escolha pelo menos um dia da semana" };
+  }
+
   const minutes = parseMinutes(formData);
-  if (!weekdays) return { ok: false as const, error: "Escolha pelo menos um dia da semana" };
   if (!minutes) return { ok: false as const, error: "Horário inválido — o fim precisa ser depois do início" };
 
   const visitor = parseDayUsePrice(formData.get("visitorPrice"), "Valor do visitante");
@@ -89,15 +113,15 @@ export async function saveDayUseSessionAction(slug: string, formData: FormData) 
 
   const sessionIdRaw = formData.get("sessionId");
   const sessionId = typeof sessionIdRaw === "string" && sessionIdRaw.length > 0 ? sessionIdRaw : null;
+  let current: { id: string; startDate: string; endDate: string | null } | null = null;
   if (sessionId) {
-    const current = await prisma.dayUseSession.findFirst({
+    current = await prisma.dayUseSession.findFirst({
       where: { id: sessionId, venueId: access.venueId, active: true },
-      select: { id: true },
+      select: { id: true, startDate: true, endDate: true },
     });
     if (!current) return { ok: false as const, error: "Período não encontrado" };
   }
 
-  const today = nowInArenaTimeZone().date;
   const conflict = await dayUseSaveConflicts({
     venueId: access.venueId,
     fieldIds,
@@ -106,9 +130,14 @@ export async function saveDayUseSessionAction(slug: string, formData: FormData) 
     startMinute: minutes.startMinute,
     endMinute: minutes.endMinute,
     today,
+    singleDate,
     excludeSessionId: sessionId ?? undefined,
   });
   if (conflict) return { ok: false as const, error: conflict };
+
+  const startDate =
+    singleDate ?? (current && current.endDate === null && current.startDate <= today ? current.startDate : today);
+  const endDate = singleDate;
 
   const data = {
     weekdays,
@@ -117,6 +146,8 @@ export async function saveDayUseSessionAction(slug: string, formData: FormData) 
     sandSport,
     visitorPriceCents: visitor.cents,
     studentPriceCents: student.cents,
+    startDate,
+    endDate,
   };
 
   let id = sessionId;
@@ -131,7 +162,6 @@ export async function saveDayUseSessionAction(slug: string, formData: FormData) 
       data: {
         ...data,
         venueId: access.venueId,
-        startDate: today,
         fields: { create: fieldIds.map((fieldId) => ({ fieldId })) },
       },
       select: { id: true },
@@ -153,14 +183,15 @@ export async function endDayUseSessionAction(slug: string, sessionId: string) {
   }
   const session = await prisma.dayUseSession.findFirst({
     where: { id: sessionId, venueId: opened.access.venueId, active: true },
-    select: { id: true },
+    select: { id: true, startDate: true, endDate: true },
   });
   if (!session) return { ok: false as const, error: "Período não encontrado" };
 
   const today = nowInArenaTimeZone().date;
+  const single = isSingleDateSession(session);
   await prisma.dayUseSession.update({
     where: { id: session.id },
-    data: { active: false, endDate: today },
+    data: { active: false, endDate: single ? null : today },
   });
   await syncDayUseSession(session.id, today);
   revalidatePath(`/a/${slug}/admin`);
