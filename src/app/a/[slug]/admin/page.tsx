@@ -349,6 +349,7 @@ export default async function AdminPage({
     fieldName: fieldNameById.get(b.fieldId),
     eventId: b.eventId,
     classId: b.classId,
+    dayUseSessionId: b.dayUseSessionId,
     historyFlag: historyFlags[b.id] ?? null,
     createdByName: b.createdBy?.name ?? null,
     paidByName: b.paidBy?.name ?? null,

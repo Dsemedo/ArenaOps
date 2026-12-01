@@ -96,6 +96,12 @@ export function dayUseHoursError(
   return classHoursError(venueWeekHours(venue), weekdays, startMinute, endMinute);
 }
 
+export type DayUseUpcomingDate = {
+  date: string;
+  label: string;
+  count: number;
+};
+
 export type DayUseSessionDTO = {
   id: string;
   /** Data única quando o day use é avulso (yyyy-MM-dd); null quando é recorrente. */
@@ -111,6 +117,7 @@ export type DayUseSessionDTO = {
   active: boolean;
   fieldIds: string[];
   fieldNames: string[];
+  upcomingDates: DayUseUpcomingDate[];
 };
 
 export type DayUseCheckInDTO = {
@@ -122,6 +129,7 @@ export type DayUseCheckInDTO = {
   kindLabel: string;
   amountCents: number;
   paymentMethod: string | null;
+  paid: boolean;
 };
 
 export type DayUseBlockedField = {
@@ -132,9 +140,16 @@ export type DayUseBlockedField = {
 
 export type DayUseBoard = {
   /** Períodos que ocupam a data aberta na agenda, com a lista de quem entrou. */
-  today: { session: DayUseSessionDTO; checkIns: DayUseCheckInDTO[]; totalCents: number }[];
+  today: {
+    session: DayUseSessionDTO;
+    checkIns: DayUseCheckInDTO[];
+    totalCents: number;
+    pendingCents: number;
+  }[];
   /** Períodos ainda em vigor, para editar. */
   active: DayUseSessionDTO[];
+  /** Próximas datas com day use, para alternar rápido e cadastrar quem vai em cada dia. */
+  upcomingDates: DayUseUpcomingDate[];
   blocked: DayUseBlockedField[];
 };
 
@@ -152,7 +167,34 @@ type SessionRow = {
   fields: { fieldId: string; field: { id: string; name: string } }[];
 };
 
-function toSessionDTO(row: SessionRow): DayUseSessionDTO {
+function computeSessionUpcomingDates(
+  row: SessionRow,
+  today: string,
+  countsBySessionDate: Map<string, number>,
+  limit = 6,
+): DayUseUpcomingDate[] {
+  if (!row.active) return [];
+  if (row.endDate && row.endDate < today) return [];
+  const out: DayUseUpcomingDate[] = [];
+  const start = row.startDate > today ? row.startDate : today;
+  for (let i = 0; i <= HORIZON_DAYS && out.length < limit; i++) {
+    const d = addDaysISO(start, i);
+    if (row.endDate && d > row.endDate) break;
+    if (!dayUseRunsOn(row, d)) continue;
+    out.push({
+      date: d,
+      label: dayUseSingleDateLabel(d),
+      count: countsBySessionDate.get(`${row.id}|${d}`) ?? 0,
+    });
+  }
+  return out;
+}
+
+function toSessionDTO(
+  row: SessionRow,
+  today: string,
+  countsBySessionDate: Map<string, number>,
+): DayUseSessionDTO {
   const fields = [...row.fields].sort((a, b) => a.field.name.localeCompare(b.field.name, "pt-BR"));
   const singleDate = isSingleDateSession(row) ? row.startDate : null;
   return {
@@ -169,6 +211,7 @@ function toSessionDTO(row: SessionRow): DayUseSessionDTO {
     active: row.active,
     fieldIds: fields.map((f) => f.fieldId),
     fieldNames: fields.map((f) => f.field.name),
+    upcomingDates: computeSessionUpcomingDates(row, today, countsBySessionDate),
   };
 }
 
@@ -461,7 +504,8 @@ export async function dayUseSaveConflicts(input: {
 
 export async function getDayUseBoard(venueId: string, dateISO: string): Promise<DayUseBoard> {
   const today = nowInArenaTimeZone().date;
-  const [rows, checkIns, placed, dayBookings] = await Promise.all([
+  const horizonEnd = addDaysISO(today, HORIZON_DAYS);
+  const [rows, checkIns, placed, dayBookings, upcomingCounts] = await Promise.all([
     prisma.dayUseSession.findMany({
       where: {
         venueId,
@@ -482,7 +526,19 @@ export async function getDayUseBoard(venueId: string, dateISO: string): Promise<
       where: { date: dateISO, status: "confirmed", dayUseSessionId: null },
       select: { fieldId: true, startMinute: true, endMinute: true, responsibleName: true },
     }),
+    prisma.dayUseCheckIn.groupBy({
+      by: ["sessionId", "date"],
+      where: { venueId, voidedAt: null, date: { gte: today, lte: horizonEnd } },
+      _count: { _all: true },
+    }),
   ]);
+
+  const countsBySessionDate = new Map<string, number>();
+  const countsByDate = new Map<string, number>();
+  for (const g of upcomingCounts) {
+    countsBySessionDate.set(`${g.sessionId}|${g.date}`, g._count._all);
+    countsByDate.set(g.date, (countsByDate.get(g.date) ?? 0) + g._count._all);
+  }
 
   const running = rows.filter((s) => dayUseRunsOn(s, dateISO));
   const placedKeys = new Set(placed.map((b) => `${b.dayUseSessionId}|${b.fieldId}`));
@@ -506,6 +562,7 @@ export async function getDayUseBoard(venueId: string, dateISO: string): Promise<
 
   const bySession = new Map<string, DayUseCheckInDTO[]>();
   for (const c of checkIns) {
+    const paid = c.amountCents === 0 || (c.paymentMethod !== null && c.paymentMethod !== "unpaid");
     const dto: DayUseCheckInDTO = {
       id: c.id,
       sessionId: c.sessionId,
@@ -515,20 +572,37 @@ export async function getDayUseBoard(venueId: string, dateISO: string): Promise<
       kindLabel: dayUseKindLabel(c.kind),
       amountCents: c.amountCents,
       paymentMethod: c.paymentMethod,
+      paid,
     };
     bySession.set(c.sessionId, [...(bySession.get(c.sessionId) ?? []), dto]);
+  }
+
+  const activeRows = rows.filter((s) => s.active && (!s.endDate || s.endDate >= today));
+  const active = activeRows.map((s) => toSessionDTO(s, today, countsBySessionDate));
+
+  const upcomingDates: DayUseUpcomingDate[] = [];
+  for (let i = 0; i <= HORIZON_DAYS && upcomingDates.length < 8; i++) {
+    const d = addDaysISO(today, i);
+    if (!activeRows.some((s) => dayUseRunsOn(s, d))) continue;
+    upcomingDates.push({
+      date: d,
+      label: dayUseSingleDateLabel(d),
+      count: countsByDate.get(d) ?? 0,
+    });
   }
 
   return {
     today: running.map((session) => {
       const list = bySession.get(session.id) ?? [];
       return {
-        session: toSessionDTO(session),
+        session: toSessionDTO(session, today, countsBySessionDate),
         checkIns: list,
-        totalCents: list.reduce((n, c) => n + c.amountCents, 0),
+        totalCents: list.filter((c) => c.paid).reduce((n, c) => n + c.amountCents, 0),
+        pendingCents: list.filter((c) => !c.paid).reduce((n, c) => n + c.amountCents, 0),
       };
     }),
-    active: rows.filter((s) => s.active && (!s.endDate || s.endDate >= today)).map(toSessionDTO),
+    active,
+    upcomingDates,
     blocked,
   };
 }

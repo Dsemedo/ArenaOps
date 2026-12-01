@@ -12,8 +12,10 @@ import { Badge, Button, Input, Select, Textarea } from "./ui";
 import { CustomerFields } from "./customer-fields";
 import { WhatsAppIcon } from "./whatsapp-icon";
 import { ClassStudents, classStudentActions } from "./class-students";
+import { DayUseSessionCheckIns } from "./admin-day-use";
 import { AgendaGrid } from "./agenda-grid";
 import { PAY_STATE_LABEL, bookingPayState, type BookingPayState } from "@/lib/booking-payment";
+import type { DayUseBoard } from "@/lib/day-use";
 import type { ClassGroupDTO } from "./admin-classes";
 import {
   minuteToTime,
@@ -106,6 +108,8 @@ export type BookingDTO = {
   eventId?: string | null;
   /** Aula de uma turma */
   classId?: string | null;
+  /** Período de day use */
+  dayUseSessionId?: string | null;
   /** Módulo Clientes: o que aconteceu na última reserva anterior da pessoa */
   historyFlag?: CustomerFlag | null;
   /** Usuário do painel que marcou (null = pelo link, turma, evento ou reserva antiga) */
@@ -555,6 +559,8 @@ export function AdminSchedule({
   canManageBookings = false,
   canEditMensalistas = false,
   classGroups,
+  dayUse = null,
+  onOpenDayUse,
   today,
   nowMinute = 0,
   onGridChange,
@@ -563,6 +569,9 @@ export function AdminSchedule({
   onGridChange?: (grid: boolean) => void;
   /** Módulo Turmas: aulas de turma cobrada pela arena mostram os alunos e as mensalidades */
   classGroups?: ClassGroupDTO[];
+  /** Módulo Day use: lista de participantes do dia para exibir e lançar direto pela Agenda */
+  dayUse?: DayUseBoard | null;
+  onOpenDayUse?: () => void;
   /** Data de hoje no fuso da arena */
   today?: string;
   /** Minuto do dia agora, no fuso da arena */
@@ -687,6 +696,10 @@ export function AdminSchedule({
     const group = b.classId ? classGroups?.find((c) => c.id === b.classId) : undefined;
     if (group) return CLASS_MODALITY_LABEL[normalizeClassModality(group.modality) ?? "outro"];
     return sandSportLabel(b.sandSport);
+  }
+  function dayUseEntryOf(b: BookingDTO) {
+    if (b.recurrence !== "dayuse" || !b.dayUseSessionId || !dayUse) return undefined;
+    return dayUse.today.find((t) => t.session.id === b.dayUseSessionId);
   }
 
   const showGrid = view === "grid" && activeFields.length > 1;
@@ -887,6 +900,7 @@ export function AdminSchedule({
               heightPx={heightPx}
               sport={sportOf(b)}
               comanda={comandaSummaries?.[comandaKey(b)]}
+              dayUseEntry={dayUseEntryOf(b)}
             />
           )}
         />
@@ -956,6 +970,7 @@ export function AdminSchedule({
                     payStateOf={payStateOf}
                     isPast={isPast}
                     sportOf={sportOf}
+                    dayUseEntryOf={dayUseEntryOf}
                     onBookingClick={setSelected}
                     onGapClick={(g) =>
                       openMarcar({
@@ -1000,6 +1015,8 @@ export function AdminSchedule({
           onOpenComanda={onOpenComanda}
           onOpenCustomer={onOpenCustomer}
           classGroup={selected.classId ? classGroups?.find((c) => c.id === selected.classId) : undefined}
+          dayUseEntry={dayUseEntryOf(selected)}
+          onOpenDayUse={onOpenDayUse}
           today={today}
           payState={payStateOf(selected)}
           chargeable={
@@ -1016,6 +1033,16 @@ export function AdminSchedule({
 }
 
 type ClosedBlock = { startMinute: number; endMinute: number; wholeDay: boolean; reason: string | null };
+type DayUseTodayEntry = DayUseBoard["today"][number];
+
+function dayUseSummaryLine(entry: DayUseTodayEntry | undefined, sport: string | null) {
+  if (!entry) return sport ?? "";
+  const count = entry.checkIns.length;
+  const people = count === 0 ? "0 pessoas neste dia" : `${count} ${count === 1 ? "pessoa" : "pessoas"}`;
+  const received = entry.totalCents > 0 ? formatBRL(entry.totalCents) : null;
+  const pending = entry.pendingCents > 0 ? `${formatBRL(entry.pendingCents)} a receber` : null;
+  return [people, received, pending, sport].filter(Boolean).join(" · ");
+}
 
 function Timeline({
   bookings,
@@ -1027,10 +1054,12 @@ function Timeline({
   payStateOf,
   isPast,
   sportOf,
+  dayUseEntryOf,
   onBookingClick,
   onGapClick,
 }: {
   sportOf: (b: BookingDTO) => string | null;
+  dayUseEntryOf?: (b: BookingDTO) => DayUseTodayEntry | undefined;
   isPast: (b: BookingDTO) => boolean;
   bookings: BookingDTO[];
   gaps: { startMinute: number; endMinute: number }[];
@@ -1106,7 +1135,13 @@ function Timeline({
         const waMessage = `Olá ${b.responsibleName}! Aqui é da Arena ${venueName} — sobre seu horário ${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}.`;
         const state = payStateOf(b);
         const payLabel = payStateLabel(b, state);
-        const line = bookingPaymentLine(b, state, sportOf(b));
+        const sport = sportOf(b);
+        const dayUseEntry = dayUseEntryOf?.(b);
+        const line = b.recurrence === "dayuse" ? dayUseSummaryLine(dayUseEntry, sport) : bookingPaymentLine(b, state, sport);
+        const dayUseNames =
+          b.recurrence === "dayuse" && dayUseEntry && dayUseEntry.checkIns.length > 0
+            ? dayUseEntry.checkIns.map((c) => c.name).join(", ")
+            : null;
         return (
           <li key={b.id} className="flex gap-1.5">
             <button
@@ -1155,12 +1190,14 @@ function Timeline({
                   )}
                   <span className="min-w-0 truncate">{line}</span>
                 </span>
-                {(b.customerPhone || b.notes?.trim()) && (
+                {dayUseNames ? (
+                  <span className="mt-0.5 block truncate text-xs text-muted">{dayUseNames}</span>
+                ) : (b.customerPhone || b.notes?.trim()) ? (
                   <span className="mt-0.5 hidden text-xs text-muted sm:block">
                     {b.customerPhone}
                     {b.notes?.trim() ? ` · ${b.notes}` : ""}
                   </span>
-                )}
+                ) : null}
               </span>
             </button>
             <WhatsAppLink
@@ -1188,6 +1225,7 @@ function GridBookingCard({
   heightPx,
   sport,
   comanda,
+  dayUseEntry,
 }: {
   b: BookingDTO;
   state: BookingPayState;
@@ -1196,6 +1234,7 @@ function GridBookingCard({
   /** Modalidade (só na areia) */
   sport: string | null;
   comanda?: ComandaSummary;
+  dayUseEntry?: DayUseTodayEntry;
 }) {
   const time = `${minuteToTime(b.startMinute)}–${minuteToTime(b.endMinute)}`;
   const payLabel = payStateLabel(b, state);
@@ -1211,12 +1250,19 @@ function GridBookingCard({
             : null;
   const compact = heightPx < 44;
   const who = b.eventId && b.customerName ? b.customerName : b.responsibleName;
+  const dayUseShort = dayUseEntry
+    ? dayUseEntry.checkIns.length === 0
+      ? "0 pessoas"
+      : `${dayUseEntry.checkIns.length} ${dayUseEntry.checkIns.length === 1 ? "pessoa" : "pessoas"}${
+          dayUseEntry.totalCents > 0 ? ` · ${formatBRL(dayUseEntry.totalCents)}` : ""
+        }`
+    : null;
   return (
     <span
       className={`flex h-full flex-col overflow-hidden rounded-lg border px-2 py-1 text-xs leading-tight transition hover:brightness-[0.98] ${PAY_STATE_STYLE[state].card} ${
         past ? "opacity-55" : ""
       }`}
-      title={[time, who, sport].filter(Boolean).join(" · ")}
+      title={[time, who, dayUseShort, sport].filter(Boolean).join(" · ")}
     >
       {compact ? (
         <span className="truncate">
@@ -1238,13 +1284,13 @@ function GridBookingCard({
           <span className="mt-0.5 truncate text-[13px] font-semibold">
             <BookingTitle b={b} />
           </span>
-          {heightPx >= 56 && (sport || payLabel || b.priceCents !== null) && (
+          {heightPx >= 56 && (sport || payLabel || b.priceCents !== null || dayUseShort) && (
             <span className="mt-0.5 truncate text-[11px] font-semibold">
               {sport && <span className="text-turf">{sport}</span>}
-              {(payLabel || b.priceCents !== null) && (
+              {(dayUseShort || payLabel || b.priceCents !== null) && (
                 <span className={PAY_STATE_STYLE[state].text || "text-muted"}>
                   {sport ? " · " : ""}
-                  {[payLabel, b.priceCents !== null ? formatBRL(b.priceCents) : null].filter(Boolean).join(" · ")}
+                  {dayUseShort ?? [payLabel, b.priceCents !== null ? formatBRL(b.priceCents) : null].filter(Boolean).join(" · ")}
                 </span>
               )}
             </span>
@@ -1622,6 +1668,8 @@ function BookingDetailSheet({
   onOpenComanda,
   onOpenCustomer,
   classGroup,
+  dayUseEntry,
+  onOpenDayUse,
   today,
   payState = "none",
   chargeable = true,
@@ -1646,6 +1694,9 @@ function BookingDetailSheet({
   onOpenCustomer?: (b: BookingDTO) => void;
   /** Turma desta aula (se for de turma) */
   classGroup?: ClassGroupDTO;
+  /** Dados do day use desta data (se for day use) */
+  dayUseEntry?: DayUseTodayEntry;
+  onOpenDayUse?: () => void;
   today?: string;
   canRegisterClassPayments?: boolean;
   onClose: () => void;
@@ -1868,7 +1919,9 @@ function BookingDetailSheet({
             {booking.ballRentalCents !== null && <BallRentalTag />}
             {booking.awaitingConfirmation && <AwaitingConfirmationTag />}
             {booking.notRealized && <NotRealizedTag />}
-            {!chargeable && <PaymentTag method={booking.paymentMethod} paymentStatus={booking.paymentStatus} />}
+            {!chargeable && booking.recurrence !== "dayuse" && (
+              <PaymentTag method={booking.paymentMethod} paymentStatus={booking.paymentStatus} />
+            )}
           </div>
           <p className="mt-1.5 font-sans text-sm font-semibold tabular-nums text-turf">
             {minuteToTime(booking.startMinute)} – {minuteToTime(booking.endMinute)}
@@ -1919,12 +1972,14 @@ function BookingDetailSheet({
                 </dd>
               </div>
             )}
-            <div className="pt-0.5">
-              <dt className="text-muted">Observações</dt>
-              <dd className="mt-0.5 text-ink">
-                {booking.notes?.trim() ? booking.notes : "Sem observações"}
-              </dd>
-            </div>
+            {booking.recurrence !== "dayuse" && (
+              <div className="pt-0.5">
+                <dt className="text-muted">Observações</dt>
+                <dd className="mt-0.5 text-ink">
+                  {booking.notes?.trim() ? booking.notes : "Sem observações"}
+                </dd>
+              </div>
+            )}
           </dl>
           {booking.createdByName && (
             <p className="mt-2.5 border-t border-line pt-2 text-xs text-muted">
@@ -2070,9 +2125,37 @@ function BookingDetailSheet({
         )}
 
         {booking.recurrence === "dayuse" ? (
-          <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
-            Este horário está separado para day use. Quem pagou entra na aba Day use.
-          </p>
+          <div className="space-y-3">
+            {dayUseEntry ? (
+              <DayUseSessionCheckIns
+                slug={slug}
+                date={booking.date}
+                session={dayUseEntry.session}
+                checkIns={dayUseEntry.checkIns}
+                totalCents={dayUseEntry.totalCents}
+                pendingCents={dayUseEntry.pendingCents}
+                canCheckIn={canRegisterClassPayments}
+                showHeader={false}
+              />
+            ) : (
+              <p className="rounded-xl bg-lime-soft/60 px-3 py-2 text-sm text-ink">
+                Este horário está separado para day use.
+              </p>
+            )}
+            {onOpenDayUse && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  onClose();
+                  onOpenDayUse();
+                }}
+              >
+                Abrir aba Day use
+              </Button>
+            )}
+          </div>
         ) : booking.eventId ? (
           onOpenEvent && (
             <Button

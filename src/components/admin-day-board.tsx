@@ -285,12 +285,12 @@ export function AdminDayBoard({
         />
       )}
 
-      {activeTab === "dia" && (
+      {(activeTab === "dia" || activeTab === "dayuse") && (
         <DateNav
           slug={slug}
           date={date}
           today={today}
-          tab={null}
+          tab={activeTab === "dia" ? null : activeTab}
           startDateTransition={startDateTransition}
         />
       )}
@@ -328,6 +328,8 @@ export function AdminDayBoard({
           canManageBookings={canManageBookings}
           canEditMensalistas={canEditMensalistas}
           classGroups={modules.turmas ? classGroups : undefined}
+          dayUse={modules.dayuse ? dayUse : null}
+          onOpenDayUse={modules.dayuse ? () => selectTab("dayuse") : undefined}
           today={today}
           nowMinute={nowMinute}
           onGridChange={setAgendaGrid}
@@ -387,6 +389,12 @@ export function AdminDayBoard({
           board={dayUse}
           canEdit={canConfigure}
           canCheckIn={canCreateBookings}
+          onSelectDate={(d) => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d === date) return;
+            startDateTransition(() => {
+              router.push(`/a/${slug}/admin?date=${d}&tab=dayuse`, { scroll: false });
+            });
+          }}
         />
       )}
       {activeTab === "comandas" && comandasOn && (

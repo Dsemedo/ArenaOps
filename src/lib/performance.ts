@@ -901,7 +901,12 @@ export async function getVenuePerformance(
       : Promise.resolve([]),
     scope === "all"
       ? prisma.dayUseCheckIn.findMany({
-          where: { venueId, voidedAt: null, date: { gte: range.prevStart, lte: range.end } },
+          where: {
+            venueId,
+            voidedAt: null,
+            OR: [{ paymentMethod: null }, { paymentMethod: { not: "unpaid" } }],
+            date: { gte: range.prevStart, lte: range.end },
+          },
           select: { date: true, amountCents: true },
         })
       : Promise.resolve([]),

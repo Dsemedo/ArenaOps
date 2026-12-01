@@ -231,7 +231,10 @@ export async function addDayUseCheckInAction(slug: string, formData: FormData) {
     amountCents = price.cents;
     if (amountCents > 0) {
       const method = formData.get("paymentMethod");
-      if (typeof method !== "string" || !(CHECK_IN_METHODS as readonly string[]).includes(method)) {
+      if (
+        typeof method !== "string" ||
+        (method !== "unpaid" && !(CHECK_IN_METHODS as readonly string[]).includes(method))
+      ) {
         return { ok: false as const, error: "Escolha como o valor foi pago" };
       }
       paymentMethod = method;
@@ -263,6 +266,25 @@ export async function addDayUseCheckInAction(slug: string, formData: FormData) {
     await linkCustomer(prisma, opened.access.venueId, phone, name, { detectGeneric: true });
   }
 
+  revalidatePath(`/a/${slug}/admin`);
+  return { ok: true as const };
+}
+
+export async function markDayUseCheckInPaidAction(slug: string, checkInId: string, method: string) {
+  const opened = await gate(slug, "manager");
+  if (!opened.ok) return opened;
+  if (typeof checkInId !== "string" || checkInId.length === 0 || checkInId.length > 64) {
+    return { ok: false as const, error: "Lançamento não encontrado" };
+  }
+  if (typeof method !== "string" || !(CHECK_IN_METHODS as readonly string[]).includes(method)) {
+    return { ok: false as const, error: "Escolha como o valor foi pago" };
+  }
+  const row = await prisma.dayUseCheckIn.findFirst({
+    where: { id: checkInId, venueId: opened.access.venueId, voidedAt: null, amountCents: { gt: 0 } },
+    select: { id: true },
+  });
+  if (!row) return { ok: false as const, error: "Lançamento não encontrado" };
+  await prisma.dayUseCheckIn.update({ where: { id: row.id }, data: { paymentMethod: method } });
   revalidatePath(`/a/${slug}/admin`);
   return { ok: true as const };
 }
